@@ -787,8 +787,11 @@ button.secondary { background: var(--accent-soft); color: var(--accent); border-
   padding-top: 0.55rem;
   border-top: 1px solid var(--border);
 }
-.case-hero-money .money-bar {
+.case-hero-money .case-money-primary {
   background: var(--surface-2);
+}
+.case-tab-panel > .case-money-summary {
+  margin-bottom: 0;
 }
 .case-money-summary-head {
   display: flex;
