@@ -749,6 +749,8 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false }: {
 
       {tab === "invoice" && (
         <div className="case-tab-panel" role="tabpanel" id="case-panel-invoice" aria-labelledby="case-tab-invoice">
+          {/* Same balance-first summary as the hero (PR #62), as the invoice tab lead. */}
+          {canSeeMoney && <MoneyBar money={c.billing.money} />}
           <BillingSection caseId={c.id} billing={c.billing} canAssignLabor={c.canAssign} paySignal={paySignal} vehicleKind={c.asset?.kind ?? null}
             caseAssigneeId={c.assignee?.id} canCompensate={c.canManage}
             onChange={(b) => { setC({ ...c, billing: b }); load(); }} />
