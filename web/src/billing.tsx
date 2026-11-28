@@ -42,6 +42,10 @@ export const toman = (rials: number) => `${formatNumber(Math.round(rials / 10))}
 const toRials = (tomanDigits: string) => (tomanDigits ? Number(tomanDigits) * 10 : 0);
 const toTomanDigits = (rials: number | null | undefined) => (rials ? String(Math.round(rials / 10)) : "");
 
+/** Layout class for qty/price rows: labor alone must not sit in the 5rem qty column (digits get clipped). */
+const packageFieldsClass = (kind: string, canSeeCost: boolean) =>
+  kind !== "part" ? "package-fields price-only" : canSeeCost ? "package-fields with-cost" : "package-fields";
+
 const faDate = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /* ───────── money bar ───────── */
@@ -131,9 +135,16 @@ export function BillingSection({ caseId, billing, onChange, canAssignLabor, payS
           <ul className="items">
             {billing.items.map((i) => (
               <li key={i.id}>
-                <button className="item-row" onClick={() => setEditing({ kind: i.kind, item: i })} disabled={!billing.canEditItems}>
+                <button
+                  className={`item-row${i.customerDamageId ? " is-damage" : ""}`}
+                  onClick={() => setEditing({ kind: i.kind, item: i })}
+                  disabled={!billing.canEditItems}
+                >
                   <span className="item-top">
-                    <span><span className={`kind-badge ${i.kind}`}>{KIND_LABELS[i.kind]}</span> {i.title}</span>
+                    <span>
+                      <span className={`kind-badge ${i.kind}`}>{KIND_LABELS[i.kind]}</span> {i.title}
+                      {i.customerDamageId && <span className="damage-flag">جبران خسارت</span>}
+                    </span>
                     {showMoney ? (
                       <strong className="font-num">{i.supplier === "customer" ? "کالای مشتری" : i.status === "needed" ? "—" : toman(i.lineTotalRials)}</strong>
                     ) : (
@@ -142,14 +153,14 @@ export function BillingSection({ caseId, billing, onChange, canAssignLabor, payS
                   </span>
                   <span className="muted small">
                     {showMoney
-                      ? <>{formatNumber(i.quantity)} × {toman(i.unitPriceRials)}{i.discountRials > 0 && ` · ${i.customerDamageId ? "جبران خسارت" : "تخفیف"} ${toman(i.discountRials)}`}</>
+                      ? <>{formatNumber(i.quantity)} × {toman(i.unitPriceRials)}{!i.customerDamageId && i.discountRials > 0 && ` · تخفیف ${toman(i.discountRials)}`}</>
                       : <>تعداد {formatNumber(i.quantity)}</>}
                     {i.status === "needed" && " · هنوز نصب نشده"}
-                    {i.customerDamageId && i.discountRials <= 0 && " · جبران خسارت"}
                     {i.performedByName && ` · ${i.performedByName}`}
                     {!!i.warrantyDays && ` · ضمانت ${formatNumber(i.warrantyDays)} روز`}
                   </span>
-                  {showMoney && billing.canSeeCost && i.unitCostRials != null && (
+                  {/* Compensation lines are shop loss, not profit — never show «سود −…». */}
+                  {!i.customerDamageId && showMoney && billing.canSeeCost && i.unitCostRials != null && (
                     <span className="small cost-line">
                       خرید {toman(i.unitCostRials)} · {i.profitIsExpected ? "سود مورد انتظار" : "سود"} {toman(i.profitRials ?? 0)}
                     </span>
@@ -173,7 +184,7 @@ export function BillingSection({ caseId, billing, onChange, canAssignLabor, payS
             const manualDisc = Math.max(0, (m.discountRials ?? 0) - damageComp);
             return (
             <div className="totals">
-              {damageComp > 0 && <span>جبران خسارت: <span className="font-num">{toman(damageComp)}</span></span>}
+              {damageComp > 0 && <span className="damage-total">جبران خسارت: <span className="font-num">{toman(damageComp)}</span></span>}
               {manualDisc > 0 && <span>تخفیف: <span className="font-num">{toman(manualDisc)}</span></span>}
               {m.partsRials > 0 && <span>کالا: <span className="font-num">{toman(m.partsRials)}</span></span>}
               {m.laborRials + m.servicesRials > 0 && <span>اجرت و خدمات: <span className="font-num">{toman(m.laborRials + m.servicesRials)}</span></span>}
@@ -341,7 +352,7 @@ function PackageSheet({ open, packages, canSeeCost, busy, onClose, onAdd }: {
                   <span>{l.item.title}{l.optional && <span className="muted small"> (اختیاری)</span>}</span>
                 </label>
                 {rows[i]?.on && (
-                  <div className={`package-fields${canSeeCost && l.item.kind === "part" ? " with-cost" : ""}`}>
+                  <div className={packageFieldsClass(l.item.kind, canSeeCost)}>
                     <Field label="تعداد">
                       <input inputMode="decimal" dir="ltr" className="font-num" value={rows[i].qty}
                         onChange={(e) => set(i, { qty: toLatinDigits(e.target.value).replace(/[٫،,]/g, ".").replace(/[^\d.]/g, "").slice(0, 6) })} />
@@ -490,7 +501,7 @@ function MultiCatalogSheet({ open, canSeeCost, busy, onClose, onAdd, onFreePart 
               <input type="checkbox" checked onChange={() => toggle(r.item)} />
               <span>{r.item.title} <span className="muted small">({KIND_LABELS[r.item.kind] ?? r.item.kind})</span></span>
             </label>
-            <div className={`package-fields${canSeeCost && r.item.kind === "part" ? " with-cost" : ""}`}>
+            <div className={packageFieldsClass(r.item.kind, canSeeCost)}>
               {r.item.kind === "part" && (
                 <Field label="تعداد">
                   <input inputMode="decimal" dir="ltr" className="font-num" value={r.qty}
@@ -516,7 +527,7 @@ function MultiCatalogSheet({ open, canSeeCost, busy, onClose, onAdd, onFreePart 
                 <span>{row.title} <span className="muted small">({KIND_LABELS[row.kind] ?? row.kind})</span></span>
               </label>
               {on && r && (
-                <div className={`package-fields${canSeeCost && row.kind === "part" ? " with-cost" : ""}`}>
+                <div className={packageFieldsClass(row.kind, canSeeCost)}>
                   {row.kind === "part" && (
                     <Field label="تعداد">
                       <input inputMode="decimal" dir="ltr" className="font-num" value={r.qty}
