@@ -56,19 +56,18 @@ export function MoneyBar({ money, onDetails, embedded = false }: {
   return (
     <div className={embedded ? "case-hero-money" : "case-money-summary"} aria-label="وضعیت مالی">
       <div className="case-money-summary-head">
-        <span className="case-money-kicker">وضعیت مالی</span>
+        <span className="case-money-kicker">مانده حساب پرونده</span>
         {onDetails && (
-          <button type="button" className="link" onClick={onDetails}>جزئیات</button>
+          <button type="button" className="link" onClick={onDetails}>ریز صورتحساب</button>
         )}
       </div>
-      <div className="money-bar">
-        {/* Unit in the label keeps each amount on one line on a phone. */}
-        <div><span className="muted small">جمع (تومان)</span><strong className="font-num">{formatNumber(Math.round(money.totalRials / 10))}</strong></div>
-        <div><span className="muted small">پرداخت‌شده</span><strong className="font-num">{formatNumber(Math.round(money.paidRials / 10))}</strong></div>
-        <div className={settled ? "good" : "due"}>
-          <span className="muted small">{money.balanceRials < 0 ? "بستانکار" : "مانده"}</span>
-          <strong className="font-num">{settled && money.balanceRials === 0 ? "تسویه" : formatNumber(Math.round(Math.abs(money.balanceRials) / 10))}</strong>
-        </div>
+      <div className={`case-money-primary${settled ? " good" : " due"}`}>
+        <strong className="font-num">{settled && money.balanceRials === 0 ? "تسویه" : formatNumber(Math.round(Math.abs(money.balanceRials) / 10))}</strong>
+        <span className="muted small">{money.balanceRials < 0 ? "بستانکاری پرونده · تومان" : money.balanceRials === 0 ? "تومان" : "تومان · مانده قابل پرداخت"}</span>
+      </div>
+      <div className="case-money-breakdown">
+        <div><span className="muted small">جمع کالا و خدمات</span><strong className="font-num">{formatNumber(Math.round(money.totalRials / 10))}</strong></div>
+        <div><span className="muted small">پرداخت تأییدشده</span><strong className="font-num">{formatNumber(Math.round(money.paidRials / 10))}</strong></div>
       </div>
     </div>
   );
