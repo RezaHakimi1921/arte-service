@@ -46,12 +46,15 @@ const faDate = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { month: "long", da
 
 /* ───────── money bar ───────── */
 
-/** Compact finance strip. Call only when the viewer may see money (`canRecordPayments`). */
-export function MoneyBar({ money, onDetails }: { money: Billing["money"]; onDetails?: () => void }) {
+/** Compact finance strip. Call only when the viewer may see money (`canRecordPayments`).
+ *  `embedded` sits inside the case hero (no outer card); default is the standalone summary card. */
+export function MoneyBar({ money, onDetails, embedded = false }: {
+  money: Billing["money"]; onDetails?: () => void; embedded?: boolean;
+}) {
   if (money.totalRials === 0 && money.paidRials === 0) return null;
   const settled = money.balanceRials <= 0;
   return (
-    <div className="case-money-summary" aria-label="وضعیت مالی">
+    <div className={embedded ? "case-hero-money" : "case-money-summary"} aria-label="وضعیت مالی">
       <div className="case-money-summary-head">
         <span className="case-money-kicker">وضعیت مالی</span>
         {onDetails && (
@@ -161,9 +164,8 @@ export function BillingSection({ caseId, billing, onChange, canAssignLabor, payS
           )}
           {billing.canEditItems && (
             <div className="quick-actions">
-              <button onClick={() => setEditing({ kind: "part" })}>+ کالای مصرف‌شده</button>
+              <button onClick={() => setMulti(true)}>+ ثبت کالا</button>
               <button onClick={() => setEditing({ kind: "labor" })}>+ اجرت و خدمات</button>
-              <button onClick={() => setMulti(true)}>+ چند کالا با هم</button>
               {standard && standard.packages.length > 0 && <button onClick={() => setPackages(true)}>+ بسته‌ی آماده</button>}
             </div>
           )}
@@ -243,6 +245,7 @@ export function BillingSection({ caseId, billing, onChange, canAssignLabor, payS
         }, `«${title}» به پرونده اضافه شد`)} />
 
       <MultiCatalogSheet open={multi} canSeeCost={billing.canSeeCost} busy={busy} onClose={() => setMulti(false)}
+        onFreePart={() => { setMulti(false); setEditing({ kind: "part" }); }}
         onAdd={(lines) => run(async () => {
           const b = await api<Billing>(`/api/v1/cases/${caseId}/items/batch`, { body: { lines } });
           setMulti(false);
@@ -371,9 +374,11 @@ function PackageSheet({ open, packages, canSeeCost, busy, onClose, onAdd }: {
  * Pick several shop-catalog lines at once (docs/21 item ۱۲ / docs/22 batch add): search, tick, set qty/price, one save.
  * Ready-made packages stay separate — this is for independent catalog items, not a named package.
  */
-function MultiCatalogSheet({ open, canSeeCost, busy, onClose, onAdd }: {
+function MultiCatalogSheet({ open, canSeeCost, busy, onClose, onAdd, onFreePart }: {
   open: boolean; canSeeCost: boolean; busy: boolean; onClose: () => void;
   onAdd: (lines: Record<string, unknown>[]) => void;
+  /** Escape hatch: one-off part not in the shop catalog. */
+  onFreePart?: () => void;
 }) {
   type PickRow = { item: CatalogRow; qty: string; price: string; cost: string };
   const [q, setQ] = useState("");
@@ -456,8 +461,11 @@ function MultiCatalogSheet({ open, canSeeCost, busy, onClose, onAdd }: {
   }
 
   return (
-    <BottomSheet open={open} title="چند کالا با هم" onClose={onClose}>
+    <BottomSheet open={open} title="ثبت کالا" onClose={onClose}>
       <p className="muted small">از لیست فروشگاه چند قلم را یک‌جا انتخاب کنید؛ تعداد و قیمت را چک کنید و همه را با هم به پرونده بزنید.</p>
+      {onFreePart && (
+        <button type="button" className="link" onClick={onFreePart}>قلم خارج از لیست…</button>
+      )}
       <div className="segmented wide" role="group" aria-label="نوع قلم">
         <button type="button" className={kindFilter === "all" ? "on" : ""} onClick={() => setKindFilter("all")}>همه</button>
         <button type="button" className={kindFilter === "part" ? "on" : ""} onClick={() => setKindFilter("part")}>کالا</button>

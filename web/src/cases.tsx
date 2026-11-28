@@ -340,6 +340,7 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false }: {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [diagnosingEdit, setDiagnosingEdit] = useState(false);
   const [note, setNote] = useState("");
   const [staff, setStaff] = useState<Assignable[]>([]);
   const [balanceDue, setBalanceDue] = useState(0);
@@ -420,14 +421,24 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false }: {
   const findings = c.findings ?? [];
   const primary = c.transitions.find((t) => t.isPrimary);
   const others = c.transitions.filter((t) => t !== primary);
-  const deliveryTx = c.transitions.find((t) => t.toStage.category === "ready" || t.label.includes("تحویل"));
 
   const canSeeMoney = c.billing.canRecordPayments;
   const openInvoice = () => setTab("invoice");
 
   const hasRequest = !!(c.request || c.reportedProblems.length || c.requestedServices.length);
   const hasDiagnosis = !!(c.diagnosis && c.diagnosis.trim());
+  const checklistChecked = checklist.filter((r) => r.isChecked).length;
   const checklistDone = checklist.length === 0 || checklist.every((r) => !r.isRequired || r.isChecked);
+  const diagnosisBadge = hasDiagnosis
+    ? "ثبت شده"
+    : checklist.length > 0
+      ? `${formatNumber(checklistChecked)}/${formatNumber(checklist.length)} چک‌لیست`
+      : "در انتظار ثبت";
+  const diagnosisBadgeTone: "good" | "warn" | "subtle" = hasDiagnosis || (checklist.length > 0 && checklistDone)
+    ? "good"
+    : checklist.length > 0
+      ? "subtle"
+      : "warn";
   const stageKey = c.stage.key;
   const isDelivered = stageKey === "delivered" || stageKey === "closed" || c.stage.category === "closed";
   const isReady = stageKey === "ready" || c.stage.category === "ready";
@@ -496,6 +507,9 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false }: {
           </p>
         )}
         {c.parentCase && <p className="muted small">برگشتی پرونده <span dir="ltr">{caseCode(c.parentCase.number)}</span></p>}
+        {canSeeMoney && (
+          <MoneyBar money={c.billing.money} onDetails={openInvoice} embedded />
+        )}
       </header>
 
       {(c.stage.key === "delivered" || c.returnMarkedAt) && (
@@ -510,6 +524,21 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false }: {
         />
       )}
 
+      {canSeeMoney && c.stage.key === "delivered" && c.billing.money.balanceRials > 0 && (
+        <div className="credit-bar" role="status">
+          <span>
+            <strong>نسیه</strong> · مانده <span className="font-num">{tomanFmt(c.billing.money.balanceRials)}</span>
+            {c.creditDueAt && <> · موعد {new Intl.DateTimeFormat("fa-IR-u-ca-persian", { day: "numeric", month: "long" }).format(new Date(c.creditDueAt))}</>}
+          </span>
+          <button type="button" className="primary" onClick={() => { openInvoice(); setPaySignal((n) => n + 1); }}>ثبت پرداخت</button>
+        </div>
+      )}
+      {canSeeMoney && c.creditDueAt && c.stage.key !== "delivered" && (
+        <p className="muted small">
+          موعد پرداخت نسیه: {new Intl.DateTimeFormat("fa-IR-u-ca-persian", { day: "numeric", month: "long" }).format(new Date(c.creditDueAt))}
+        </p>
+      )}
+
       {(() => {
         const missing = (c.checklist ?? []).filter((r) => r.isRequired && !r.isChecked);
         if (missing.length === 0 || c.stage.isTerminal || c.stage.category === "active") return null;
@@ -519,44 +548,6 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false }: {
           </div>
         );
       })()}
-
-      {/* فرمان مرکزی: یک اقدام بعدی بزرگ + بقیه در شیت. */}
-      {c.transitions.length > 0 && (
-        <div className="case-action-rail" data-tour="next-action">
-          <div className="case-action-rail-icon" aria-hidden="true"><IconTools size={28} /></div>
-          <span className="case-money-kicker">اقدام بعدی</span>
-          {primary && (
-            <>
-              <h2 className="case-action-title">{primary.label}</h2>
-              <p className="muted small case-action-hint">مرحله بعد: {primary.toStage.name}</p>
-              <button className="primary block big" disabled={busy} aria-busy={busy} onClick={() => run(primary)}>
-                {busy ? "در حال انجام…" : primary.label}
-              </button>
-            </>
-          )}
-          <button type="button" className="secondary block" onClick={() => setSheet("actions")}>اقدام‌های دیگر</button>
-        </div>
-      )}
-
-      {canSeeMoney && (
-        <>
-          <MoneyBar money={c.billing.money} onDetails={openInvoice} />
-          {c.stage.key === "delivered" && c.billing.money.balanceRials > 0 && (
-            <div className="credit-bar" role="status">
-              <span>
-                <strong>نسیه</strong> · مانده <span className="font-num">{tomanFmt(c.billing.money.balanceRials)}</span>
-                {c.creditDueAt && <> · موعد {new Intl.DateTimeFormat("fa-IR-u-ca-persian", { day: "numeric", month: "long" }).format(new Date(c.creditDueAt))}</>}
-              </span>
-              <button type="button" className="primary" onClick={() => { openInvoice(); setPaySignal((n) => n + 1); }}>ثبت پرداخت</button>
-            </div>
-          )}
-          {c.creditDueAt && (
-            <p className="muted small">
-              موعد پرداخت نسیه: {new Intl.DateTimeFormat("fa-IR-u-ca-persian", { day: "numeric", month: "long" }).format(new Date(c.creditDueAt))}
-            </p>
-          )}
-        </>
-      )}
 
       <div className="case-tabs case-tabs-seg" role="tablist" aria-label="بخش‌های پرونده">
         {([
@@ -583,12 +574,29 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false }: {
 
       {tab === "overview" && (
         <div className="case-tab-panel" role="tabpanel" id="case-panel-overview" aria-labelledby="case-tab-overview">
+          {/* فرمان مرکزی فقط در نمای کلی؛ اقدام تکراری در مرحلهٔ تحویل نیست. */}
+          {c.transitions.length > 0 && (
+            <div className="case-action-rail" data-tour="next-action">
+              <div className="case-action-rail-icon" aria-hidden="true"><IconTools size={28} /></div>
+              <span className="case-money-kicker">اقدام بعدی</span>
+              {primary && (
+                <>
+                  <h2 className="case-action-title">{primary.label}</h2>
+                  <p className="muted small case-action-hint">مرحله بعد: {primary.toStage.name}</p>
+                  <button className="primary block big" disabled={busy} aria-busy={busy} onClick={() => run(primary)}>
+                    {busy ? "در حال انجام…" : primary.label}
+                  </button>
+                </>
+              )}
+              <button type="button" className="secondary block" onClick={() => setSheet("actions")}>اقدام‌های دیگر</button>
+            </div>
+          )}
+
           {c.survey && <SurveySection caseId={c.id} survey={c.survey} canFollowUp={c.canFollowUp} focus={focusSurvey} onChange={load} />}
 
           <ol className="case-process" aria-label="سلسله‌مراتب پرونده">
             <ProcessStep
               state={step1}
-              tone="blue"
               icon={<IconUser size={18} />}
               kicker="شرح پذیرش"
               title="درخواست مشتری"
@@ -623,30 +631,31 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false }: {
 
             <ProcessStep
               state={step2}
-              tone="orange"
               icon={<IconWrench size={18} />}
               kicker="بررسی فنی"
               title="بررسی و عیب‌یابی"
-              badge={hasDiagnosis ? "ثبت شده" : "در انتظار ثبت"}
-              badgeTone={hasDiagnosis ? "good" : "warn"}
+              badge={diagnosisBadge}
+              badgeTone={diagnosisBadgeTone}
               action={c.canEdit ? (
-                <button type="button" className="link case-step-link" onClick={() => setEditing(true)}>
-                  <IconPencil size={14} />ویرایش عیب‌یابی
+                <button type="button" className="link case-step-link" onClick={() => setDiagnosingEdit(true)}>
+                  <IconPencil size={14} />{hasDiagnosis ? "ویرایش عیب‌یابی" : "ثبت عیب‌یابی"}
                 </button>
               ) : undefined}
             >
-              {hasDiagnosis ? (
-                <p className="case-request-text">{c.diagnosis}</p>
-              ) : (
+              {hasDiagnosis && <p className="case-request-text">{c.diagnosis}</p>}
+              {!hasDiagnosis && checklist.length === 0 && (
                 <div className="case-step-empty">
                   <IconClipboard size={28} />
                   <p>هنوز گزارش عیب‌یابی ثبت نشده.</p>
                   {c.canEdit && (
-                    <button type="button" className="primary block case-step-cta" onClick={() => setEditing(true)}>
+                    <button type="button" className="primary block case-step-cta" onClick={() => setDiagnosingEdit(true)}>
                       <IconPlus size={16} />ثبت نتیجه عیب‌یابی
                     </button>
                   )}
                 </div>
+              )}
+              {!hasDiagnosis && checklist.length > 0 && (
+                <p className="muted small">متن عیب‌یابی هنوز نوشته نشده؛ چک‌لیست زیر را کامل کنید یا نتیجه را ثبت کنید.</p>
               )}
               <CaseChecklistBlock
                 caseId={c.id}
@@ -660,7 +669,6 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false }: {
 
             <ProcessStep
               state={step3}
-              tone="gray"
               icon={<IconGear size={18} />}
               kicker="کار انجام‌شده"
               title="اقدامات و ایرادها"
@@ -678,7 +686,6 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false }: {
 
             <ProcessStep
               state={step4}
-              tone="purple"
               icon={<IconCamera size={18} />}
               kicker="مستندات"
               title="تصاویر پرونده"
@@ -698,7 +705,6 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false }: {
 
             <ProcessStep
               state={step5}
-              tone="teal"
               icon={<IconShieldCheck size={18} />}
               kicker="پایان کار"
               title="تحویل و کنترل نهایی"
@@ -708,25 +714,11 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false }: {
               {isDelivered ? (
                 <p className="muted small">پرونده تحویل شده است.</p>
               ) : (
-                <>
-                  <p className="muted small">
-                    {isReady
-                      ? "وسیله آماده است؛ بعد از تسویه، تحویل را ثبت کنید."
-                      : "وقتی کار تمام شد، وضعیت تحویل را از اینجا ثبت کنید."}
-                  </p>
-                  {deliveryTx && (
-                    <button type="button" className="secondary block case-step-cta" disabled={busy} aria-busy={busy}
-                      onClick={() => run(deliveryTx)}>
-                      {busy ? "در حال انجام…" : deliveryTx.label}
-                    </button>
-                  )}
-                  {!deliveryTx && primary && (
-                    <button type="button" className="secondary block case-step-cta" disabled={busy} aria-busy={busy}
-                      onClick={() => run(primary)}>
-                      {busy ? "در حال انجام…" : primary.label}
-                    </button>
-                  )}
-                </>
+                <p className="muted small">
+                  {isReady
+                    ? "وسیله آماده است؛ اقدام بعدی را از بالای صفحه ثبت کنید."
+                    : "وقتی کار تمام شد، اقدام بعدی را از بالای صفحه بزنید."}
+                </p>
               )}
             </ProcessStep>
           </ol>
@@ -776,7 +768,7 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false }: {
         <div className="case-tab-panel" role="tabpanel" id="case-panel-timeline" aria-labelledby="case-tab-timeline" data-tour="timeline">
           <details className="card case-section case-history-fold" open>
             <summary className="case-section-head case-history-summary">
-              <span className="case-step-icon tone-blue"><IconClock size={18} /></span>
+              <span className="case-step-icon"><IconClock size={18} /></span>
               <div>
                 <span className="case-money-kicker">رویدادها</span>
                 <h2 className="case-section-title">تاریخچه پرونده</h2>
@@ -825,6 +817,18 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false }: {
 
       <BottomSheet open={editing} title="ویرایش درخواست مشتری" onClose={() => setEditing(false)}>
         {editing && <CaseEditForm c={c} onDone={(updated) => { setEditing(false); if (updated) { setC(updated); notify("ذخیره شد"); } }} />}
+      </BottomSheet>
+
+      <BottomSheet open={diagnosingEdit} title={hasDiagnosis ? "ویرایش عیب‌یابی" : "ثبت عیب‌یابی"} onClose={() => setDiagnosingEdit(false)}>
+        {diagnosingEdit && (
+          <DiagnosisForm
+            c={c}
+            onDone={(updated) => {
+              setDiagnosingEdit(false);
+              if (updated) { setC(updated); notify("عیب‌یابی ذخیره شد"); }
+            }}
+          />
+        )}
       </BottomSheet>
 
       {/* ── sheets ── */}
@@ -973,12 +977,13 @@ const SMS_KIND: Record<string, string> = {
   "case.link": "پیامک لینک پیگیری", "survey.request": "پیامک نظرسنجی",
 };
 
-/** One vertical process card: icon rail + framed collapsible body (current step open by default). */
+/** One vertical process card: icon rail + framed collapsible body.
+ *  Current and done stay open so diagnosis/checklist are not hidden after save.
+ *  Colours follow Arte state (done / current / todo), not a rainbow per step. */
 function ProcessStep({
-  state, tone, icon, kicker, title, badge, badgeTone, action, children,
+  state, icon, kicker, title, badge, badgeTone, action, children,
 }: {
   state: "done" | "current" | "todo";
-  tone: "blue" | "orange" | "gray" | "purple" | "teal";
   icon: ReactNode;
   kicker: string;
   title: string;
@@ -990,13 +995,13 @@ function ProcessStep({
   return (
     <li className={`case-process-item is-${state}`}>
       <div className="case-process-rail" aria-hidden="true">
-        <span className={`case-process-dot tone-${tone}`}>
+        <span className="case-process-dot">
           {state === "done" ? <IconCheck size={14} /> : icon}
         </span>
       </div>
-      <details className="card case-step-card" open={state === "current"}>
+      <details className="card case-step-card" open={state !== "todo"}>
         <summary className="case-step-head">
-          <span className={`case-step-icon tone-${tone}`}>{icon}</span>
+          <span className="case-step-icon">{icon}</span>
           <div className="case-step-titles">
             <span className="case-money-kicker">{kicker}</span>
             <h2 className="case-section-title">{title}</h2>
@@ -1042,7 +1047,6 @@ function CaseEditForm({ c, onDone }: { c: CaseDetailView; onDone: (updated: Case
   const [problems, setProblems] = useState<string[]>(c.reportedProblems);
   const [services, setServices] = useState<string[]>(c.requestedServices);
   const [request, setRequest] = useState(c.request);
-  const [diagnosis, setDiagnosis] = useState(c.diagnosis ?? "");
   const [odometer, setOdometer] = useState(c.odometerKm?.toString() ?? "");
   const [estimate, setEstimate] = useState(c.estimatedAmountRials != null ? String(c.estimatedAmountRials / 10) : "");
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -1051,7 +1055,7 @@ function CaseEditForm({ c, onDone }: { c: CaseDetailView; onDone: (updated: Case
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
-    const body: Record<string, unknown> = { request, diagnosis, reportedProblems: problems, requestedServices: services };
+    const body: Record<string, unknown> = { request, reportedProblems: problems, requestedServices: services };
     if (odometer) body.odometerKm = Number(odometer);
     if (c.canManage && estimate) body.estimatedAmountRials = Number(estimate) * 10;
     setBusy(true);
@@ -1085,9 +1089,6 @@ function CaseEditForm({ c, onDone }: { c: CaseDetailView; onDone: (updated: Case
       <Field label="شرح مشتری" error={errors.request}>
         <textarea value={request} onChange={(e) => setRequest(e.target.value)} maxLength={2000} rows={3} />
       </Field>
-      <Field label="عیب‌یابی" error={errors.diagnosis}>
-        <textarea value={diagnosis} onChange={(e) => setDiagnosis(e.target.value)} maxLength={4000} rows={3} />
-      </Field>
       <Field label="کیلومتر" error={errors.odometerKm}>
         <NumberInput value={odometer} onChange={setOdometer} max={7} />
       </Field>
@@ -1096,6 +1097,43 @@ function CaseEditForm({ c, onDone }: { c: CaseDetailView; onDone: (updated: Case
           <NumberInput value={estimate} onChange={setEstimate} max={12} suffix="تومان" />
         </Field>
       )}
+      {errors.form && <span className="error" role="alert">{errors.form}</span>}
+      <div className="actions">
+        <button className="primary" disabled={busy} aria-busy={busy}>{busy ? "در حال ذخیره…" : "ذخیره"}</button>
+        <button type="button" onClick={() => onDone(null)}>انصراف</button>
+      </div>
+    </form>
+  );
+}
+
+/** Focused sheet for workshop diagnosis text (checklist stays on the process step). */
+function DiagnosisForm({ c, onDone }: { c: CaseDetailView; onDone: (updated: CaseDetailView | null) => void }) {
+  const [diagnosis, setDiagnosis] = useState(c.diagnosis ?? "");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    try {
+      onDone(await api<CaseDetailView>(`/api/v1/cases/${c.id}`, { method: "PATCH", body: { diagnosis } }));
+    } catch (err) {
+      if (err instanceof ApiError) {
+        const f = Object.fromEntries(Object.entries(err.fields).map(([k, v]) => [k, v[0]]));
+        setErrors(Object.keys(f).length ? f : { form: err.message });
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="edit-form" onSubmit={submit} noValidate>
+      <p className="muted small">نتیجهٔ بررسی فنی را بنویسید تا در پرونده دیده شود. چک‌لیست بازدید را همان‌جا در کارت مرحله تیک بزنید.</p>
+      <Field label="نتیجه عیب‌یابی" error={errors.diagnosis}>
+        <textarea value={diagnosis} onChange={(e) => setDiagnosis(e.target.value)} maxLength={4000} rows={5} autoFocus />
+      </Field>
       {errors.form && <span className="error" role="alert">{errors.form}</span>}
       <div className="actions">
         <button className="primary" disabled={busy} aria-busy={busy}>{busy ? "در حال ذخیره…" : "ذخیره"}</button>

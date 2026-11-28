@@ -779,6 +779,17 @@ button.secondary { background: var(--accent-soft); color: var(--accent); border-
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
+.case-hero-money {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-top: 0.15rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--border);
+}
+.case-hero-money .money-bar {
+  background: var(--surface-2);
+}
 .case-money-summary-head {
   display: flex;
   justify-content: space-between;
@@ -895,7 +906,7 @@ button.secondary { background: var(--accent-soft); color: var(--accent); border-
   background: color-mix(in srgb, var(--stage-green) 55%, var(--border));
 }
 .case-process-item.is-current:not(:last-child) .case-process-rail::after {
-  background: color-mix(in srgb, var(--stage-orange) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 45%, var(--border));
 }
 .case-process-dot {
   width: 28px;
@@ -914,17 +925,10 @@ button.secondary { background: var(--accent-soft); color: var(--accent); border-
   color: #fff;
 }
 .case-process-item.is-current .case-process-dot {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--stage-orange) 28%, transparent);
-}
-.case-process-dot.tone-blue { color: var(--stage-blue); }
-.case-process-dot.tone-orange { color: var(--stage-orange); }
-.case-process-dot.tone-gray { color: var(--stage-gray); }
-.case-process-dot.tone-purple { color: #845ef7; }
-.case-process-dot.tone-teal { color: var(--stage-teal); }
-.case-process-item.is-current .case-process-dot.tone-orange {
-  background: var(--stage-orange);
-  border-color: var(--stage-orange);
-  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .case-step-card {
   gap: 0.7rem;
@@ -932,10 +936,14 @@ button.secondary { background: var(--accent-soft); color: var(--accent); border-
   border: 1px solid var(--border);
 }
 .case-process-item.is-current .case-step-card {
-  border-color: color-mix(in srgb, var(--stage-orange) 40%, var(--border));
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
 }
 .case-process-item.is-done .case-step-card {
   border-color: color-mix(in srgb, var(--stage-green) 35%, var(--border));
+}
+.case-process-item.is-todo .case-step-icon {
+  background: var(--surface-2);
+  color: var(--muted);
 }
 .case-step-head {
   display: flex;
@@ -953,11 +961,14 @@ button.secondary { background: var(--accent-soft); color: var(--accent); border-
   background: var(--accent-soft);
   color: var(--accent);
 }
-.case-step-icon.tone-blue { background: color-mix(in srgb, var(--stage-blue) 16%, transparent); color: var(--stage-blue); }
-.case-step-icon.tone-orange { background: var(--warn-bg); color: var(--stage-orange); }
-.case-step-icon.tone-gray { background: var(--surface-2); color: var(--stage-gray); }
-.case-step-icon.tone-purple { background: color-mix(in srgb, #845ef7 16%, transparent); color: #845ef7; }
-.case-step-icon.tone-teal { background: color-mix(in srgb, var(--stage-teal) 16%, transparent); color: var(--stage-teal); }
+.case-process-item.is-done .case-step-icon {
+  background: var(--good-bg);
+  color: var(--stage-green);
+}
+.case-process-item.is-current .case-step-icon {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
 .case-step-badge {
   display: inline-flex;
   align-items: center;
