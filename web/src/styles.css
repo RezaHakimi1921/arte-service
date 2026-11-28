@@ -796,6 +796,26 @@ button.secondary { background: var(--accent-soft); color: var(--accent); border-
   align-items: center;
   gap: 0.5rem;
 }
+.case-money-primary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.case-money-primary strong { font-size: 1.55rem; line-height: 1.2; }
+.case-money-primary.due strong { color: var(--stage-orange); }
+.case-money-primary.good strong { color: var(--stage-green); }
+.case-money-primary .small { text-align: end; }
+.case-money-breakdown {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.case-money-breakdown > div { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+.case-money-breakdown strong { font-size: 0.95rem; }
 
 /* Case tabs — segmented control (reference hierarchy). */
 .case-tabs {
@@ -3208,4 +3228,3 @@ button.cust-vehicle-main { cursor: pointer; }
   .cust-drawer { transition: none; }
   @starting-style { .cust-drawer { transform: none; } }
 }
-
