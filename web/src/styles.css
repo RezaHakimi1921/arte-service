@@ -641,10 +641,17 @@ input.vin { text-transform: uppercase; letter-spacing: 0.08em; }
 .kind svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .kind.on { border-color: var(--stage-teal); color: var(--stage-teal); background: var(--good-bg); font-weight: 700; }
 .field select + input { margin-top: 0.4rem; }
-.with-suffix { position: relative; display: block; }
-/* The number is LTR inside an RTL form: keep it right-aligned and put the unit on the physical left. */
-.with-suffix input { padding-left: 3.8rem; text-align: right; }
-.with-suffix .suffix { position: absolute; left: 0.85rem; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 0.85rem; pointer-events: none; }
+.with-suffix { position: relative; display: block; width: 100%; min-width: 0; }
+/* LTR digits + unit on the physical left; leave enough room so grouped amounts are not clipped. */
+.with-suffix input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding-left: 3.6rem;
+  text-align: left;
+  font-size: 1rem;
+}
+.with-suffix .suffix { position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 0.85rem; pointer-events: none; }
 
 /* ── buttons ── */
 button.secondary { background: var(--accent-soft); color: var(--accent); border-color: transparent; font-weight: 700; margin-top: 0.5rem; }
@@ -2406,12 +2413,32 @@ a.lg-text { display: inline-flex; align-items: center; text-decoration: none; }
 .package-lines li { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.6rem 0.75rem; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
 .package-lines li.off { background: var(--surface-2); }
 .package-lines li.off .check span { color: var(--muted); }
-.package-fields { display: grid; grid-template-columns: 5rem 1fr; gap: 0.5rem; }
+.package-fields { display: grid; grid-template-columns: 5rem 1fr; gap: 0.5rem; align-items: end; }
 .package-fields.with-cost { grid-template-columns: 4.5rem 1fr 1fr; }
-.package-fields .field { margin: 0; }
+/* Labor / single price: full width — never the 5rem qty column (digits vanished there). */
+.package-fields.price-only { grid-template-columns: 1fr; }
+.package-fields .field { margin: 0; min-width: 0; }
 .package-total { margin: 0.25rem 0 0; }
 .multi-catalog-lines { max-height: min(50dvh, 22rem); overflow: auto; margin-block: 0.5rem; }
 .multi-catalog-lines .check { min-height: 48px; }
+
+/* Compensation line: red cue only — no «سود −…». */
+.item-row.is-damage {
+  border-color: color-mix(in srgb, var(--danger) 35%, var(--border));
+  background: color-mix(in srgb, var(--danger) 6%, var(--surface));
+}
+.damage-flag {
+  display: inline-block;
+  margin-inline-start: 0.35rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #fff;
+  background: var(--danger);
+  vertical-align: middle;
+}
+.totals .damage-total { color: var(--danger); font-weight: 700; }
 
 /* ── credit and receipts ── */
 .credit-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.6rem 0.75rem; border: 1px solid color-mix(in srgb, var(--stage-orange) 45%, var(--border)); border-radius: 12px; background: var(--warn-bg); }
