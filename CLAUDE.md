@@ -134,6 +134,9 @@ Never tell the owner to test on production before merge + deploy.
   «تکمیل پذیرش» reveals mileage, fuel, body, items, assignee; vehicle details last. Anything can be completed later on the case.
 - **Case page = command centre**: decision facts on top (customer + call, vehicle + plate, status + time, assignee,
   promise, later money), one big next action, the rest in collapsible sections.
+- **No duplicate summary blocks**: one fact, one place. The case balance (`MoneyBar` / مانده حساب) lives in the hero only —
+  never again inside the invoice tab. Tabs deepen (items, payments, damage); they do not reprint the hero card.
+  Skill: `arte-no-duplicate-ui`.
 - **Frequent quick actions use a bottom sheet** (`BottomSheet`/`SheetOption`, rows ≥ 48px): other stage moves, assign,
   wait reason, parts supplier, note, promise, later labor and payment.
 - **Visual**: light neutral background by default, navy brand (`--accent`), green only for ready/success, orange for
