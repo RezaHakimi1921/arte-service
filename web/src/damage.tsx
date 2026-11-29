@@ -265,17 +265,13 @@ export function CustomerDamageSection({ caseId, canManage, caseAssigneeId, onCha
   const staffItems = staff.map((s) => ({ value: s.id, label: s.name, hint: s.role }));
 
   return (
-    <section className="card damage-section">
-      <header className="row between">
+    <section className="card inv-section damage-section">
+      <header className="inv-section-head">
         <div>
-          <h2 className="h3">خسارت</h2>
-          <p className="muted small">بستانکاری مشتری یا زیان داخلی مجموعه — هر دو از همین‌جا ثبت می‌شوند.</p>
+          <h2 className="inv-section-title">خسارت</h2>
+          <p className="muted small">یادداشت و مدارک داخلی پرونده</p>
         </div>
-        {canManage && (
-          <button type="button" className="primary" onClick={() => setPickOpen(true)}>
-            ثبت خسارت
-          </button>
-        )}
+        <span className="inv-pill">{formatNumber(customers.length + losses.length)} مورد</span>
       </header>
 
       {empty ? (
@@ -284,30 +280,25 @@ export function CustomerDamageSection({ caseId, canManage, caseAssigneeId, onCha
         <ul className="damage-list">
           {customers.map((r) => (
             <li key={r.id} className="damage-card">
-              <div className="row between">
-                <span className="chip stage-blue">به مشتری</span>
-                <span className={`chip ${r.remainingRials > 0 ? "stage-orange" : "stage-green"}`}>
-                  مانده {toman(r.remainingRials)}
-                </span>
+              <div className="inv-damage-row">
+                <div className="inv-damage-copy">
+                  <strong>بستانکاری مشتری</strong>
+                  {r.internalNote && <p className="small muted">{r.internalNote}</p>}
+                  <p className="muted small">یادداشت داخلی پرونده؛ رسانه و توضیحات همین‌جا می‌ماند.</p>
+                  {r.remainingRials !== r.amountRials && (
+                    <p className="muted small">مانده بستانکاری: <strong className="font-num">{toman(r.remainingRials)}</strong></p>
+                  )}
+                </div>
+                <strong className="inv-damage-amount font-num">{toman(r.amountRials)}</strong>
               </div>
-              <strong>بستانکاری {toman(r.amountRials)}</strong>
-              {r.internalNote && <p className="small">{r.internalNote}</p>}
-              <p className="muted small">
-                لینک: {r.showReportToCustomer ? "وجود و مانده" : "مخفی"}
-                {" · "}رسانه: {r.showMediaToCustomer ? "روشن" : "خاموش"}
-                {" · "}فایل: {formatNumber(r.media?.length ?? 0)}
-              </p>
-              {!r.showReportToCustomer && (
-                <p className="hint">یادداشت داخلی هرگز عمومی نمی‌شود؛ برای دیدن مشتری در لینک، هنگام ثبت «نمایش در لینک» را روشن کنید.</p>
-              )}
               {canManage && (
-                <div className="quick-actions">
+                <div className="inv-damage-actions">
                   <label className="btn-file">
                     افزودن عکس یا فیلم
                     <input type="file" accept="image/*,video/*" hidden disabled={busy}
                       onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(r.id, f); e.target.value = ""; }} />
                   </label>
-                  <button type="button" className="danger" disabled={busy}
+                  <button type="button" className="danger-outline" disabled={busy}
                     onClick={() => { setVoidId(r.id); setVoidReason(""); setVoidErr(null); }}>
                     ابطال
                   </button>
@@ -317,16 +308,18 @@ export function CustomerDamageSection({ caseId, canManage, caseAssigneeId, onCha
           ))}
           {losses.map((r) => (
             <li key={r.id} className="damage-card loss">
-              <div className="row between">
-                <span className="chip stage-orange">زیان داخلی</span>
-                <strong>{toman(r.amountRials)}</strong>
+              <div className="inv-damage-row">
+                <div className="inv-damage-copy">
+                  <strong>زیان داخلی</strong>
+                  {r.responsibleName && <p className="small">مسئول: {r.responsibleName}</p>}
+                  {r.internalNote && <p className="small muted">{r.internalNote}</p>}
+                  <p className="muted small">هرگز در لینک مشتری دیده نمی‌شود · {faShort.format(new Date(r.createdAt))}</p>
+                </div>
+                <strong className="inv-damage-amount font-num">{toman(r.amountRials)}</strong>
               </div>
-              {r.responsibleName && <p className="small">مسئول: {r.responsibleName}</p>}
-              {r.internalNote && <p className="small">{r.internalNote}</p>}
-              <p className="muted small">هرگز در لینک مشتری دیده نمی‌شود · {faShort.format(new Date(r.createdAt))}</p>
               {canManage && (
-                <div className="quick-actions">
-                  <button type="button" className="danger" disabled={busy}
+                <div className="inv-damage-actions">
+                  <button type="button" className="danger-outline" disabled={busy}
                     onClick={() => setDeleteLossId(r.id)}>
                     حذف
                   </button>
@@ -335,6 +328,11 @@ export function CustomerDamageSection({ caseId, canManage, caseAssigneeId, onCha
             </li>
           ))}
         </ul>
+      )}
+      {canManage && (
+        <button type="button" className="primary block" onClick={() => setPickOpen(true)}>
+          + ثبت خسارت
+        </button>
       )}
 
       <BottomSheet open={pickOpen} title="ثبت خسارت" onClose={() => setPickOpen(false)}>

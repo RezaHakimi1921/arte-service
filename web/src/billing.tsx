@@ -16,7 +16,10 @@ export type Item = {
   profitIsExpected?: boolean; expectedTotalRials?: number | null;
 };
 type DamageOption = { id: string; amountRials: number; remainingRials: number; internalNote: string | null };
-export type PaymentRow = { id: string; amountRials: number; method: string; paidAt: string; note: string | null; receiptId: string | null; terminalId?: string | null; cardId?: string | null };
+export type PaymentRow = {
+  id: string; amountRials: number; method: string; paidAt: string; note: string | null; receiptId: string | null;
+  terminalId?: string | null; cardId?: string | null; voidedAt?: string | null;
+};
 export type Billing = {
   items: Item[]; payments: PaymentRow[];
   money: { totalRials: number; paidRials: number; balanceRials: number; partsRials: number; laborRials: number; servicesRials: number; costRials: number | null; profitRials: number | null;
@@ -50,32 +53,57 @@ const faDate = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { month: "long", da
 
 /* ───────── money bar ───────── */
 
-/** Compact finance strip. Call only when the viewer may see money (`canRecordPayments`).
- *  `embedded` sits inside the case hero (no outer card); default is the standalone summary card. */
+/** Invoice balance card (Manus layout). `embedded` sits inside the case hero. */
 export function MoneyBar({ money, onDetails, embedded = false }: {
   money: Billing["money"]; onDetails?: () => void; embedded?: boolean;
 }) {
   if (money.totalRials === 0 && money.paidRials === 0) return null;
   const settled = money.balanceRials <= 0;
+  const balanceLabel = money.balanceRials < 0 ? "بستانکار" : money.balanceRials === 0 ? "تسویه" : formatNumber(Math.round(Math.abs(money.balanceRials) / 10));
   return (
-    <div className={embedded ? "case-hero-money" : "case-money-summary"} aria-label="وضعیت مالی">
-      <div className="case-money-summary-head">
-        <span className="case-money-kicker">مانده حساب پرونده</span>
-        {onDetails && (
-          <button type="button" className="link" onClick={onDetails}>ریز صورتحساب</button>
-        )}
+    <div className={embedded ? "case-hero-money inv-balance" : "inv-balance"} aria-label="مانده حساب پرونده">
+      <div className="inv-balance-head">
+        <div className="inv-balance-title">
+          <span className="muted small">مانده حساب پرونده</span>
+          <div className="inv-balance-value">
+            {/* Manus: primary figure stays navy accent; green only when settled. */}
+            <strong className={`font-num${settled ? " good" : ""}`}>{balanceLabel}</strong>
+            {money.balanceRials !== 0 && <span className="muted small">تومان</span>}
+          </div>
+        </div>
+        <div className="inv-balance-actions">
+          <span className="inv-pill">صورت‌حساب</span>
+          {onDetails && (
+            <button type="button" className="link" onClick={onDetails}>ریز صورتحساب</button>
+          )}
+        </div>
       </div>
-      <div className={`case-money-primary${settled ? " good" : " due"}`}>
-        <strong className="font-num">{settled && money.balanceRials === 0 ? "تسویه" : formatNumber(Math.round(Math.abs(money.balanceRials) / 10))}</strong>
-        <span className="muted small">{money.balanceRials < 0 ? "بستانکاری پرونده · تومان" : money.balanceRials === 0 ? "تومان" : "تومان · مانده قابل پرداخت"}</span>
-      </div>
-      <div className="case-money-breakdown">
-        <div><span className="muted small">جمع کالا و خدمات</span><strong className="font-num">{formatNumber(Math.round(money.totalRials / 10))}</strong></div>
-        <div><span className="muted small">پرداخت تأییدشده</span><strong className="font-num">{formatNumber(Math.round(money.paidRials / 10))}</strong></div>
+      <div className="inv-balance-grid">
+        <div>
+          <span className="muted small">جمع کالا و خدمات</span>
+          <strong className="font-num">{formatNumber(Math.round(money.totalRials / 10))}</strong>
+        </div>
+        <div>
+          <span className="muted small">پرداخت تأییدشده</span>
+          <strong className="font-num">{formatNumber(Math.round(money.paidRials / 10))}</strong>
+        </div>
+        <div>
+          <span className="muted small">مانده</span>
+          <strong className="font-num">
+            {money.balanceRials === 0 ? "۰" : formatNumber(Math.round(Math.abs(money.balanceRials) / 10))}
+          </strong>
+        </div>
       </div>
     </div>
   );
 }
+
+const kindLetter = (kind: string) => (kind === "part" ? "ک" : kind === "labor" ? "آ" : "خ");
+const kindMeta = (i: Item) => {
+  if (i.kind === "part") return `کالا ${formatNumber(i.quantity)} عدد`;
+  return `اجرت و خدمات${i.performedByName ? `، ${i.performedByName}` : ""}`;
+};
+const purchaseTotal = (i: Item) => (i.unitCostRials == null ? null : i.unitCostRials * i.quantity);
 
 /* ───────── items + payments section ───────── */
 
@@ -126,98 +154,146 @@ export function BillingSection({ caseId, billing, onChange, canAssignLabor, payS
   useEffect(() => { if (paySignal > 0 && canAddPayment) setPaying(true); }, [paySignal, canAddPayment]);
 
   const showMoney = billing.canRecordPayments;
+  const activePayments = billing.payments.filter((p) => !p.voidedAt);
+  const voidedPayments = billing.payments.filter((p) => !!p.voidedAt);
+  const damageComp = billing.items.filter((i) => i.customerDamageId).reduce((s, i) => s + (i.discountRials || 0), 0);
+  const manualDisc = Math.max(0, (m.discountRials ?? 0) - damageComp);
+
   return (
     <>
-      <details className="card collapsible" open data-tour="billing">
-        <summary>کالا و اجرت {billing.items.length > 0 && <span className="count font-num">{formatNumber(billing.items.length)}</span>}</summary>
-        <div className="collapsible-body">
-          {billing.items.length === 0 && <p className="muted">هنوز کالا یا اجرتی ثبت نشده. هر کالایی که مصرف شد و هر کاری که انجام شد را این‌جا ثبت کنید تا در صورت‌حساب فراموش نشود.</p>}
-          <ul className="items">
-            {billing.items.map((i) => (
-              <li key={i.id}>
-                <button
-                  className={`item-row${i.customerDamageId ? " is-damage" : ""}`}
-                  onClick={() => setEditing({ kind: i.kind, item: i })}
-                  disabled={!billing.canEditItems}
-                >
-                  <span className="item-top">
-                    <span>
-                      <span className={`kind-badge ${i.kind}`}>{KIND_LABELS[i.kind]}</span> {i.title}
-                      {i.customerDamageId && <span className="damage-flag">جبران خسارت</span>}
+      <section className="card inv-section" data-tour="billing">
+        <header className="inv-section-head">
+          <div>
+            <h2 className="inv-section-title">کالا و اجرت</h2>
+            <p className="muted small">اقلام ثبت‌شده در این پرونده</p>
+          </div>
+          {billing.items.length > 0 && (
+            <span className="inv-pill">{formatNumber(billing.items.length)} ردیف</span>
+          )}
+        </header>
+
+        {billing.items.length === 0 && (
+          <p className="muted">هنوز کالا یا اجرتی ثبت نشده. هر کالایی که مصرف شد و هر کاری که انجام شد را این‌جا ثبت کنید تا در صورت‌حساب فراموش نشود.</p>
+        )}
+        <ul className="inv-items">
+          {billing.items.map((i) => (
+            <li key={i.id}>
+              <button
+                type="button"
+                className={`inv-item${i.customerDamageId ? " is-damage" : ""}`}
+                onClick={() => setEditing({ kind: i.kind, item: i })}
+                disabled={!billing.canEditItems}
+              >
+                <span className="inv-item-main">
+                  <span className={`inv-kind-dot kind-${i.kind}`} aria-hidden="true">{kindLetter(i.kind)}</span>
+                  <span className="inv-item-copy">
+                    <strong className="inv-item-title">{i.title}</strong>
+                    <span className="muted small">
+                      {kindMeta(i)}
+                      {i.kind === "part" && showMoney && i.customerDamageId ? `، قیمت ${toman(i.unitPriceRials)}` : ""}
+                      {i.status === "needed" && " · هنوز نصب نشده"}
+                      {i.supplier === "customer" && " · کالای مشتری"}
+                      {!!i.warrantyDays && ` · ضمانت ${formatNumber(i.warrantyDays)} روز`}
+                      {!i.customerDamageId && i.discountRials > 0 && showMoney && ` · تخفیف ${toman(i.discountRials)}`}
                     </span>
-                    {showMoney ? (
-                      <strong className="font-num">{i.supplier === "customer" ? "کالای مشتری" : i.status === "needed" ? "—" : toman(i.lineTotalRials)}</strong>
-                    ) : (
-                      <span className="muted small">{i.supplier === "customer" ? "کالای مشتری" : i.status === "needed" ? "در انتظار" : "ثبت‌شده"}</span>
+                    {!i.customerDamageId && showMoney && billing.canSeeCost && purchaseTotal(i) != null && (
+                      <span className="inv-item-cost">
+                        <span>خرید: {toman(purchaseTotal(i)!)}</span>
+                        <span className="cost-line">سود: {toman(i.profitRials ?? 0)}</span>
+                      </span>
                     )}
                   </span>
-                  <span className="muted small">
-                    {showMoney
-                      ? <>{formatNumber(i.quantity)} × {toman(i.unitPriceRials)}{!i.customerDamageId && i.discountRials > 0 && ` · تخفیف ${toman(i.discountRials)}`}</>
-                      : <>تعداد {formatNumber(i.quantity)}</>}
-                    {i.status === "needed" && " · هنوز نصب نشده"}
-                    {i.performedByName && ` · ${i.performedByName}`}
-                    {!!i.warrantyDays && ` · ضمانت ${formatNumber(i.warrantyDays)} روز`}
+                  {showMoney ? (
+                    <strong className="inv-item-total font-num">
+                      {i.supplier === "customer" ? "کالای مشتری" : i.status === "needed" ? "—" : toman(i.lineTotalRials)}
+                    </strong>
+                  ) : null}
+                </span>
+                {i.customerDamageId && (
+                  <span className="inv-comp-bar">
+                    <span>جبران خسارت</span>
+                    <strong className="font-num">−{formatNumber(Math.round((i.discountRials || i.unitPriceRials * i.quantity) / 10))} تومان</strong>
                   </span>
-                  {/* Compensation lines are shop loss, not profit — never show «سود −…». */}
-                  {!i.customerDamageId && showMoney && billing.canSeeCost && i.unitCostRials != null && (
-                    <span className="small cost-line">
-                      خرید {toman(i.unitCostRials)} · {i.profitIsExpected ? "سود مورد انتظار" : "سود"} {toman(i.profitRials ?? 0)}
-                    </span>
-                  )}
-                </button>
-              </li>
-            ))}
-          </ul>
-          {lastUndo && (
-            <button className="link" onClick={() => { const u = lastUndo; setLastUndo(null); run(u, "بازگردانی شد"); }}>بازگردانی ردیف حذف‌شده</button>
-          )}
-          {billing.canEditItems && (
-            <div className="quick-actions">
-              <button onClick={() => setMulti(true)}>+ ثبت کالا</button>
-              <button onClick={() => setEditing({ kind: "labor" })}>+ اجرت و خدمات</button>
-              {standard && standard.packages.length > 0 && <button onClick={() => setPackages(true)}>+ بسته‌ی آماده</button>}
-            </div>
-          )}
-          {showMoney && (m.totalRials > 0 || (m.pendingProfitRials ?? 0) > 0) && (() => {
-            const damageComp = billing.items.filter((i) => i.customerDamageId).reduce((s, i) => s + (i.discountRials || 0), 0);
-            const manualDisc = Math.max(0, (m.discountRials ?? 0) - damageComp);
-            return (
-            <div className="totals">
-              {damageComp > 0 && <span className="damage-total">جبران خسارت: <span className="font-num">{toman(damageComp)}</span></span>}
-              {manualDisc > 0 && <span>تخفیف: <span className="font-num">{toman(manualDisc)}</span></span>}
-              {m.partsRials > 0 && <span>کالا: <span className="font-num">{toman(m.partsRials)}</span></span>}
-              {m.laborRials + m.servicesRials > 0 && <span>اجرت و خدمات: <span className="font-num">{toman(m.laborRials + m.servicesRials)}</span></span>}
-              {billing.canSeeCost && m.profitRials != null && <span className="cost-line">سود پرونده: <span className="font-num">{toman(m.profitRials)}</span></span>}
-              {billing.canSeeCost && (m.pendingProfitRials ?? 0) > 0 && (
-                <span className="cost-line">سود مورد انتظار قطعه‌های در انتظار: <span className="font-num">{toman(m.pendingProfitRials ?? 0)}</span></span>
-              )}
-            </div>
-            );
-          })()}
-        </div>
-      </details>
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+
+        {lastUndo && (
+          <button type="button" className="link" onClick={() => { const u = lastUndo; setLastUndo(null); run(u, "بازگردانی شد"); }}>بازگردانی ردیف حذف‌شده</button>
+        )}
+        {billing.canEditItems && (
+          <div className="quick-actions inv-actions">
+            <button type="button" onClick={() => setMulti(true)}>+ ثبت کالا</button>
+            <button type="button" onClick={() => setEditing({ kind: "labor" })}>+ اجرت و خدمات</button>
+            {standard && standard.packages.length > 0 && <button type="button" onClick={() => setPackages(true)}>+ بسته‌ی آماده</button>}
+          </div>
+        )}
+        {showMoney && (m.totalRials > 0 || (m.pendingProfitRials ?? 0) > 0 || damageComp > 0) && (
+          <div className="inv-totals">
+            {m.partsRials > 0 && <div><span>کالا</span><strong className="font-num">{toman(m.partsRials)}</strong></div>}
+            {m.laborRials + m.servicesRials > 0 && <div><span>اجرت و خدمات</span><strong className="font-num">{toman(m.laborRials + m.servicesRials)}</strong></div>}
+            {damageComp > 0 && <div className="damage-total"><span>جبران خسارت ثبت‌شده</span><strong className="font-num">{toman(damageComp)}</strong></div>}
+            {manualDisc > 0 && <div><span>تخفیف</span><strong className="font-num">{toman(manualDisc)}</strong></div>}
+            {billing.canSeeCost && m.profitRials != null && (
+              <div className="cost-line"><span>سود پرونده</span><strong className="font-num">{toman(m.profitRials)}</strong></div>
+            )}
+            {billing.canSeeCost && (m.pendingProfitRials ?? 0) > 0 && (
+              <div className="cost-line"><span>سود مورد انتظار قطعه‌های در انتظار</span><strong className="font-num">{toman(m.pendingProfitRials ?? 0)}</strong></div>
+            )}
+          </div>
+        )}
+      </section>
 
       {showMoney && (
-        <details className="card collapsible" open={billing.payments.length > 0}>
-          <summary>پرداخت‌ها {billing.payments.length > 0 && <span className="count font-num">{formatNumber(billing.payments.length)}</span>}</summary>
+        <details className="card inv-section collapsible" open={billing.payments.length > 0}>
+          <summary className="inv-section-head">
+            <div>
+              <h2 className="inv-section-title">پرداخت‌ها</h2>
+            </div>
+            <span className="inv-section-meta">
+              {voidedPayments.length > 0 && (
+                <span className="inv-pill void">{formatNumber(voidedPayments.length)} مورد باطل</span>
+              )}
+              <span className="inv-fold" aria-hidden="true" />
+            </span>
+          </summary>
           <div className="collapsible-body">
+            <div className="inv-pay-summary">
+              <span>پرداخت تأییدشده در این پرونده</span>
+              <strong className="font-num">{toman(m.paidRials)}</strong>
+            </div>
             {billing.payments.length === 0 && <p className="muted">پرداختی ثبت نشده. بیعانه یا پرداخت نهایی را این‌جا ثبت کنید.</p>}
-            <ul className="items">
-              {billing.payments.map((p) => (
-                <li key={p.id} className="row-static">
-                  <span>
-                    <strong className="font-num">{toman(p.amountRials)}</strong> · {METHOD_LABELS[p.method] ?? p.method}
-                    <span className="muted small"> · {faDate.format(new Date(p.paidAt))}{p.note ? ` · ${p.note}` : ""}</span>
-                  </span>
-                  {p.receiptId && <button className="link" onClick={() => openReceipt(p.receiptId!)}>رسید</button>}
-                  <button className="link danger" disabled={busy} onClick={() => setVoidPayment(p)}>باطل</button>
+            <ul className="inv-pay-list">
+              {[...activePayments, ...voidedPayments].map((p) => (
+                <li key={p.id} className={p.voidedAt ? "is-void" : undefined}>
+                  <div className="inv-pay-main">
+                    <strong className="font-num">{toman(p.amountRials)}</strong>
+                    <span> — {METHOD_LABELS[p.method] ?? p.method}</span>
+                    <span className="muted small"> · {faDate.format(new Date(p.paidAt))}{p.note ? `، ${p.note}` : ""}</span>
+                  </div>
+                  <div className="inv-pay-actions">
+                    {p.voidedAt
+                      ? <span className="inv-pill void">باطل</span>
+                      : (
+                        <>
+                          {p.receiptId && <button type="button" className="link" onClick={() => openReceipt(p.receiptId!)}>رسید</button>}
+                          <button type="button" className="link danger" disabled={busy} onClick={() => setVoidPayment(p)}>باطل</button>
+                        </>
+                      )}
+                  </div>
                 </li>
               ))}
             </ul>
+            {voidedPayments.length > 0 && (
+              <p className="muted small">رسیدهای باطل در جمع پرداخت پرونده حساب نمی‌شوند.</p>
+            )}
             {canAddPayment
-              ? <button className="primary block" onClick={() => setPaying(true)}>ثبت پرداخت</button>
-              : m.totalRials > 0 && <p className="muted small">صورت‌حساب تسویه شده؛ پرداخت تازه ثبت نمی‌شود.</p>}
+              ? <button type="button" className="primary block" onClick={() => setPaying(true)}>ثبت پرداخت</button>
+              : m.totalRials > 0 && activePayments.length > 0 && m.balanceRials <= 0 && (
+                <p className="muted small">صورت‌حساب تسویه شده؛ پرداخت تازه ثبت نمی‌شود.</p>
+              )}
           </div>
         </details>
       )}

@@ -208,46 +208,67 @@ export function CustomerReceipts({ caseId, balanceRials = 0, totalRials = 0, onC
   }
 
   const pending = (rows ?? []).filter((r) => r.status === "pending");
-  if (!rows || rows.length === 0) return null;
+  if (!rows) return <p className="muted splash" aria-busy="true">در حال بارگذاری رسیدها…</p>;
   const date = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
   return (
-    <details className="case-section" open={pending.length > 0}>
-      <summary>رسیدهای مشتری {pending.length > 0 && <span className="badge warn font-num">{formatNumber(pending.length)} در انتظار</span>}</summary>
-      <ul className="plain-list">
-        {rows.map((r) => (
-          <li key={r.id} className="stack">
-            <div className="row-between">
-              <span>{date.format(new Date(r.createdAt))}{r.claimedRials ? ` · ${formatNumber(Math.round(r.claimedRials / 10))} تومان` : ""}
-                <span className="muted small"> · {r.status === "pending" ? "در انتظار بررسی" : r.status === "approved" ? "تأیید شد" : "رد شد"}</span></span>
-              <button type="button" className="link-button" onClick={() => show(r)}>{open === r.id ? "بستن" : r.status === "pending" ? "بررسی" : "دیدن رسید"}</button>
-            </div>
-            {open === r.id && (
-              <div className="stack">
-                {img ? <img className="receipt-image" src={img} alt="رسید مشتری" /> : <div className="splash" aria-busy="true" />}
-                {r.status === "pending" && (
-                  <>
-                    <Field label="مبلغ واریزی طبق رسید (تومان)" error={amountError ?? undefined}>
-                      <NumberInput value={amount} onChange={(v) => { setAmount(v); setAmountError(null); }} max={11} suffix="تومان" />
-                    </Field>
-                    {balanceRials > 0 && (
-                      <p className="muted small">ماندهٔ فاکتور: <span className="font-num">{formatNumber(Math.round(balanceRials / 10))}</span> تومان — بیشتر از این قابل ثبت نیست.</p>
-                    )}
-                    <p className="muted small">اگر مشتری فقط بخشی از مبلغ را واریز کرده، همان مقدار را بنویسید؛ باقی‌مانده همچنان روی پرونده می‌ماند.</p>
-                    <Field label="دلیل رد (فقط اگر رد می‌کنید)"><input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} /></Field>
-                  </>
-                )}
-                {r.status === "rejected" && r.reviewNote && <p className="muted small">دلیل رد: {r.reviewNote}</p>}
-                {r.status === "pending" && <div className="row-actions">
-                  <button type="button" className="primary" disabled={busy || !amount} aria-busy={busy}
-                    onClick={() => approve(r)}>تأیید و ثبت پرداخت</button>
-                  <button type="button" disabled={busy}
-                    onClick={() => act(() => api(`/api/v1/customer-receipts/${r.id}/reject`, { body: { note: note.trim() || undefined } }), "رد شد")}>رد رسید</button>
-                </div>}
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
+    <details className="card inv-section collapsible" open={pending.length > 0 || rows.length > 0}>
+      <summary className="inv-section-head">
+        <div>
+          <h2 className="inv-section-title">رسیدهای مشتری</h2>
+        </div>
+        <span className="inv-section-meta">
+          {pending.length > 0
+            ? <span className="inv-pill void">{formatNumber(pending.length)} در انتظار</span>
+            : <span className="inv-pill">{formatNumber(rows.length)} رسید</span>}
+          <span className="inv-fold" aria-hidden="true" />
+        </span>
+      </summary>
+      <div className="collapsible-body">
+        {rows.length === 0 ? (
+          <p className="muted">هنوز رسیدی از لینک مشتری نیامده.</p>
+        ) : (
+          <ul className="inv-pay-list">
+            {rows.map((r) => (
+              <li key={r.id}>
+                <div className="inv-pay-main inv-receipt-block">
+                  <div className="row-between">
+                    <span>
+                      {date.format(new Date(r.createdAt))}
+                      {r.claimedRials ? ` · ${formatNumber(Math.round(r.claimedRials / 10))} تومان` : ""}
+                      <span className="muted small"> · {r.status === "pending" ? "در انتظار بررسی" : r.status === "approved" ? "تأیید شد" : "رد شد"}</span>
+                    </span>
+                    <button type="button" className="link" onClick={() => show(r)}>{open === r.id ? "بستن" : r.status === "pending" ? "بررسی" : "دیدن رسید"}</button>
+                  </div>
+                  {open === r.id && (
+                    <div className="stack">
+                      {img ? <img className="receipt-image" src={img} alt="رسید مشتری" /> : <div className="splash" aria-busy="true" />}
+                      {r.status === "pending" && (
+                        <>
+                          <Field label="مبلغ واریزی طبق رسید (تومان)" error={amountError ?? undefined}>
+                            <NumberInput value={amount} onChange={(v) => { setAmount(v); setAmountError(null); }} max={11} suffix="تومان" />
+                          </Field>
+                          {balanceRials > 0 && (
+                            <p className="muted small">ماندهٔ فاکتور: <span className="font-num">{formatNumber(Math.round(balanceRials / 10))}</span> تومان — بیشتر از این قابل ثبت نیست.</p>
+                          )}
+                          <p className="muted small">اگر مشتری فقط بخشی از مبلغ را واریز کرده، همان مقدار را بنویسید؛ باقی‌مانده همچنان روی پرونده می‌ماند.</p>
+                          <Field label="دلیل رد (فقط اگر رد می‌کنید)"><input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} /></Field>
+                        </>
+                      )}
+                      {r.status === "rejected" && r.reviewNote && <p className="muted small">دلیل رد: {r.reviewNote}</p>}
+                      {r.status === "pending" && <div className="row-actions">
+                        <button type="button" className="primary" disabled={busy || !amount} aria-busy={busy}
+                          onClick={() => approve(r)}>تأیید و ثبت پرداخت</button>
+                        <button type="button" disabled={busy}
+                          onClick={() => act(() => api(`/api/v1/customer-receipts/${r.id}/reject`, { body: { note: note.trim() || undefined } }), "رد شد")}>رد رسید</button>
+                      </div>}
+                    </div>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </details>
   );
 }

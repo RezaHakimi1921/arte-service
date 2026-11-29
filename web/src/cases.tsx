@@ -416,6 +416,7 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false }: {
   if (!c) return <div className="splash" aria-busy="true" />;
 
   const smsLog = c.timeline.filter((e) => e.type === "customer.sms");
+  const staffSmsLog = c.timeline.filter((e) => e.type === "staff.sms");
   const photos = c.photos ?? [];
   const checklist = c.checklist ?? [];
   const findings = c.findings ?? [];
@@ -768,40 +769,79 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false }: {
 
       {tab === "timeline" && (
         <div className="case-tab-panel" role="tabpanel" id="case-panel-timeline" aria-labelledby="case-tab-timeline" data-tour="timeline">
-          <details className="card case-section case-history-fold" open>
-            <summary className="case-section-head case-history-summary">
-              <span className="case-step-icon"><IconClock size={18} /></span>
-              <div>
-                <span className="case-money-kicker">رویدادها</span>
-                <h2 className="case-section-title">تاریخچه پرونده</h2>
-              </div>
-              <span className="case-step-badge subtle font-num">{formatNumber(c.timeline.length)} رویداد</span>
-            </summary>
-            {c.timeline.length === 0 ? (
-              <p className="muted">هنوز رویدادی ثبت نشده.</p>
-            ) : (
-              <ol className="timeline">
-                {c.timeline.map((e) => (
-                  <li key={e.id}>
-                    <span className="timeline-text">{eventText(e.type, e.data)}</span>
-                    <span className="muted small timeline-meta"><strong className="timeline-actor">{actorText(e.type, e.actor)}</strong> · {faDateTime.format(new Date(e.occurredAt))}</span>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </details>
+          {(() => {
+            const historyEvents = c.timeline.filter((e) => e.type !== "customer.sms" && e.type !== "staff.sms");
+            return (
+              <details className="card case-section case-history-fold" open>
+                <summary className="case-section-head case-history-summary">
+                  <span className="case-step-icon"><IconClock size={18} /></span>
+                  <div>
+                    <span className="case-money-kicker">رویدادها</span>
+                    <h2 className="case-section-title">تاریخچه پرونده</h2>
+                  </div>
+                  <span className="case-step-badge subtle font-num">{formatNumber(historyEvents.length)} رویداد</span>
+                </summary>
+                {historyEvents.length === 0 ? (
+                  <p className="muted">هنوز رویدادی ثبت نشده.</p>
+                ) : (
+                  <ol className="timeline">
+                    {historyEvents.map((e) => (
+                      <li key={e.id}>
+                        <span className="timeline-text">{eventText(e.type, e.data)}</span>
+                        <span className="muted small timeline-meta"><strong className="timeline-actor">{actorText(e.type, e.actor)}</strong> · {faDateTime.format(new Date(e.occurredAt))}</span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </details>
+            );
+          })()}
+
+          {/* staff.sms was written by NotifyMasters but only customer.sms appeared under «پیامک‌های مشتری». */}
+          {staffSmsLog.length > 0 && (
+            <section className="card inv-section sms-card">
+              <header className="inv-section-head">
+                <h2 className="inv-section-title">پیامک‌های کارکنان ({formatNumber(staffSmsLog.length)})</h2>
+              </header>
+              <ul className="sms-log">
+                {staffSmsLog.map((e) => {
+                  const sent = !!e.data?.sent;
+                  const who = typeof e.data?.toName === "string" && e.data.toName
+                    ? String(e.data.toName)
+                    : typeof e.data?.toLast4 === "string" && e.data.toLast4
+                      ? `…${e.data.toLast4}`
+                      : null;
+                  return (
+                    <li key={e.id} className={sent ? "ok" : "bad"}>
+                      <div className="sms-log-copy">
+                        <strong>{STAFF_SMS_KIND[String(e.data?.kind)] ?? "پیامک کارکنان"}</strong>
+                        <span className="muted small">
+                          {faDateTime.format(new Date(e.occurredAt))}
+                          {who ? ` · به ${who}` : ""}
+                        </span>
+                      </div>
+                      <span className="sms-log-state">{sent ? "✓ به سرویس‌دهنده سپرده شد" : "! ارسال نشد"}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
 
           {smsLog.length > 0 && (
-            <Collapsible title={`پیامک‌های مشتری (${formatNumber(smsLog.length)})`} open>
+            <section className="card inv-section sms-card">
+              <header className="inv-section-head">
+                <h2 className="inv-section-title">پیامک‌های مشتری ({formatNumber(smsLog.length)})</h2>
+              </header>
               <ul className="sms-log">
                 {smsLog.map((e) => (
                   <li key={e.id} className={e.data?.sent ? "ok" : "bad"}>
-                    <span className="sms-log-main">
+                    <div className="sms-log-copy">
                       <strong>{SMS_KIND[String(e.data?.kind)] ?? "پیامک"}</strong>
-                      <span className="sms-log-state">{e.data?.sent ? "✓ به سرویس‌دهنده سپرده شد" : "! ارسال نشد"}</span>
-                    </span>
-                    <span className="muted small">
-                      {faDateTime.format(new Date(e.occurredAt))}
+                      <span className="muted small">{faDateTime.format(new Date(e.occurredAt))}</span>
+                    </div>
+                    <span className="sms-log-state">
+                      {e.data?.sent ? "✓ به سرویس‌دهنده سپرده شد" : "! ارسال نشد"}
                       {!e.data?.sent && ` · ${({
                         template_not_configured: "الگوی این پیامک روی سرور تنظیم نشده",
                         skipped_no_credit: "شارژ پیامک کافی نبود",
@@ -812,7 +852,7 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false }: {
                   </li>
                 ))}
               </ul>
-            </Collapsible>
+            </section>
           )}
         </div>
       )}
@@ -977,6 +1017,10 @@ function PromisePicker({ onPick, busy }: { onPick: (iso: string) => void; busy: 
 const SMS_KIND: Record<string, string> = {
   "case.opened": "پیامک پذیرش", "case.ready": "پیامک آماده‌ی تحویل", "case.delivered": "پیامک تحویل",
   "case.link": "پیامک لینک پیگیری", "survey.request": "پیامک نظرسنجی",
+};
+const STAFF_SMS_KIND: Record<string, string> = {
+  "staff.work_finished": "پیامک تأیید کار به استاد",
+  "staff.waiting_part": "پیامک انتظار قطعه به کارکنان",
 };
 
 /** One vertical process card: icon rail + framed collapsible body.

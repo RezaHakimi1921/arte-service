@@ -119,6 +119,9 @@ public sealed class BillingTests(ArteApiFactory api)
         // The payment is still there: the owner can void it (a 404 here would mean the technician already did).
         var voided = await Json(await owner.DeleteAsync($"/api/v1/cases/{id}/payments/{paymentId}"));
         Assert.Equal(0, Money(voided, "paidRials"));
+        // Manus invoice keeps voided rows visible (with voidedAt) while totals ignore them.
+        var row = voided.GetProperty("payments").EnumerateArray().Single(p => p.GetProperty("id").GetGuid() == paymentId);
+        Assert.NotEqual(JsonValueKind.Null, row.GetProperty("voidedAt").ValueKind);
     }
 
     [Fact]

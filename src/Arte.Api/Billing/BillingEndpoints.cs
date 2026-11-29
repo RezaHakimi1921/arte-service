@@ -425,6 +425,10 @@ public static class BillingEndpoints
     {
         var items = await db.CaseItems.AsNoTracking().Where(x => x.CaseId == caseId).OrderBy(x => x.AddedAt).ToListAsync(ct);
         var payments = await db.Payments.AsNoTracking().Where(x => x.CaseId == caseId).OrderBy(x => x.PaidAt).ToListAsync(ct);
+        // Soft-deleted (voided) payments stay visible on the invoice like the Manus layout; totals still use active only.
+        var voidedPayments = await db.Payments.IgnoreQueryFilters([ArteDbContext.SoftDeleteFilter]).AsNoTracking()
+            .Where(x => x.CaseId == caseId && x.DeletedAt != null)
+            .OrderBy(x => x.PaidAt).ToListAsync(ct);
         var performerIds = items.Where(i => i.PerformedBy != null).Select(i => i.PerformedBy!.Value).Distinct().ToList();
         var names = await db.Memberships.IgnoreQueryFilters([ArteDbContext.SupportFilter]).AsNoTracking().Where(x => performerIds.Contains(x.Id))
             .Select(x => new { x.Id, Name = x.DisplayName ?? x.User!.Mobile }).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
@@ -448,7 +452,10 @@ public static class BillingEndpoints
                 ProfitIsExpected = i.IsPendingForProfit,
                 ExpectedTotalRials = i.IsPendingForProfit ? i.ExpectedTotalRials : (long?)null,
             }),
-            Payments = payments.Select(p => new { p.Id, p.AmountRials, p.Method, p.PaidAt, p.Note, p.ReceiptId, p.TerminalId, p.CardId }),
+            Payments = payments.Select(p => new { p.Id, p.AmountRials, p.Method, p.PaidAt, p.Note, p.ReceiptId, p.TerminalId, p.CardId, VoidedAt = (DateTimeOffset?)null })
+                .Concat(voidedPayments.Select(p => new { p.Id, p.AmountRials, p.Method, p.PaidAt, p.Note, p.ReceiptId, p.TerminalId, p.CardId, VoidedAt = p.DeletedAt }))
+                .OrderBy(p => p.PaidAt)
+                .ToList(),
             Money = new
             {
                 money.TotalRials, money.PaidRials, money.BalanceRials, money.PartsRials, money.LaborRials, money.ServicesRials,
