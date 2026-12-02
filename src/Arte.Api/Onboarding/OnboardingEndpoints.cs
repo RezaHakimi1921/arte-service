@@ -24,6 +24,7 @@ public static class OnboardingEndpoints
 
         g.MapPost("/sample", async (RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct) =>
         {
+            // Null caseId: tenant has no allowed vehicle kinds (e.g. experimental-only profile) — signup/tour still OK.
             var id = await EnsureSampleAsync(db, me.RequiredMembership, clock, ct);
             return Results.Ok(new { caseId = id });
         }).RequirePermission(Permissions.CasesCreate);
@@ -52,11 +53,35 @@ public static class OnboardingEndpoints
         });
     }
 
-    /// <summary>Returns the live sample case, creating the sample set if there is none.</summary>
-    public static async Task<Guid> EnsureSampleAsync(ArteDbContext db, Membership owner, IClock clock, CancellationToken ct)
+    /// <summary>
+    /// Picks one asset kind from the tenant's allowed list for the intro sample.
+    /// Empty list → no sample (experimental-only profile). Never invents a kind outside VehicleKinds.
+    /// </summary>
+    public static string? PickSampleAssetKind(string[]? kinds)
+    {
+        if (kinds is null || kinds.Length == 0) return null;
+        var set = kinds.ToHashSet(StringComparer.Ordinal);
+        string[] carFamily = [AssetKinds.Car, AssetKinds.Suv, AssetKinds.Van, AssetKinds.Pickup];
+        var hasCarFamily = carFamily.Any(set.Contains);
+        if (set.Contains(AssetKinds.Motorcycle) && !hasCarFamily) return AssetKinds.Motorcycle;
+        foreach (var k in carFamily)
+            if (set.Contains(k)) return k;
+        if (set.Contains(AssetKinds.Motorcycle)) return AssetKinds.Motorcycle;
+        return null;
+    }
+
+    /// <summary>
+    /// Returns the live sample case id, creating the sample set if needed.
+    /// Null when the tenant has no allowed vehicle kinds — no orphan sample asset is created.
+    /// </summary>
+    public static async Task<Guid?> EnsureSampleAsync(ArteDbContext db, Membership owner, IClock clock, CancellationToken ct)
     {
         var existing = await db.Cases.Where(c => c.IsSample).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(ct);
         if (existing is { } id) return id;
+
+        var kinds = await db.Tenants.Where(t => t.Id == owner.TenantId).Select(t => t.VehicleKinds).SingleAsync(ct);
+        var kind = PickSampleAssetKind(kinds);
+        if (kind is null) return null;
 
         var now = clock.UtcNow;
         var tenantId = owner.TenantId;
@@ -78,12 +103,10 @@ public static class OnboardingEndpoints
         customer.DeletedBy = null;
         customer.Notes = "این مشتری برای آشنایی با برنامه ساخته شده است.";
 
-        // The sample vehicle matches the shop: a motorcycle for motorcycle repair, otherwise a car.
-        var kinds = await db.Tenants.Where(t => t.Id == tenantId).Select(t => t.VehicleKinds).SingleAsync(ct);
-        var moto = kinds.Contains(AssetKinds.Motorcycle) && !kinds.Contains(AssetKinds.Car);
+        var moto = kind == AssetKinds.Motorcycle;
         var asset = new Asset
         {
-            TenantId = tenantId, CustomerId = customer.Id, Kind = moto ? AssetKinds.Motorcycle : AssetKinds.Car,
+            TenantId = tenantId, CustomerId = customer.Id, Kind = kind,
             Title = moto ? "هوندا CG 125" : "پژو ۲۰۶", Identifier = moto ? "123-45678" : "12ب345-11", CreatedAt = now,
             Attributes = JsonSerializer.SerializeToDocument(new Dictionary<string, string> { ["year"] = "1402", ["color"] = "قرمز" }),
         };
