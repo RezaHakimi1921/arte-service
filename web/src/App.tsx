@@ -281,7 +281,9 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
   async function startTour() {
     if (can("cases.create") && !sampleId) {
       try {
-        setSampleId((await api<{ caseId: string }>("/api/v1/onboarding/sample", { method: "POST" })).caseId);
+        const created = await api<{ caseId: string | null }>("/api/v1/onboarding/sample", { method: "POST" });
+        // null: tenant has no allowed vehicle kinds (experimental-only) — tour continues without a sample case.
+        if (created.caseId) setSampleId(created.caseId);
       } catch (err) {
         notify(err instanceof ApiError ? err.message : "پرونده‌ی نمونه ساخته نشد", "error");
         return;
