@@ -263,8 +263,11 @@ public static class TenantEndpoints
             if (await db.Memberships.IgnoreQueryFilters().AnyAsync(m => m.UserId == me.RequiredUserId && m.IsActive && !m.IsSupport, ct))
                 return Results.Problem(statusCode: 403, title: "ساخت شعبه‌ی جدید با پشتیبانی آرته است.");
 
+            // Operational BusinessType only when non-experimental services derive one; otherwise keep the
+            // workflow seed default (MotorcycleRepair) without inventing car_repair for experimental-only.
+            var derivedBt = ServiceCatalog.TryBusinessTypeFor(offered!);
             var tenant = await ProvisionAsync(scopes, me.RequiredUserId, name!, phone, ownerName, ct,
-                businessType ?? ServiceCatalog.BusinessTypeFor(offered!), organizationId: null, offeredServiceKeys: offered!.ToArray());
+                businessType ?? derivedBt ?? BusinessTypes.MotorcycleRepair, organizationId: null, offeredServiceKeys: offered!.ToArray());
 
             return Results.Created($"/api/v1/tenants/{tenant.Id}", new
             {
@@ -278,8 +281,10 @@ public static class TenantEndpoints
     internal static void ApplyOfferedServices(Tenant t, IReadOnlyList<string> keys)
     {
         t.OfferedServiceKeys = keys.ToArray();
+        // Empty VehicleKinds when only experimental/profile keys — never invent motorcycle (doc 40).
         t.VehicleKinds = ServiceCatalog.VehicleKindsFor(keys);
-        t.BusinessType = ServiceCatalog.BusinessTypeFor(keys);
+        if (ServiceCatalog.TryBusinessTypeFor(keys) is { } bt)
+            t.BusinessType = bt;
     }
 
     /// <summary>Creates a business with the motorcycle workflow and makes the user its owner.</summary>

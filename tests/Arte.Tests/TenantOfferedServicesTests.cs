@@ -32,6 +32,9 @@ public sealed class TenantOfferedServicesTests
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "علی رضایی" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "علی رضایی", serviceKeys = Array.Empty<string>() })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "علی رضایی", serviceKeys = new[] { "not.a.key" } })).StatusCode);
+        var dupSignup = await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "علی رضایی", serviceKeys = new[] { "moto.periodic", "moto.periodic" } });
+        Assert.Equal(HttpStatusCode.BadRequest, dupSignup.StatusCode);
+        Assert.Contains("تکراری", await dupSignup.Content.ReadAsStringAsync(), StringComparison.Ordinal);
 
         var created = await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "علی رضایی", serviceKeys = MotoKeys });
         created.EnsureSuccessStatusCode();
@@ -63,6 +66,9 @@ public sealed class TenantOfferedServicesTests
 
         var noPerm = await owner.PutAsJsonAsync("/api/v1/settings/business", new { offeredServiceKeys = Array.Empty<string>() });
         Assert.Equal(HttpStatusCode.BadRequest, noPerm.StatusCode);
+        var dupSettings = await owner.PutAsJsonAsync("/api/v1/settings/business", new { offeredServiceKeys = new[] { "car.engine", "car.engine" } });
+        Assert.Equal(HttpStatusCode.BadRequest, dupSettings.StatusCode);
+        Assert.Contains("تکراری", await dupSettings.Content.ReadAsStringAsync(), StringComparison.Ordinal);
 
         var ok = await owner.PutAsJsonAsync("/api/v1/settings/business", new { offeredServiceKeys = CarKeys.Concat(MotoKeys).ToArray() });
         ok.EnsureSuccessStatusCode();
@@ -94,5 +100,33 @@ public sealed class TenantOfferedServicesTests
         Assert.Single(catsMoto!);
 
         Assert.Null(ServiceCatalog.IntakeCategoriesFor(null, "car"));
+    }
+
+    [Fact]
+    public async Task Experimental_only_selection_does_not_invent_motorcycle_vehicle_kinds()
+    {
+        Assert.Empty(ServiceCatalog.VehicleKindsFor(["glass.replace"]));
+        Assert.Empty(ServiceCatalog.VehicleKindsFor(["appl.repair"]));
+        Assert.Null(ServiceCatalog.TryBusinessTypeFor(["glass.replace"]));
+        Assert.Null(ServiceCatalog.TryBusinessTypeFor(["appl.repair"]));
+
+        var (client, _) = await _api.LoginAsync(ArteApiFactory.NewMobile());
+        var glass = await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "رضا شیشه‌ای", serviceKeys = new[] { "glass.replace" } });
+        glass.EnsureSuccessStatusCode();
+        var glassId = (await glass.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await ArteApiFactory.SelectAsync(client, glassId);
+        var glassMe = await (await client.GetAsync("/api/v1/me")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Empty(glassMe.GetProperty("business").GetProperty("vehicleKinds").EnumerateArray());
+        // Workflow seed default only — not derived from experimental catalog (open product decision if this should stay).
+        Assert.Equal(BusinessTypes.MotorcycleRepair, glassMe.GetProperty("business").GetProperty("businessType").GetString());
+
+        var (client2, _) = await _api.LoginAsync(ArteApiFactory.NewMobile());
+        var appl = await client2.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "سارا لوازم", serviceKeys = new[] { "appl.repair" } });
+        appl.EnsureSuccessStatusCode();
+        var applId = (await appl.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await ArteApiFactory.SelectAsync(client2, applId);
+        var applMe = await (await client2.GetAsync("/api/v1/me")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Empty(applMe.GetProperty("business").GetProperty("vehicleKinds").EnumerateArray());
+        Assert.Equal(BusinessTypes.MotorcycleRepair, applMe.GetProperty("business").GetProperty("businessType").GetString());
     }
 }

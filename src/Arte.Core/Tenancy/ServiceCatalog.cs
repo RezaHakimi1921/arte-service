@@ -116,14 +116,24 @@ public static class ServiceCatalog
     {
         error = null;
         if (keys is null) return null;
-        var list = keys.Select(k => k?.Trim() ?? "").Where(k => k.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+        var list = keys.Select(k => k?.Trim() ?? "").Where(k => k.Length > 0).ToList();
         if (list.Count == 0) { error = "دست‌کم یک خدمت را انتخاب کنید."; return null; }
+        if (list.Count != list.Distinct(StringComparer.Ordinal).Count())
+        {
+            error = "خدمت تکراری مجاز نیست.";
+            return null;
+        }
         if (list.Count > MaxOfferedServices) { error = $"حداکثر {MaxOfferedServices} خدمت می‌توانید انتخاب کنید."; return null; }
         var unknown = list.Where(k => !ByKey.ContainsKey(k)).ToList();
         if (unknown.Count > 0) { error = "یکی از خدمات انتخاب‌شده معتبر نیست."; return null; }
         return list;
     }
 
+    /// <summary>
+    /// Vehicle kinds unlocked by non-experimental offered services that declare intake vehicle kinds.
+    /// Experimental / profile-only keys never contribute. Empty means no operational vehicle kinds were
+    /// derived — callers must not invent a default (doc 40: experimental domains do not create vehicle intake).
+    /// </summary>
     public static string[] VehicleKindsFor(IEnumerable<string> serviceKeys)
     {
         var kinds = new HashSet<string>(StringComparer.Ordinal);
@@ -132,24 +142,28 @@ public static class ServiceCatalog
             if (!ByKey.TryGetValue(key, out var s) || DomainByKey[s.DomainKey].Experimental) continue;
             foreach (var k in s.VehicleKinds) kinds.Add(k);
         }
-        if (kinds.Count == 0) return BusinessTypes.DefaultVehicleKinds(BusinessTypes.MotorcycleRepair);
         return kinds.OrderBy(k => k, StringComparer.Ordinal).ToArray();
     }
 
-    /// <summary>Legacy operational BusinessType for workflow defaults — derived from offered services, not shop name.</summary>
-    public static string BusinessTypeFor(IEnumerable<string> serviceKeys)
+    /// <summary>
+    /// Legacy operational BusinessType when at least one non-experimental domain is present.
+    /// Null when the selection is only experimental/profile-only — doc 40 does not define a fallback; do not invent one.
+    /// </summary>
+    public static string? TryBusinessTypeFor(IEnumerable<string> serviceKeys)
     {
-        var keys = serviceKeys.ToHashSet(StringComparer.Ordinal);
-        var domains = keys.Where(ByKey.ContainsKey).Select(k => ByKey[k].DomainKey).ToHashSet(StringComparer.Ordinal);
+        var keys = serviceKeys.Where(ByKey.ContainsKey).ToHashSet(StringComparer.Ordinal);
+        var domains = keys.Select(k => ByKey[k].DomainKey)
+            .Where(d => !DomainByKey[d].Experimental)
+            .ToHashSet(StringComparer.Ordinal);
+        if (domains.Count == 0) return null;
         var hasMoto = domains.Contains("motorcycle");
         var hasCarish = domains.Overlaps(["car_repair", "car_body", "car_electrical", "diagnostics", "ac", "tires"]);
         var hasOil = domains.Contains("oil_service");
         if (hasMoto && !hasCarish && !hasOil) return BusinessTypes.MotorcycleRepair;
-        if (hasOil && !hasCarish && !hasMoto) return BusinessTypes.QuickService;
         if (hasOil && !hasCarish) return BusinessTypes.QuickService;
         if (hasCarish || hasOil) return BusinessTypes.CarRepair;
         if (hasMoto) return BusinessTypes.MotorcycleRepair;
-        return BusinessTypes.CarRepair;
+        return null;
     }
 
     public static string ProfileSummary(IEnumerable<string> serviceKeys)
