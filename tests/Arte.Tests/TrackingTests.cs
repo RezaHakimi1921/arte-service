@@ -198,8 +198,12 @@ public sealed class TrackingTests(ArteApiFactory api)
     public async Task Business_type_at_sign_up_picks_the_vehicle_kinds()
     {
         var (client, _) = await api.LoginAsync(ArteApiFactory.NewMobile());
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "رضا", businessType = "bakery" })).StatusCode);
-        var tenant = await Json(await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "رضا نوری", businessType = "car_repair" }));
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "رضا", serviceKeys = new[] { "not.a.key" } })).StatusCode);
+        var tenant = await Json(await client.PostAsJsonAsync("/api/v1/tenants", new
+        {
+            ownerName = "رضا نوری",
+            serviceKeys = new[] { "car.engine", "car.brakes", "elec.battery" },
+        }));
         var session = await Json(await client.PostAsJsonAsync("/api/v1/auth/select-tenant", new { tenantId = tenant.GetProperty("id").GetGuid() }));
         client.DefaultRequestHeaders.Authorization = new("Bearer", session.GetProperty("accessToken").GetString());
         var me = await client.GetFromJsonAsync<JsonElement>("/api/v1/me");

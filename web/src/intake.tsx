@@ -72,10 +72,12 @@ type Draft = {
   assigneeId: string; step: 1 | 2 | 3; acceptanceSub: AcceptanceSub; requestTypes: string[]; motorType: string | null;
 };
 
-export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKinds, onCreated, onCancel, onOpenStaff, seedMobile }: {
+export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKinds, offeredServiceKeys, onCreated, onCancel, onOpenStaff, seedMobile }: {
   /** Person + branch: the unfinished form is kept under this key while moving around the app. */
   draftScope: string;
-  canAssign: boolean; requireAssignee: boolean; vehicleKinds: string[]; onCreated: (id: string) => void; onCancel: () => void; onOpenStaff: () => void;
+  canAssign: boolean; requireAssignee: boolean; vehicleKinds: string[];
+  offeredServiceKeys?: string[] | null;
+  onCreated: (id: string) => void; onCancel: () => void; onOpenStaff: () => void;
   /** Set when intake is opened from a customer profile. A saved draft still wins. */
   seedMobile?: string | null;
 }) {
@@ -742,7 +744,7 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
 
       {wantsServices && (
         <Section icon="list" title="خدمات درخواستی" badge={services.length > 0 && <span className="badge good">{formatNumber(services.length)} خدمت</span>}>
-          <ServicePicker value={services} onChange={setServices} kind={vehicleKind} custom={custom.serviceCategories} />
+          <ServicePicker value={services} onChange={setServices} kind={vehicleKind} custom={custom.serviceCategories} offeredServiceKeys={offeredServiceKeys} />
         </Section>
       )}
 

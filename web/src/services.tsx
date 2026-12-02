@@ -1,16 +1,35 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { formatNumber, toLatinDigits } from "./ui";
 import { serviceCategoriesFor } from "./vehicles";
+import { CATALOG_DOMAINS, CATALOG_SERVICES, filterServiceCategories, profileSummary } from "./serviceCatalog";
 
 /**
  * Multi-select for requested services, from the categorised list only (no free text):
  * search across every category, browse by category, tick as many as needed, remove from the tags.
  */
-export function ServicePicker({ value, onChange, kind, custom }: { value: string[]; onChange: (v: string[]) => void; kind?: string | null; custom?: { name: string; services: string[] }[] | null }) {
-  const categories = custom && custom.length > 0 ? custom : serviceCategoriesFor(kind);
+export function ServicePicker({
+  value, onChange, kind, custom, offeredServiceKeys,
+}: {
+  value: string[]; onChange: (v: string[]) => void; kind?: string | null;
+  custom?: { name: string; services: string[] }[] | null;
+  offeredServiceKeys?: string[] | null;
+}) {
+  const raw = custom && custom.length > 0 ? custom : serviceCategoriesFor(kind);
+  const categories = filterServiceCategories(raw, offeredServiceKeys, kind);
   const all = categories.flatMap((c) => c.services);
-  const [category, setCategory] = useState(categories[0].name);
+  const [category, setCategory] = useState(categories[0]?.name ?? "");
   const [q, setQ] = useState("");
+  useEffect(() => {
+    if (categories.length > 0 && !categories.some((c) => c.name === category)) setCategory(categories[0].name);
+  }, [categories, category]);
+
+  if (categories.length === 0) {
+    return (
+      <p className="muted small">
+        با پروفایل کاری فعلی برای این نوع وسیله خدمتی در فهرست پذیرش نیست. از تنظیمات ← «پروفایل کاری / خدمات» حوزه‌های خود را تنظیم کنید.
+      </p>
+    );
+  }
   const toggle = (s: string) => onChange(value.includes(s) ? value.filter((x) => x !== s) : [...value, s]);
   const norm = (x: string) => toLatinDigits(x).replace(/[‌\s]/g, "").replace(/ي/g, "ی").replace(/ك/g, "ک");
   const searching = q.trim().length > 0;
@@ -54,6 +73,123 @@ export function ServicePicker({ value, onChange, kind, custom }: { value: string
         {shown.length === 0 && <p className="muted small">خدمتی با این نام در فهرست نیست.</p>}
       </div>
       <p className="hint">چند خدمت را می‌توانید با هم انتخاب کنید.</p>
+    </div>
+  );
+}
+
+const domainByKey = Object.fromEntries(CATALOG_DOMAINS.map((d) => [d.key, d]));
+const catalogServiceByKey = Object.fromEntries(CATALOG_SERVICES.map((s) => [s.key, s]));
+
+function ExpBadge() {
+  return <span className="badge warn catalog-exp">آزمایشی</span>;
+}
+
+/** Platform catalog: pick service keys at signup or in settings (domains + services, search, tags). */
+export function OfferedServicesPicker({
+  value, onChange, invalid, id,
+}: { value: string[]; onChange: (keys: string[]) => void; invalid?: boolean; id?: string }) {
+  const selectedDomains = useMemo(() => {
+    const fromKeys = new Set(value.map((k) => catalogServiceByKey[k]?.domainKey).filter(Boolean) as string[]);
+    return fromKeys;
+  }, [value]);
+
+  const [domains, setDomains] = useState<Set<string>>(() => new Set(selectedDomains));
+  const [q, setQ] = useState("");
+
+  useEffect(() => {
+    if (selectedDomains.size > 0) setDomains((prev) => new Set([...prev, ...selectedDomains]));
+  }, [selectedDomains]);
+
+  const norm = (x: string) => toLatinDigits(x).replace(/[‌\s]/g, "").replace(/ي/g, "ی").replace(/ك/g, "ک");
+  const query = q.trim();
+  const searching = query.length > 0;
+
+  const visibleDomains = searching
+    ? CATALOG_DOMAINS.filter((d) => {
+        if (norm(d.titleFa).includes(norm(query))) return true;
+        return CATALOG_SERVICES.some((s) => s.domainKey === d.key && (norm(s.titleFa).includes(norm(query)) || s.key.includes(query)));
+      })
+    : CATALOG_DOMAINS;
+
+  const activeDomains = searching ? new Set(visibleDomains.map((d) => d.key)) : domains;
+
+  const shownServices = useMemo(() => {
+    let list = CATALOG_SERVICES;
+    if (!searching && domains.size > 0) list = list.filter((s) => domains.has(s.domainKey));
+    if (searching) list = list.filter((s) => activeDomains.has(s.domainKey) && (norm(s.titleFa).includes(norm(query)) || norm(domainByKey[s.domainKey].titleFa).includes(norm(query)) || s.key.includes(query)));
+    return list;
+  }, [searching, domains, query, activeDomains]);
+
+  const toggleDomain = (key: string) => {
+    setDomains((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const toggleService = (key: string) => onChange(value.includes(key) ? value.filter((x) => x !== key) : [...value, key]);
+
+  return (
+    <div className={`service-picker offered-catalog${invalid ? " invalid" : ""}`} id={id}>
+      {value.length > 0 && (
+        <div className="tags" aria-label="خدمات انتخاب‌شده">
+          {value.map((key) => {
+            const s = catalogServiceByKey[key];
+            if (!s) return null;
+            return (
+              <button type="button" key={key} className="tag" onClick={() => toggleService(key)} aria-label={`حذف ${s.titleFa}`}>
+                {s.titleFa} <span aria-hidden="true">×</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <div className="offered-catalog-toolbar">
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="جستجوی حوزه یا خدمت…" aria-label="جستجوی حوزه یا خدمت" />
+        {value.length > 0 && (
+          <button type="button" className="link small" onClick={() => { onChange([]); setDomains(new Set()); }}>
+            پاک کردن انتخاب
+          </button>
+        )}
+      </div>
+      {!searching && (
+        <div className="checks offered-domains" role="group" aria-label="حوزه‌های کاری (چند انتخابی)">
+          {CATALOG_DOMAINS.map((d) => (
+            <label key={d.key} className={`check-chip${domains.has(d.key) ? " on" : ""}`}>
+              <input type="checkbox" checked={domains.has(d.key)} onChange={() => toggleDomain(d.key)} />
+              <span className="box" aria-hidden="true">{domains.has(d.key) ? "✓" : ""}</span>
+              <span className="offered-domain-label">
+                {d.titleFa}
+                {d.experimental && <ExpBadge />}
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
+      {!searching && domains.size === 0 && (
+        <p className="hint">برای دیدن فهرست خدمات، یک یا چند حوزه را انتخاب کنید؛ یا جستجو کنید.</p>
+      )}
+      <div className="checks" role="group" aria-label="خدمات ارائه‌شده (چند انتخابی)">
+        {shownServices.map((s) => {
+          const d = domainByKey[s.domainKey];
+          return (
+            <label key={s.key} className={`check-chip${value.includes(s.key) ? " on" : ""}`}>
+              <input type="checkbox" checked={value.includes(s.key)} onChange={() => toggleService(s.key)} />
+              <span className="box" aria-hidden="true">{value.includes(s.key) ? "✓" : ""}</span>
+              <span className="offered-domain-label">
+                <span className="muted small">{d.titleFa} · </span>
+                {s.titleFa}
+                {(d.experimental || s.experimental) && <ExpBadge />}
+              </span>
+            </label>
+          );
+        })}
+        {shownServices.length === 0 && !searching && domains.size > 0 && <p className="muted small">در حوزه‌های انتخاب‌شده خدمتی نیست.</p>}
+        {shownServices.length === 0 && searching && <p className="muted small">موردی با این عبارت پیدا نشد.</p>}
+      </div>
+      <p className="profile-summary" role="status">{profileSummary(value)}</p>
     </div>
   );
 }

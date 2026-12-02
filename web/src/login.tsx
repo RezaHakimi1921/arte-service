@@ -4,6 +4,7 @@ import { ApiError, api, isServerDown, type Session } from "./api";
 import { ServerUpgrading } from "./upgrading";
 import { applyTheme } from "./App";
 import { toLatinDigits } from "./ui";
+import { OfferedServicesPicker } from "./services";
 
 type IconName = "car" | "oil" | "alert" | "arrow" | "check" | "eye" | "eyeOff" | "lock" | "moon" | "phone" | "shield" | "sun" | "wrench" | "user" | "shop" | "gift";
 
@@ -406,14 +407,8 @@ export function Login({ onDone }: { onDone: (s: Session) => void }) {
 const toFa = (n: number) => new Intl.NumberFormat("fa-IR").format(n);
 
 /** First sign-in of a new number: a short sign-up (name; shop name optional), then the trial welcome. */
-const SIGNUP_TYPES = [
-  { key: "motorcycle_repair", label: "موتورسازی", icon: "wrench" as IconName },
-  { key: "car_repair", label: "تعمیرات خودرو", icon: "car" as IconName },
-  { key: "quick_service", label: "آپاراتی و تعویض روغن", icon: "oil" as IconName },
-];
-
-export function SignupView({ onCreate }: { onCreate: (ownerName: string, shopName: string, businessType: string) => Promise<number> }) {
-  const [businessType, setBusinessType] = useState<string | null>(null);
+export function SignupView({ onCreate }: { onCreate: (ownerName: string, shopName: string, serviceKeys: string[]) => Promise<number> }) {
+  const [serviceKeys, setServiceKeys] = useState<string[]>([]);
   const [ownerName, setOwnerName] = useState("");
   const [shopName, setShopName] = useState("");
   const [error, setError] = useState<{ field?: string; text: string } | null>(null);
@@ -422,15 +417,18 @@ export function SignupView({ onCreate }: { onCreate: (ownerName: string, shopNam
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!businessType) { setError({ field: "businessType", text: "نوع کسب‌وکارتان را انتخاب کنید." }); return; }
+    if (serviceKeys.length === 0) { setError({ field: "serviceKeys", text: "دست‌کم یک خدمت را انتخاب کنید." }); return; }
     if (ownerName.trim().length < 2) { setError({ field: "ownerName", text: "نام و نام خانوادگی را بنویسید." }); return; }
     setBusy(true);
     setError(null);
     try {
-      await onCreate(ownerName.trim(), shopName.trim(), businessType);
+      await onCreate(ownerName.trim(), shopName.trim(), serviceKeys);
     } catch (err) {
       const fields = err instanceof ApiError ? err.fields : {};
-      const [field, texts] = Object.entries(fields)[0] ?? [];
+      const fieldMap: Record<string, string> = { serviceKeys: "serviceKeys", ownerName: "ownerName", name: "name" };
+      const rawField = Object.keys(fields)[0];
+      const field = rawField ? fieldMap[rawField] ?? rawField : undefined;
+      const texts = rawField ? fields[rawField] : undefined;
       setError({ field, text: texts?.[0] ?? message(err) });
     } finally {
       setBusy(false);
@@ -443,29 +441,28 @@ export function SignupView({ onCreate }: { onCreate: (ownerName: string, shopNam
         شماره‌ی شما تأیید شد. فقط نامتان را بنویسید تا وارد شوید؛ ۱۵ پرونده رایگان دارید.
       </Heading>
       <form onSubmit={submit} noValidate>
-        <span className="lg-label" id="lg-type-label">نوع کسب‌وکار</span>
-        <div className={`lg-types${error?.field === "businessType" ? " invalid" : ""}`} role="radiogroup" aria-labelledby="lg-type-label">
-          {SIGNUP_TYPES.map((t) => (
-            <button type="button" key={t.key} role="radio" aria-checked={businessType === t.key}
-              className={`lg-type${businessType === t.key ? " on" : ""}`} onClick={() => { setBusinessType(t.key); setError(null); }}>
-              <Icon name={t.icon} /><span>{t.label}</span>
-            </button>
-          ))}
-        </div>
-        <label className="lg-label lg-gap" htmlFor="lg-owner">نام و نام خانوادگی</label>
+        <label className="lg-label" htmlFor="lg-owner">نام و نام خانوادگی</label>
         <div className={`lg-input${error?.field === "ownerName" ? " invalid" : ""}`}>
           <span className="lg-input-icon"><Icon name="user" /></span>
           <input id="lg-owner" className="lg-text-input" value={ownerName} onChange={(e) => { setOwnerName(e.target.value); setError(null); }}
-            maxLength={80} autoComplete="name" autoFocus />
+            maxLength={80} autoComplete="name" autoFocus={!TOUCH} />
         </div>
+        <span className="lg-label lg-gap" id="lg-services-label">خدماتی که ارائه می‌دهید</span>
+        <OfferedServicesPicker
+          id="lg-services"
+          value={serviceKeys}
+          onChange={(keys) => { setServiceKeys(keys); if (keys.length > 0 && error?.field === "serviceKeys") setError(null); }}
+          invalid={error?.field === "serviceKeys"}
+        />
+        {error?.field === "serviceKeys" && <div className="lg-error" role="alert"><Icon name="alert" /><span>{error.text}</span></div>}
         <label className="lg-label lg-gap" htmlFor="lg-shop">نام تعمیرگاه (اختیاری)</label>
         <div className={`lg-input${error?.field === "name" ? " invalid" : ""}`}>
           <span className="lg-input-icon"><Icon name="shop" /></span>
           <input id="lg-shop" className="lg-text-input" value={shopName} onChange={(e) => setShopName(e.target.value)} maxLength={120}
-            placeholder={family ? `${businessType === "quick_service" ? "آپاراتی" : businessType === "motorcycle_repair" ? "موتورسازی" : "تعمیرگاه"} ${family}` : "بعداً هم می‌توانید بنویسید"} />
+            placeholder={family ? `تعمیرگاه ${family}` : "بعداً هم می‌توانید بنویسید"} />
         </div>
-        <p className="lg-hint">اگر خالی بماند، نام خانوادگی شما گذاشته می‌شود؛ در تنظیمات ← اطلاعات کسب‌وکار قابل تغییر است.</p>
-        <ErrorBox text={error?.text ?? null} />
+        <p className="lg-hint">اگر خالی بماند، از روی خدمات و نام خانوادگی پیشنهاد می‌شود؛ در تنظیمات ← اطلاعات کسب‌وکار قابل تغییر است.</p>
+        {error?.field !== "serviceKeys" && <ErrorBox text={error?.text ?? null} />}
         <Submit busy={busy} label="ثبت‌نام و ورود" />
       </form>
     </AuthLayout>

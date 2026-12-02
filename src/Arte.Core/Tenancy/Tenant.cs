@@ -52,6 +52,12 @@ public sealed class Tenant
     public string BusinessType { get; set; } = BusinessTypes.MotorcycleRepair;
     /// <summary>Vehicle kinds this shop takes in (asset kinds); intake offers only these.</summary>
     public string[] VehicleKinds { get; set; } = ["car", "suv", "van", "pickup", "motorcycle"];
+    /// <summary>
+    /// Stable keys from <see cref="ServiceCatalog"/> that this shop offers.
+    /// Null = legacy tenant that has not configured a profile yet (intake falls back to the built-in vehicle lists).
+    /// Empty is not stored; signup and settings require at least one key when configuring.
+    /// </summary>
+    public string[]? OfferedServiceKeys { get; set; }
 
     // ── What the customer is told, and what their tracking page shows ──
     /// <summary>Master switch for SMS to customers (each SMS costs the platform credit).</summary>

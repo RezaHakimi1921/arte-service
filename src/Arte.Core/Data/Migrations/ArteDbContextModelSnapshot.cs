@@ -3523,6 +3523,9 @@ namespace Arte.Core.Data.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
 
+                    b.PrimitiveCollection<string[]>("OfferedServiceKeys")
+                        .HasColumnType("text[]");
+
                     b.Property<Guid?>("OrganizationId")
                         .HasColumnType("uuid");
 
