@@ -20,10 +20,14 @@ public sealed class SignupAndResetTests(ArteApiFactory api)
         Assert.Equal(HttpStatusCode.BadRequest, noName.StatusCode);
         Assert.Contains("ownerName", await noName.Content.ReadAsStringAsync());
 
-        var res = await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "علی رضایی" });
+        var res = await client.PostAsJsonAsync("/api/v1/tenants", new
+        {
+            ownerName = "علی رضایی",
+            serviceKeys = new[] { "moto.periodic", "moto.brakes" },
+        });
         Assert.Equal(HttpStatusCode.Created, res.StatusCode);
         var tenant = await res.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("تعمیرگاه رضایی", tenant.GetProperty("name").GetString());
+        Assert.Equal("موتورسازی رضایی", tenant.GetProperty("name").GetString());
 
         var session = await (await client.PostAsJsonAsync("/api/v1/auth/select-tenant", new { tenantId = tenant.GetProperty("id").GetGuid() }))
             .Content.ReadFromJsonAsync<JsonElement>();

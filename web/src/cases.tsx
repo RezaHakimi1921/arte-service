@@ -329,8 +329,9 @@ export function EmptyCases({ canCreate }: { canCreate: boolean }) {
 
 type Sheet = null | "actions" | "assign" | "note" | "wait" | "parts" | "promise" | "credit" | "link";
 
-export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false }: {
+export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offeredServiceKeys }: {
   id: string; onBack: () => void; onDeleted: (number: number) => void; focusSurvey?: boolean;
+  offeredServiceKeys?: string[] | null;
 }) {
   const { notify } = useFeedback();
   const [c, setC] = useState<CaseDetailView | null>(null);
@@ -857,7 +858,7 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false }: {
       )}
 
       <BottomSheet open={editing} title="ویرایش درخواست مشتری" onClose={() => setEditing(false)}>
-        {editing && <CaseEditForm c={c} onDone={(updated) => { setEditing(false); if (updated) { setC(updated); notify("ذخیره شد"); } }} />}
+        {editing && <CaseEditForm c={c} offeredServiceKeys={offeredServiceKeys} onDone={(updated) => { setEditing(false); if (updated) { setC(updated); notify("ذخیره شد"); } }} />}
       </BottomSheet>
 
       <BottomSheet open={diagnosingEdit} title={hasDiagnosis ? "ویرایش عیب‌یابی" : "ثبت عیب‌یابی"} onClose={() => setDiagnosingEdit(false)}>
@@ -1088,7 +1089,7 @@ function Detail({ label, value }: { label: string; value: string }) {
   );
 }
 
-function CaseEditForm({ c, onDone }: { c: CaseDetailView; onDone: (updated: CaseDetailView | null) => void }) {
+function CaseEditForm({ c, onDone, offeredServiceKeys }: { c: CaseDetailView; onDone: (updated: CaseDetailView | null) => void; offeredServiceKeys?: string[] | null }) {
   const [problems, setProblems] = useState<string[]>(c.reportedProblems);
   const [services, setServices] = useState<string[]>(c.requestedServices);
   const [request, setRequest] = useState(c.request);
@@ -1129,7 +1130,7 @@ function CaseEditForm({ c, onDone }: { c: CaseDetailView; onDone: (updated: Case
       </div>
       <div className="field">
         <span className="label">خدمات درخواستی</span>
-        <ServicePicker value={services} onChange={setServices} kind={c.asset?.kind} />
+        <ServicePicker value={services} onChange={setServices} kind={c.asset?.kind} offeredServiceKeys={offeredServiceKeys} />
       </div>
       <Field label="شرح مشتری" error={errors.request}>
         <textarea value={request} onChange={(e) => setRequest(e.target.value)} maxLength={2000} rows={3} />

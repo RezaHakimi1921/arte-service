@@ -210,6 +210,7 @@ public static class BranchEndpoints
             t.RequireFinalReview = from.RequireFinalReview;
             t.BusinessType = from.BusinessType;
             t.VehicleKinds = from.VehicleKinds;
+            t.OfferedServiceKeys = from.OfferedServiceKeys;
             t.CustomerSmsEnabled = from.CustomerSmsEnabled;
             t.SmsOnOpened = from.SmsOnOpened;
             t.SmsOnReady = from.SmsOnReady;

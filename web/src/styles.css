@@ -1669,6 +1669,15 @@ button[aria-busy="true"]::before {
 .check-chip.on .box { background: var(--accent); border-color: var(--accent); }
 .check-chip:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 .check-chip:active { transform: scale(0.98); }
+.offered-catalog.invalid .checks { outline: 2px solid var(--danger); outline-offset: 2px; border-radius: 10px; }
+.offered-catalog-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.offered-catalog-toolbar input[type="search"] { flex: 1; min-width: 0; }
+.offered-domains { margin-block: 0.25rem; }
+.offered-domain-label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.catalog-exp { font-size: 0.68rem; padding: 1px 6px; vertical-align: middle; }
+.profile-summary { margin: 0; font-size: 0.88rem; color: var(--muted); line-height: 1.5; }
+.settings-cta { margin-bottom: 0.75rem; padding: 0.75rem; }
+.lg-content .offered-catalog { margin-top: 0.35rem; }
 .inline-form { display: flex; gap: 0.5rem; }
 .inline-form input { flex: 1; }
 .inline-form button { white-space: nowrap; }

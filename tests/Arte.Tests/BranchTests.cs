@@ -41,7 +41,11 @@ public sealed class BranchTests(ArteApiFactory api)
         var (owner, first) = await api.NewBusinessAsync(ownerMobile);
 
         // Owners cannot add a second business themselves, nor use the admin endpoint.
-        Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "مالک تست" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync("/api/v1/tenants", new
+        {
+            ownerName = "مالک تست",
+            serviceKeys = new[] { "moto.periodic" },
+        })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync("/api/v1/admin/branches", new { name = "شعبه ۲", ownerMobile })).StatusCode);
 
         var admin = await AdminAsync();

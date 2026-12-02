@@ -184,6 +184,7 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
         b.Entity<Tenant>().HasIndex(x => x.OrganizationId);
         b.Entity<Tenant>().Property(x => x.BusinessType).HasMaxLength(32).HasDefaultValue(BusinessTypes.MotorcycleRepair);
         b.Entity<Tenant>().Property(x => x.VehicleKinds).HasDefaultValueSql("'{car,suv,van,pickup,motorcycle}'::text[]");
+        b.Entity<Tenant>().Property(x => x.OfferedServiceKeys);
         foreach (var flag in new[] { nameof(Tenant.SmsOnOpened), nameof(Tenant.SmsOnReady), nameof(Tenant.SmsOnDelivered),
                      nameof(Tenant.TrackShowStages), nameof(Tenant.TrackShowItems), nameof(Tenant.TrackShowAmounts) })
             b.Entity<Tenant>().Property<bool>(flag).HasDefaultValue(true);

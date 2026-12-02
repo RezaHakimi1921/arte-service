@@ -14,14 +14,15 @@ namespace Arte.Api.Tenants;
 
 public static class TenantEndpoints
 {
-    public sealed record CreateTenant(string? Name, string? Phone, string? InviteCode, string? OwnerName, string? BusinessType = null);
+    public sealed record CreateTenant(string? Name, string? Phone, string? InviteCode, string? OwnerName, string? BusinessType = null, string[]? ServiceKeys = null);
     public sealed record BusinessSettings(string? Name, string? Phone, string? Address, bool? RequireAssigneeOnIntake,
         bool? RequireCustomerApproval, bool? RequireFinalReview, string? BusinessType = null, string[]? VehicleKinds = null,
         bool? CustomerSmsEnabled = null, bool? SmsOnOpened = null, bool? SmsOnReady = null, bool? SmsOnDelivered = null,
         bool? TrackShowStages = null, bool? TrackShowItems = null, bool? TrackShowAmounts = null, bool? PhotosVisibleByDefault = null,
         bool? SurveySendOn = null, int? SurveyDelayMinutes = null, int? SurveyAlertBelow = null, bool? RequireTransferReceipt = null,
         bool? RequirePaymentBeforeWork = null, bool? TrackShowPhone = null, string? InstagramId = null, string? MapNeshanUrl = null,
-        string? MapGoogleUrl = null, string? MapWazeUrl = null, string? MapBaladUrl = null, bool? SmsOnWaitingPart = null, bool? SmsToMasterOnFinished = null);
+        string? MapGoogleUrl = null, string? MapWazeUrl = null, string? MapBaladUrl = null, bool? SmsOnWaitingPart = null, bool? SmsToMasterOnFinished = null,
+        string[]? OfferedServiceKeys = null);
 
     /// <summary>An https link on the app's own domain (or a subdomain), up to 300 characters: it is shown to customers, so nothing else is accepted.</summary>
     internal static bool ValidMapUrl(string url, string[] hosts) =>
@@ -42,10 +43,15 @@ public static class TenantEndpoints
 
     public static void MapTenants(this IEndpointRouteBuilder app)
     {
+        // Platform catalog for signup / settings (keys are stable; not tenant-owned).
+        app.MapGet("/api/v1/service-catalog", () => Results.Ok(ServiceCatalog.CatalogDto()))
+            .RequireAuthorization();
+
         app.MapGet("/api/v1/me", async (RequestUser me, ArteDbContext db, IConfiguration config, IClock clock, CancellationToken ct) =>
         {
             var user = await db.Users.AsNoTracking().SingleAsync(u => u.Id == me.RequiredUserId, ct);
             var m = me.Membership;
+            var tenant = m is null ? null : await db.Tenants.AsNoTracking().SingleAsync(t => t.Id == m.TenantId, ct);
             return Results.Ok(new
             {
                 user.Id,
@@ -55,22 +61,24 @@ public static class TenantEndpoints
                 // More than one branch: the app opens on the branches dashboard.
                 BranchCount = await db.Memberships.IgnoreQueryFilters([ArteDbContext.TenantFilter]).CountAsync(x => x.UserId == user.Id && x.IsActive, ct),
                 OpenMode = config.GetValue("Auth:OpenMode", false),
-                Business = m is null ? null : new
+                Business = m is null || tenant is null ? null : new
                 {
                     m.TenantId,
-                    Name = await db.Tenants.Where(t => t.Id == m.TenantId).Select(t => t.Name).SingleAsync(ct),
+                    tenant.Name,
                     Brand = await (from t in db.Tenants where t.Id == m.TenantId
                                    join o in db.Organizations on t.OrganizationId equals o.Id
                                    select o.Name).FirstOrDefaultAsync(ct),
-                    RequireAssigneeOnIntake = await db.Tenants.Where(t => t.Id == m.TenantId).Select(t => t.RequireAssigneeOnIntake).SingleAsync(ct),
-                    BusinessType = await db.Tenants.Where(t => t.Id == m.TenantId).Select(t => t.BusinessType).SingleAsync(ct),
-                    VehicleKinds = await db.Tenants.Where(t => t.Id == m.TenantId).Select(t => t.VehicleKinds).SingleAsync(ct),
+                    tenant.RequireAssigneeOnIntake,
+                    tenant.BusinessType,
+                    tenant.VehicleKinds,
+                    OfferedServiceKeys = tenant.OfferedServiceKeys,
+                    ServiceProfile = ServiceCatalog.ProfileDto(tenant.OfferedServiceKeys),
                     m.Role,
                     Permissions = m.Role == Roles.Owner ? [.. Permissions.All] : m.Permissions,
-                    IsActive = await db.Tenants.Where(t => t.Id == m.TenantId).Select(t => t.IsActive).SingleAsync(ct),
+                    tenant.IsActive,
                     // Arte support access: the app shows a banner.
                     Support = m.IsSupport,
-                    SurveyEnabled = await db.Tenants.Where(t => t.Id == m.TenantId).Select(t => t.SurveyEnabled).SingleAsync(ct),
+                    tenant.SurveyEnabled,
                     License = await Arte.Api.Licensing.LicenseService.StatusAsync(db, m.TenantId, clock.UtcNow, ct),
                     TourDone = await db.Memberships.IgnoreQueryFilters([ArteDbContext.SupportFilter]).Where(x => x.Id == m.Id).Select(x => x.TourDoneAt != null).SingleAsync(ct),
                     SampleCaseId = await db.Cases.Where(c => c.IsSample).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(ct),
@@ -79,15 +87,17 @@ public static class TenantEndpoints
         }).RequireAuthorization();
 
         app.MapGet("/api/v1/settings/business", async (RequestUser me, ArteDbContext db, CancellationToken ct) =>
-            Results.Ok(await db.Tenants.AsNoTracking().Where(t => t.Id == me.RequiredMembership.TenantId)
-                .Select(t => new
-                {
-                    t.Name, t.Phone, t.Address, t.RequireAssigneeOnIntake, t.RequireCustomerApproval, t.RequireFinalReview,
-                    t.BusinessType, t.VehicleKinds, t.CustomerSmsEnabled, t.SmsOnOpened, t.SmsOnReady, t.SmsOnDelivered,
-                    t.TrackShowStages, t.TrackShowItems, t.TrackShowAmounts, t.PhotosVisibleByDefault,
-                    t.SurveyEnabled, t.SurveySendOn, t.SurveyDelayMinutes, t.SurveyAlertBelow, t.RequireTransferReceipt, t.RequirePaymentBeforeWork, t.TrackShowPhone, t.InstagramId, t.MapNeshanUrl, t.MapGoogleUrl, t.MapWazeUrl, t.MapBaladUrl, t.SmsOnWaitingPart, t.SmsToMasterOnFinished, HasLogo = t.LogoPath != null,
-                }).SingleAsync(ct)))
-            .RequirePermission(Permissions.SettingsManage);
+        {
+            var t = await db.Tenants.AsNoTracking().Where(x => x.Id == me.RequiredMembership.TenantId).SingleAsync(ct);
+            return Results.Ok(new
+            {
+                t.Name, t.Phone, t.Address, t.RequireAssigneeOnIntake, t.RequireCustomerApproval, t.RequireFinalReview,
+                t.BusinessType, t.VehicleKinds, t.OfferedServiceKeys, ServiceProfile = ServiceCatalog.ProfileDto(t.OfferedServiceKeys),
+                t.CustomerSmsEnabled, t.SmsOnOpened, t.SmsOnReady, t.SmsOnDelivered,
+                t.TrackShowStages, t.TrackShowItems, t.TrackShowAmounts, t.PhotosVisibleByDefault,
+                t.SurveyEnabled, t.SurveySendOn, t.SurveyDelayMinutes, t.SurveyAlertBelow, t.RequireTransferReceipt, t.RequirePaymentBeforeWork, t.TrackShowPhone, t.InstagramId, t.MapNeshanUrl, t.MapGoogleUrl, t.MapWazeUrl, t.MapBaladUrl, t.SmsOnWaitingPart, t.SmsToMasterOnFinished, HasLogo = t.LogoPath != null,
+            });
+        }).RequirePermission(Permissions.SettingsManage);
 
         // The shop's logo: one small image, replaced or removed (the old file stays on disk, only the link is cleared).
         app.MapPost("/api/v1/settings/business/logo", async (HttpRequest request, RequestUser me, ArteDbContext db, Audit audit,
@@ -131,16 +141,20 @@ public static class TenantEndpoints
 
         app.MapPut("/api/v1/settings/business", async (BusinessSettings req, RequestUser me, ArteDbContext db, Audit audit, CancellationToken ct) =>
         {
-            // The business type and the vehicles it accepts are set by the platform admin only.
+            // The business type and the vehicles it accepts are set by the platform admin only
+            // (except when the owner updates offered services — those derive VehicleKinds / BusinessType).
             if (req.BusinessType is not null || req.VehicleKinds is not null)
                 return Results.Problem(statusCode: 403, title: "نوع کسب‌وکار و وسایل قابل پذیرش فقط توسط مدیر سامانه تغییر می‌کند.");
             var errors = new Dictionary<string, string[]>();
             if (req.Name is not null && (string.IsNullOrWhiteSpace(req.Name) || req.Name.Length > 120)) errors["name"] = ["نام ۱ تا ۱۲۰ حرف."];
             if (req.Phone is { Length: > 20 }) errors["phone"] = ["حداکثر ۲۰ کاراکتر."];
             if (req.Address is { Length: > 300 }) errors["address"] = ["حداکثر ۳۰۰ حرف."];
-            if (req.BusinessType is not null && !BusinessTypes.All.Contains(req.BusinessType)) errors["businessType"] = ["نوع کسب‌وکار نامعتبر است."];
-            if (req.VehicleKinds is { } kinds && (kinds.Length == 0 || kinds.Length > 10 || kinds.Any(k => !Arte.Core.Customers.AssetKinds.All.Contains(k))))
-                errors["vehicleKinds"] = ["دست‌کم یک نوع وسیله را انتخاب کنید."];
+            IReadOnlyList<string>? offered = null;
+            if (req.OfferedServiceKeys is not null)
+            {
+                offered = ServiceCatalog.NormalizeKeys(req.OfferedServiceKeys, out var offeredErr);
+                if (offeredErr is not null) errors["offeredServiceKeys"] = [offeredErr];
+            }
             if (req.SurveyDelayMinutes is < Arte.Core.Surveys.SurveyRules.MinDelayMinutes or > Arte.Core.Surveys.SurveyRules.MaxDelayMinutes)
                 errors["surveyDelayMinutes"] = ["زمان ارسال بین ۵ دقیقه تا ۷۲ ساعت بعد از تحویل."];
             if (req.SurveyAlertBelow is < Arte.Core.Surveys.SurveyRules.MinAlertBelow or > Arte.Core.Surveys.SurveyRules.MaxAlertBelow)
@@ -163,8 +177,7 @@ public static class TenantEndpoints
             if (req.RequireAssigneeOnIntake is { } r) t.RequireAssigneeOnIntake = r;
             if (req.RequireCustomerApproval is { } ca) t.RequireCustomerApproval = ca;
             if (req.RequireFinalReview is { } fr) t.RequireFinalReview = fr;
-            if (req.BusinessType is { } bt) t.BusinessType = bt;
-            if (req.VehicleKinds is { } vk) t.VehicleKinds = vk.Distinct().ToArray();
+            if (offered is not null) ApplyOfferedServices(t, offered);
             if (req.CustomerSmsEnabled is { } sms) t.CustomerSmsEnabled = sms;
             if (req.SmsOnOpened is { } so) t.SmsOnOpened = so;
             if (req.SmsOnReady is { } sr) t.SmsOnReady = sr;
@@ -195,7 +208,8 @@ public static class TenantEndpoints
             return Results.Ok(new
             {
                 t.Name, t.Phone, t.Address, t.RequireAssigneeOnIntake, t.RequireCustomerApproval, t.RequireFinalReview,
-                t.BusinessType, t.VehicleKinds, t.CustomerSmsEnabled, t.SmsOnOpened, t.SmsOnReady, t.SmsOnDelivered,
+                t.BusinessType, t.VehicleKinds, t.OfferedServiceKeys, ServiceProfile = ServiceCatalog.ProfileDto(t.OfferedServiceKeys),
+                t.CustomerSmsEnabled, t.SmsOnOpened, t.SmsOnReady, t.SmsOnDelivered,
                 t.TrackShowStages, t.TrackShowItems, t.TrackShowAmounts, t.PhotosVisibleByDefault,
                     t.SurveyEnabled, t.SurveySendOn, t.SurveyDelayMinutes, t.SurveyAlertBelow, t.RequireTransferReceipt, t.RequirePaymentBeforeWork, t.TrackShowPhone, t.InstagramId, t.MapNeshanUrl, t.MapGoogleUrl, t.MapWazeUrl, t.MapBaladUrl, t.SmsOnWaitingPart, t.SmsToMasterOnFinished,
             });
@@ -213,11 +227,26 @@ public static class TenantEndpoints
             if (string.IsNullOrEmpty(ownerName)) ownerName = user.DisplayName;
             if (string.IsNullOrEmpty(ownerName) || ownerName.Length < 2) errors["ownerName"] = ["نام و نام خانوادگی را بنویسید."];
             else if (ownerName.Length > 80) errors["ownerName"] = ["نام حداکثر ۸۰ حرف."];
+
+            var offered = ServiceCatalog.NormalizeKeys(req.ServiceKeys, out var offeredErr);
+            if (offeredErr is not null) errors["serviceKeys"] = [offeredErr];
+            else if (offered is null) errors["serviceKeys"] = ["دست‌کم یک خدمت را انتخاب کنید."];
+
+            // Optional BusinessType is accepted only as a legacy hint when services were not sent (should not happen).
+            string? businessType = null;
+            if (req.BusinessType is not null)
+            {
+                if (!BusinessTypes.All.Contains(req.BusinessType)) errors["businessType"] = ["نوع کسب‌وکار نامعتبر است."];
+                else businessType = req.BusinessType;
+            }
+
             // The business name is optional at sign-up; it can be changed later in Settings.
             var name = req.Name?.Trim();
-            // Empty → named after the owner's family name (the last word of the full name); editable in Settings.
-            if (string.IsNullOrEmpty(name) && !string.IsNullOrEmpty(ownerName))
-                name = $"{req.BusinessType switch { BusinessTypes.MotorcycleRepair => "موتورسازی", BusinessTypes.QuickService => "آپاراتی", _ => "تعمیرگاه" }} {ownerName.Split(' ', StringSplitOptions.RemoveEmptyEntries)[^1]}";
+            // Empty → named from the offered-service domains + owner's family name; editable in Settings.
+            if (string.IsNullOrEmpty(name) && !string.IsNullOrEmpty(ownerName) && offered is not null)
+                name = $"{ServiceCatalog.DefaultShopPrefix(offered)} {ownerName.Split(' ', StringSplitOptions.RemoveEmptyEntries)[^1]}";
+            else if (string.IsNullOrEmpty(name) && !string.IsNullOrEmpty(ownerName))
+                name = $"{(businessType ?? BusinessTypes.MotorcycleRepair) switch { BusinessTypes.MotorcycleRepair => "موتورسازی", BusinessTypes.QuickService => "آپاراتی", _ => "تعمیرگاه" }} {ownerName.Split(' ', StringSplitOptions.RemoveEmptyEntries)[^1]}";
             if (string.IsNullOrEmpty(name) || name.Length > 120) errors["name"] = ["نام کسب‌وکار حداکثر ۱۲۰ حرف."];
             string? phone = null;
             if (!string.IsNullOrWhiteSpace(req.Phone))
@@ -234,10 +263,8 @@ public static class TenantEndpoints
             if (await db.Memberships.IgnoreQueryFilters().AnyAsync(m => m.UserId == me.RequiredUserId && m.IsActive && !m.IsSupport, ct))
                 return Results.Problem(statusCode: 403, title: "ساخت شعبه‌ی جدید با پشتیبانی آرته است.");
 
-            var businessType = req.BusinessType ?? BusinessTypes.MotorcycleRepair;
-            if (!BusinessTypes.All.Contains(businessType))
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["businessType"] = ["نوع کسب‌وکار را انتخاب کنید."] });
-            var tenant = await ProvisionAsync(scopes, me.RequiredUserId, name!, phone, ownerName, ct, businessType);
+            var tenant = await ProvisionAsync(scopes, me.RequiredUserId, name!, phone, ownerName, ct,
+                businessType ?? ServiceCatalog.BusinessTypeFor(offered!), organizationId: null, offeredServiceKeys: offered!.ToArray());
 
             return Results.Created($"/api/v1/tenants/{tenant.Id}", new
             {
@@ -248,9 +275,17 @@ public static class TenantEndpoints
         }).RequireAuthorization().RequireRateLimiting("auth");
     }
 
+    internal static void ApplyOfferedServices(Tenant t, IReadOnlyList<string> keys)
+    {
+        t.OfferedServiceKeys = keys.ToArray();
+        t.VehicleKinds = ServiceCatalog.VehicleKindsFor(keys);
+        t.BusinessType = ServiceCatalog.BusinessTypeFor(keys);
+    }
+
     /// <summary>Creates a business with the motorcycle workflow and makes the user its owner.</summary>
     public static async Task<Tenant> ProvisionAsync(IServiceScopeFactory scopes, Guid ownerUserId, string name,
-        string? phone, string? ownerName, CancellationToken ct, string businessType = BusinessTypes.MotorcycleRepair, Guid? organizationId = null)
+        string? phone, string? ownerName, CancellationToken ct, string businessType = BusinessTypes.MotorcycleRepair,
+        Guid? organizationId = null, string[]? offeredServiceKeys = null)
     {
         // A fresh scope so the new tenant becomes the tenant of this unit of work only.
         await using var scope = scopes.CreateAsyncScope();
@@ -265,6 +300,8 @@ public static class TenantEndpoints
             // The free 14-day licence includes the customer survey; the platform admin can still switch it.
             SurveyEnabled = true,
         };
+        if (offeredServiceKeys is { Length: > 0 })
+            ApplyOfferedServices(tenant, offeredServiceKeys);
         sp.GetRequiredService<TenantContext>().Set(tenant.Id);
 
         db.Tenants.Add(tenant);

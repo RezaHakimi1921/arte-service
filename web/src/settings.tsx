@@ -6,11 +6,13 @@ import { Field, MobileInput, NumberInput, formatNumber, toLatinDigits } from "./
 import { resetWorkflow } from "./workflow";
 import { SMS_PATTERNS, fillSms, type SmsKey } from "./smsTexts";
 
-export type SettingsPage = "account" | "business" | "intake" | "workshop" | "checklistBindings" | "videotrash" | "finance" | "customer" | "catalog" | "receivables" | "staff" | "appearance" | "reports" | "license" | "admin";
+export type SettingsPage = "account" | "business" | "services" | "intake" | "workshop" | "checklistBindings" | "videotrash" | "finance" | "customer" | "catalog" | "receivables" | "staff" | "appearance" | "reports" | "license" | "admin";
 
 export { ROLE_NAMES } from "./labels";
 import { ROLE_NAMES } from "./labels";
 import { PushToggle } from "./push";
+import { OfferedServicesPicker } from "./services";
+import { profileSummary } from "./serviceCatalog";
 
 const APP_VERSION = "۰٫۵";
 
@@ -26,6 +28,7 @@ const ICON = {
   theme: "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z",
   report: "M3 3v18h18M7 15l4-4 3 3 5-6",
   vehicle: "M5 17h14M5 17a2 2 0 1 0 4 0M15 17a2 2 0 1 0 4 0M3 17v-5l2.5-5h13l2.5 5v5M3 12h18",
+  services: "M14.7 6.3a4.5 4.5 0 0 0-5.6 5.6L3 18l3 3 6.1-6.1a4.5 4.5 0 0 0 5.6-5.6L15 12l-3-3 2.7-2.7Z",
   sms: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM8 9h8M8 13h5",
   license: "M9 12l2 2 4-4M12 3l7 3v6c0 4.5-3 7.7-7 9-4-1.3-7-4.5-7-9V6z",
   admin: "M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z",
@@ -56,10 +59,12 @@ function Group({ title, children, tour }: { title: string; children: ReactNode; 
 }
 
 /** One simple list; every item opens its own page with one job. */
-export function SettingsHome({ name, mobile, role, can, onOpen, onSignOut, openMode, onTour, onRemoveSample, isPlatformAdmin, licenseText }: {
+export function SettingsHome({ name, mobile, role, can, onOpen, onSignOut, openMode, onTour, onRemoveSample, isPlatformAdmin, licenseText, serviceProfileSub, serviceProfileConfigured }: {
   name: string; mobile: string; role: string; can: (p: string) => boolean; onOpen: (p: SettingsPage) => void;
   onSignOut: () => void; openMode: boolean; onTour: () => void; onRemoveSample?: () => void;
   isPlatformAdmin: boolean; licenseText: string;
+  serviceProfileSub?: string;
+  serviceProfileConfigured?: boolean;
 }) {
   async function logout() {
     await api("/api/v1/auth/logout", { method: "POST" }).catch(() => {});
@@ -74,6 +79,9 @@ export function SettingsHome({ name, mobile, role, can, onOpen, onSignOut, openM
       {can("settings.manage") && (
         <Group title="کسب‌وکار">
           <Row icon="shop" title="اطلاعات کسب‌وکار" sub="نام، تلفن، نشانی" onClick={() => onOpen("business")} />
+          <Row icon="services" title="پروفایل کاری / خدمات"
+            sub={serviceProfileConfigured ? (serviceProfileSub ?? "تنظیم‌شده") : "مشخص نشده"}
+            onClick={() => onOpen("services")} />
           <Row icon="license" title="اشتراک" sub={licenseText} onClick={() => onOpen("license")} />
           <Row icon="credit" title="مالی: کارتخوان و کارت‌ها" sub="انتخاب کارتخوان در پرداخت، کارت نمایشی برای مشتری" onClick={() => onOpen("finance")} />
           <Row icon="rules" title="فهرست‌ها و چک‌لیست" sub="ایراد، خدمات و چک‌لیست بازدید موتور" onClick={() => onOpen("workshop")} />
@@ -289,10 +297,14 @@ export function AccountPage({ onBack }: { onBack: () => void }) {
 
 /* ───────── business ───────── */
 
+type ServiceProfileDto = { configured: boolean; summary: string | null; serviceKeys: string[] };
+
 type BusinessSettings = {
   name: string; phone: string | null; address: string | null;
   requireAssigneeOnIntake: boolean; requireCustomerApproval: boolean; requireFinalReview: boolean;
   businessType: string; vehicleKinds: string[];
+  offeredServiceKeys: string[] | null;
+  serviceProfile: ServiceProfileDto;
   customerSmsEnabled: boolean; smsOnOpened: boolean; smsOnReady: boolean; smsOnDelivered: boolean;
   trackShowStages: boolean; trackShowItems: boolean; trackShowAmounts: boolean; photosVisibleByDefault: boolean;
   surveyEnabled: boolean; surveySendOn: boolean; surveyDelayMinutes: number; surveyAlertBelow: number; requireTransferReceipt: boolean;
@@ -400,6 +412,51 @@ function LogoField({ has, onChange }: { has: boolean; onChange: (v: boolean) => 
       </div>
       <p className="hint">در لینک مشتری به‌جای آیکن آچار نشان داده می‌شود.</p>
     </div>
+  );
+}
+
+export function ServicesProfilePage({ onBack, onSaved }: { onBack: () => void; onSaved: () => void }) {
+  const { s, save, busy } = useBusinessSettings(onSaved);
+  const [keys, setKeys] = useState<string[]>([]);
+  const [fieldError, setFieldError] = useState<string | null>(null);
+  const configured = s?.serviceProfile?.configured ?? false;
+  const summary = s?.serviceProfile?.summary ?? (keys.length > 0 ? profileSummary(keys) : null);
+
+  useEffect(() => {
+    if (s) setKeys(s.offeredServiceKeys ?? s.serviceProfile?.serviceKeys ?? []);
+  }, [s]);
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (keys.length === 0) {
+      setFieldError("دست‌کم یک خدمت را انتخاب کنید.");
+      return;
+    }
+    setFieldError(null);
+    save({ offeredServiceKeys: keys });
+  }
+
+  return (
+    <SubPage title="پروفایل کاری / خدمات" onBack={onBack}>
+      {!s ? <div className="splash" aria-busy="true" /> : (
+        <>
+          {!configured && <p className="settings-cta muted">خدماتی که ارائه می‌دهید را مشخص کنید.</p>}
+          {configured && summary && <p className="profile-summary" role="status">{summary}</p>}
+          <form className="plain-form" onSubmit={(e) => { void submit(e); }} noValidate>
+            <OfferedServicesPicker
+              value={keys}
+              onChange={(next) => { setKeys(next); if (next.length > 0) setFieldError(null); }}
+              invalid={!!fieldError}
+            />
+            {fieldError && <span className="error" role="alert">{fieldError}</span>}
+            <button className="primary" disabled={busy} aria-busy={busy}>
+              {busy ? "در حال ذخیره…" : "ذخیرهٔ پروفایل"}
+            </button>
+          </form>
+          <p className="hint">فهرست «خدمات درخواستی» در پذیرش از روی همین انتخاب‌ها فیلتر می‌شود.</p>
+        </>
+      )}
+    </SubPage>
   );
 }
 

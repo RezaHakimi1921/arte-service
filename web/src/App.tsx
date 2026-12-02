@@ -19,7 +19,7 @@ import { useFeedback } from "./feedback";
 import { setBusinessKinds } from "./vehicleForm";
 import { VideoTrashPage, WorkshopListsPage } from "./workshop";
 import { FinancePage } from "./finance";
-import { AccountPage, AppearancePage, BusinessPage, ChecklistBindingsPage, CustomerPage, IntakeRulesPage, ROLE_NAMES, SettingsHome, StaffPage, type SettingsPage } from "./settings";
+import { AccountPage, AppearancePage, BusinessPage, ChecklistBindingsPage, CustomerPage, IntakeRulesPage, ROLE_NAMES, ServicesProfilePage, SettingsHome, StaffPage, type SettingsPage } from "./settings";
 import { CatalogView, ReceivablesView } from "./billing";
 import { Customers } from "./customers";
 
@@ -35,6 +35,8 @@ type Me = {
     tourDone: boolean; sampleCaseId: string | null; isActive: boolean; license: LicenseStatus; surveyEnabled: boolean; brand: string | null;
     support: boolean;
     businessType: string; vehicleKinds: string[];
+    offeredServiceKeys: string[] | null;
+    serviceProfile: { configured: boolean; summary: string | null };
   } | null;
 };
 type Tab = "home" | "cases" | "customers" | "settings";
@@ -225,8 +227,8 @@ function ChooseBusiness({ session, onDone }: { session: Session; onDone: (s: Ses
 
   const select = (tenantId: string) => api<Session>("/api/v1/auth/select-tenant", { body: { tenantId } });
 
-  async function create(ownerName: string, shopName: string, businessType: string) {
-    const t = await api<{ id: string; trialCaseLimit: number }>("/api/v1/tenants", { body: { ownerName, name: shopName || undefined, businessType } });
+  async function create(ownerName: string, shopName: string, serviceKeys: string[]) {
+    const t = await api<{ id: string; trialCaseLimit: number }>("/api/v1/tenants", { body: { ownerName, name: shopName || undefined, serviceKeys } });
     setWelcome({ session: await select(t.id), freeCases: t.trialCaseLimit });
     return t.trialCaseLimit;
   }
@@ -397,10 +399,10 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
 
   let page;
   if (tab === "cases" && newCase)
-    page = <NewCaseView draftScope={`${me.id}:${me.business!.tenantId}`} canAssign={can("cases.assign")} requireAssignee={me.business!.requireAssigneeOnIntake} vehicleKinds={me.business!.vehicleKinds} seedMobile={intakeSeed} onCreated={(id) => { setNewCase(false); setCaseId(id); }} onCancel={() => setNewCase(false)}
+    page = <NewCaseView draftScope={`${me.id}:${me.business!.tenantId}`} canAssign={can("cases.assign")} requireAssignee={me.business!.requireAssigneeOnIntake} vehicleKinds={me.business!.vehicleKinds} offeredServiceKeys={me.business!.offeredServiceKeys} seedMobile={intakeSeed} onCreated={(id) => { setNewCase(false); setCaseId(id); }} onCancel={() => setNewCase(false)}
       onOpenStaff={() => { go("settings"); if (can("staff.manage")) setMorePage("staff"); }} />;
   else if (tab === "cases" && caseId)
-    page = <CaseDetail key={caseId} id={caseId} focusSurvey={surveyCase === caseId} onBack={() => { setCaseId(null); setSurveyCase(null); }} onDeleted={(number) => { setUndoCase({ id: caseId, number }); setCaseId(null); }} />;
+    page = <CaseDetail key={caseId} id={caseId} offeredServiceKeys={me.business!.offeredServiceKeys} focusSurvey={surveyCase === caseId} onBack={() => { setCaseId(null); setSurveyCase(null); }} onDeleted={(number) => { setUndoCase({ id: caseId, number }); setCaseId(null); }} />;
   else if (tab === "cases")
     page = <CasesView key={JSON.stringify(caseFilter)} initialFilter={caseFilter} onOpen={setCaseId} onNewCase={startNewCase} canCreate={canIntake}
       draft={hasDraft(`${me.id}:${me.business!.tenantId}`)} onDraft={startNewCase} />;
@@ -411,6 +413,7 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
     else if (morePage === "catalog") page = <CatalogView onBack={back} canSeeCost={me.business!.role === "owner"} />;
     else if (morePage === "account") page = <AccountPage onBack={back} />;
     else if (morePage === "business") page = <BusinessPage onBack={back} onSaved={onSettingsChanged} />;
+    else if (morePage === "services") page = <ServicesProfilePage onBack={back} onSaved={onSettingsChanged} />;
     else if (morePage === "intake") page = <IntakeRulesPage onBack={back} onSaved={onSettingsChanged} />;
     else if (morePage === "finance") page = <FinancePage onBack={back} />;
     else if (morePage === "workshop") page = <WorkshopListsPage onBack={back} onOpenCatalog={() => setMorePage("catalog")} />;
@@ -425,6 +428,8 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
     else if (morePage === "admin" && me.isPlatformAdmin) page = <AdminPanel onBack={back} />;
     else if (morePage === "appearance") page = <AppearancePage onBack={back} applyTheme={applyTheme} />;
     else page = <SettingsHome name={me.displayName ?? me.mobile} mobile={me.mobile} role={me.business!.role} can={can}
+      serviceProfileSub={me.business!.serviceProfile?.summary ?? undefined}
+      serviceProfileConfigured={me.business!.serviceProfile?.configured ?? false}
       onOpen={setMorePage} onSignOut={onSignOut} openMode={me.openMode}
       onTour={startTour} onRemoveSample={sampleId && can("cases.create") ? removeSample : undefined}
       isPlatformAdmin={me.isPlatformAdmin} licenseText={licenseLine(me.business!.license)} />;
