@@ -6,13 +6,16 @@ using Arte.Core.Common;
 using Arte.Core.Customers;
 using Arte.Core.Data;
 using Arte.Core.Identity;
+using Arte.Core.Tenancy;
 using Microsoft.EntityFrameworkCore;
 
 namespace Arte.Api.Onboarding;
 
 /// <summary>
-/// First-run experience: a fixed sample customer, motorcycle and case (mid-repair, with a part, labor and a payment)
+/// First-run experience: a fixed sample customer, vehicle and case (mid-repair, with a part, labor and a payment)
 /// that the intro tour walks through. Sample rows are flagged, removable in one go (soft delete) and never real data.
+/// RequestedServices on the sample come from offered catalog TitleFa labels compatible with the sample asset kind
+/// (ARTE-19) — never invent unselected/incompatible services, and never invent AssetKind outside VehicleKinds.
 /// </summary>
 public static class OnboardingEndpoints
 {
@@ -31,16 +34,7 @@ public static class OnboardingEndpoints
 
         g.MapDelete("/sample", async (RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct) =>
         {
-            var now = clock.UtcNow;
-            var cases = await db.Cases.Where(c => c.IsSample).ToListAsync(ct);
-            var customers = await db.Customers.Include(c => c.Assets).Where(c => c.IsSample).ToListAsync(ct);
-            foreach (var c in cases) { c.DeletedAt = now; c.DeletedBy = me.RequiredUserId; }
-            foreach (var cu in customers)
-            {
-                cu.DeletedAt = now; cu.DeletedBy = me.RequiredUserId;
-                foreach (var a in cu.Assets) { a.DeletedAt = now; a.DeletedBy = me.RequiredUserId; }
-            }
-            await db.SaveChangesAsync(ct);
+            await SoftDeleteSamplesAsync(db, me.RequiredUserId, clock, ct);
             return Results.NoContent();
         }).RequirePermission(Permissions.CasesCreate);
 
@@ -51,6 +45,24 @@ public static class OnboardingEndpoints
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });
+    }
+
+    /// <summary>
+    /// Soft-deletes all sample cases/customers/assets for the current tenant. Never hard-deletes; never touches non-sample rows.
+    /// </summary>
+    public static async Task SoftDeleteSamplesAsync(ArteDbContext db, Guid actorUserId, IClock clock, CancellationToken ct)
+    {
+        var now = clock.UtcNow;
+        var cases = await db.Cases.Where(c => c.IsSample).ToListAsync(ct);
+        var customers = await db.Customers.Include(c => c.Assets).Where(c => c.IsSample).ToListAsync(ct);
+        foreach (var c in cases) { c.DeletedAt = now; c.DeletedBy = actorUserId; }
+        foreach (var cu in customers)
+        {
+            cu.DeletedAt = now; cu.DeletedBy = actorUserId;
+            foreach (var a in cu.Assets) { a.DeletedAt = now; a.DeletedBy = actorUserId; }
+        }
+        if (cases.Count > 0 || customers.Count > 0)
+            await db.SaveChangesAsync(ct);
     }
 
     /// <summary>
@@ -73,15 +85,31 @@ public static class OnboardingEndpoints
     /// <summary>
     /// Returns the live sample case id, creating the sample set if needed.
     /// Null when the tenant has no allowed vehicle kinds — no orphan sample asset is created.
+    /// If a previous sample exists but VehicleKinds became empty, soft-deletes it and returns null.
     /// </summary>
     public static async Task<Guid?> EnsureSampleAsync(ArteDbContext db, Membership owner, IClock clock, CancellationToken ct)
     {
+        var tenant = await db.Tenants.Where(t => t.Id == owner.TenantId)
+            .Select(t => new { t.VehicleKinds, t.OfferedServiceKeys })
+            .SingleAsync(ct);
+        var kind = PickSampleAssetKind(tenant.VehicleKinds);
+
         var existing = await db.Cases.Where(c => c.IsSample).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(ct);
+        if (kind is null)
+        {
+            if (existing is not null)
+                await SoftDeleteSamplesAsync(db, owner.UserId, clock, ct);
+            return null;
+        }
         if (existing is { } id) return id;
 
-        var kinds = await db.Tenants.Where(t => t.Id == owner.TenantId).Select(t => t.VehicleKinds).SingleAsync(ct);
-        var kind = PickSampleAssetKind(kinds);
-        if (kind is null) return null;
+        var offeredServices = ServiceCatalog.CompatibleOfferedForAsset(tenant.OfferedServiceKeys, kind);
+        // Minimal behaviour when fewer than two compatible offered services: use only what exists;
+        // do not invent unselected catalog rows or intake free-text services (ARTE-19).
+        var requested = offeredServices.Select(s => s.TitleFa).ToArray();
+        var servicePhrase = requested.Length == 0
+            ? null
+            : string.Join("، ", requested);
 
         var now = clock.UtcNow;
         var tenantId = owner.TenantId;
@@ -121,10 +149,14 @@ public static class OnboardingEndpoints
         {
             TenantId = tenantId, Number = number, CustomerId = customer.Id, AssetId = asset.Id, WorkflowId = workflow.Id,
             StageId = repairing.Id, AssigneeId = owner.Id, IsSample = true, TrackingCode = Arte.Api.Tracking.TrackingCodes.New(),
-            Request = moto ? "موقع گاز دادن صدا می‌دهد و زنجیر شل شده است." : "موقع ترمز صدا می‌دهد و وقت تعویض روغن است.",
-            ReportedProblems = moto ? ["صدای غیرعادی", "زنجیر صدا می‌دهد"] : ["صدای غیرعادی"],
-            RequestedServices = moto ? ["تعویض روغن", "تنظیم و روغن‌کاری زنجیر"] : ["تعویض روغن", "تعویض لنت جلو"],
-            Diagnosis = moto ? "زنجیر کشیده شده و روغن موتور کم است." : "لنت جلو تمام شده و روغن موتور کم است.",
+            Request = servicePhrase is null
+                ? "این پروندهٔ نمونه برای آشنایی با برنامه است."
+                : $"مشتری این خدمات را خواسته است: {servicePhrase}.",
+            ReportedProblems = ["صدای غیرعادی"],
+            RequestedServices = requested,
+            Diagnosis = servicePhrase is null
+                ? "عیب‌یابی نمونه برای آموزش."
+                : $"بررسی نمونه برای {servicePhrase}.",
             OdometerKm = 12_400, FuelLevel = 2, BodyStatus = "ok",
             // Tomorrow 14:00 Tehran (10:30 UTC); built in UTC because Postgres stores only UTC offsets.
             PromisedAt = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero).AddDays(1).AddHours(10.5),
@@ -132,6 +164,8 @@ public static class OnboardingEndpoints
         };
         db.Cases.Add(c);
 
+        // Educational money rows stay on the existing CaseItem/Payment contracts — not catalog prices.
+        var laborTitle = servicePhrase is null ? "اجرت نمونه" : $"اجرت نمونه ({servicePhrase})";
         db.CaseItems.AddRange(
             new CaseItem
             {
@@ -140,7 +174,7 @@ public static class OnboardingEndpoints
             },
             new CaseItem
             {
-                TenantId = tenantId, CaseId = c.Id, Kind = ItemKinds.Labor, Title = moto ? "تعویض روغن و تنظیم زنجیر" : "تعویض روغن و لنت جلو",
+                TenantId = tenantId, CaseId = c.Id, Kind = ItemKinds.Labor, Title = laborTitle,
                 UnitPriceRials = 2_500_000, PerformedBy = owner.Id, AddedBy = owner.UserId, AddedAt = now, UpdatedAt = now,
             });
         db.Payments.Add(new Payment

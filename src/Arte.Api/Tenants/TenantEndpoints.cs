@@ -81,7 +81,10 @@ public static class TenantEndpoints
                     tenant.SurveyEnabled,
                     License = await Arte.Api.Licensing.LicenseService.StatusAsync(db, m.TenantId, clock.UtcNow, ct),
                     TourDone = await db.Memberships.IgnoreQueryFilters([ArteDbContext.SupportFilter]).Where(x => x.Id == m.Id).Select(x => x.TourDoneAt != null).SingleAsync(ct),
-                    SampleCaseId = await db.Cases.Where(c => c.IsSample).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(ct),
+                    // No current vehicle sample when VehicleKinds is empty (experimental-only profile) — even if an old IsSample row lingered.
+                    SampleCaseId = tenant.VehicleKinds is { Length: > 0 }
+                        ? await db.Cases.Where(c => c.IsSample).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(ct)
+                        : null,
                 },
             });
         }).RequireAuthorization();
@@ -139,7 +142,7 @@ public static class TenantEndpoints
             return LogoFile(path, config, env);
         }).RequireAuthorization();
 
-        app.MapPut("/api/v1/settings/business", async (BusinessSettings req, RequestUser me, ArteDbContext db, Audit audit, CancellationToken ct) =>
+        app.MapPut("/api/v1/settings/business", async (BusinessSettings req, RequestUser me, ArteDbContext db, Audit audit, IClock clock, CancellationToken ct) =>
         {
             // The business type and the vehicles it accepts are set by the platform admin only
             // (except when the owner updates offered services — those derive VehicleKinds / BusinessType).
@@ -177,7 +180,13 @@ public static class TenantEndpoints
             if (req.RequireAssigneeOnIntake is { } r) t.RequireAssigneeOnIntake = r;
             if (req.RequireCustomerApproval is { } ca) t.RequireCustomerApproval = ca;
             if (req.RequireFinalReview is { } fr) t.RequireFinalReview = fr;
-            if (offered is not null) ApplyOfferedServices(t, offered);
+            if (offered is not null)
+            {
+                ApplyOfferedServices(t, offered);
+                // Experimental-only (or otherwise empty VehicleKinds): hide any prior vehicle sample via soft delete.
+                if (t.VehicleKinds.Length == 0)
+                    await Arte.Api.Onboarding.OnboardingEndpoints.SoftDeleteSamplesAsync(db, me.RequiredUserId, clock, ct);
+            }
             if (req.CustomerSmsEnabled is { } sms) t.CustomerSmsEnabled = sms;
             if (req.SmsOnOpened is { } so) t.SmsOnOpened = so;
             if (req.SmsOnReady is { } sr) t.SmsOnReady = sr;
