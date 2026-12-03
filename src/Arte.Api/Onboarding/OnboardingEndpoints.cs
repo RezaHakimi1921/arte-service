@@ -85,7 +85,8 @@ public static class OnboardingEndpoints
     /// <summary>
     /// Returns the live sample case id, creating the sample set if needed.
     /// Null when the tenant has no allowed vehicle kinds — no orphan sample asset is created.
-    /// If a previous sample exists but VehicleKinds became empty, soft-deletes it and returns null.
+    /// Soft-deletes a previous sample when VehicleKinds is empty, or when the live sample's asset kind /
+    /// RequestedServices no longer match the current offered profile (ARTE-20), then rebuilds if allowed.
     /// </summary>
     public static async Task<Guid?> EnsureSampleAsync(ArteDbContext db, Membership owner, IClock clock, CancellationToken ct)
     {
@@ -101,12 +102,25 @@ public static class OnboardingEndpoints
                 await SoftDeleteSamplesAsync(db, owner.UserId, clock, ct);
             return null;
         }
-        if (existing is { } id) return id;
 
         var offeredServices = ServiceCatalog.CompatibleOfferedForAsset(tenant.OfferedServiceKeys, kind);
+        var expectedRequested = offeredServices.Select(s => s.TitleFa).ToArray();
+        if (existing is { } id)
+        {
+            var snap = await (
+                from sampleCase in db.Cases
+                where sampleCase.Id == id
+                join a in db.Assets on sampleCase.AssetId equals a.Id
+                select new { a.Kind, sampleCase.RequestedServices }
+            ).FirstAsync(ct);
+            var compatible = snap.Kind == kind
+                && snap.RequestedServices.SequenceEqual(expectedRequested, StringComparer.Ordinal);
+            if (compatible) return id;
+            await SoftDeleteSamplesAsync(db, owner.UserId, clock, ct);
+        }
         // Minimal behaviour when fewer than two compatible offered services: use only what exists;
         // do not invent unselected catalog rows or intake free-text services (ARTE-19).
-        var requested = offeredServices.Select(s => s.TitleFa).ToArray();
+        var requested = expectedRequested;
         var servicePhrase = requested.Length == 0
             ? null
             : string.Join("، ", requested);
