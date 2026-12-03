@@ -10,6 +10,8 @@ namespace Arte.Core.Tenancy;
 public static class ServiceCatalog
 {
     public const int MaxOfferedServices = 80;
+    /// <summary>Cap for intro-sample RequestedServices labels drawn from offered catalog titles.</summary>
+    public const int MaxSampleRequestedServices = 3;
 
     public sealed record Domain(string Key, string TitleFa, bool Experimental);
     public sealed record Service(
@@ -126,6 +128,30 @@ public static class ServiceCatalog
         if (list.Count > MaxOfferedServices) { error = $"حداکثر {MaxOfferedServices} خدمت می‌توانید انتخاب کنید."; return null; }
         var unknown = list.Where(k => !ByKey.ContainsKey(k)).ToList();
         if (unknown.Count > 0) { error = "یکی از خدمات انتخاب‌شده معتبر نیست."; return null; }
+        return list;
+    }
+
+    /// <summary>
+    /// Offered, non-experimental catalog services compatible with <paramref name="assetKind"/> for the
+    /// intro sample. Catalog order; capped at <see cref="MaxSampleRequestedServices"/>.
+    /// Fewer than two is fine — never invent unselected or incompatible services (ARTE-19 / doc 40).
+    /// Use <see cref="Service.TitleFa"/> on Case.RequestedServices (labels), not catalog keys.
+    /// </summary>
+    public static IReadOnlyList<Service> CompatibleOfferedForAsset(
+        IEnumerable<string>? offeredKeys, string assetKind, int max = MaxSampleRequestedServices)
+    {
+        if (offeredKeys is null || max <= 0) return [];
+        var selected = offeredKeys.Where(ByKey.ContainsKey).ToHashSet(StringComparer.Ordinal);
+        if (selected.Count == 0) return [];
+        var list = new List<Service>(Math.Min(max, selected.Count));
+        foreach (var s in Services)
+        {
+            if (!selected.Contains(s.Key)) continue;
+            if (DomainByKey[s.DomainKey].Experimental) continue;
+            if (s.VehicleKinds.Length == 0 || !s.VehicleKinds.Contains(assetKind, StringComparer.Ordinal)) continue;
+            list.Add(s);
+            if (list.Count >= max) break;
+        }
         return list;
     }
 
