@@ -182,9 +182,14 @@ public static class TenantEndpoints
             if (req.RequireFinalReview is { } fr) t.RequireFinalReview = fr;
             if (offered is not null)
             {
+                var previousKeys = t.OfferedServiceKeys ?? [];
+                var keysChanged = previousKeys.Length != offered.Count
+                    || !previousKeys.ToHashSet(StringComparer.Ordinal).SetEquals(offered);
                 ApplyOfferedServices(t, offered);
-                // Experimental-only (or otherwise empty VehicleKinds): hide any prior vehicle sample via soft delete.
-                if (t.VehicleKinds.Length == 0)
+                // ARTE-20: any real change to offered services retires the intro sample (soft delete) so a later
+                // EnsureSample rebuilds Asset.Kind + RequestedServices from the current profile — not only when
+                // VehicleKinds becomes empty (car↔moto / same-kind service edits otherwise left a stale sample live).
+                if (keysChanged)
                     await Arte.Api.Onboarding.OnboardingEndpoints.SoftDeleteSamplesAsync(db, me.RequiredUserId, clock, ct);
             }
             if (req.CustomerSmsEnabled is { } sms) t.CustomerSmsEnabled = sms;
