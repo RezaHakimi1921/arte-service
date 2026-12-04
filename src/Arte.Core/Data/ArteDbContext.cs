@@ -28,6 +28,7 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
     public DbSet<User> Users => Set<User>();
     public DbSet<Membership> Memberships => Set<Membership>();
     public DbSet<CaseCommissionGrant> CaseCommissionGrants => Set<CaseCommissionGrant>();
+    public DbSet<MembershipWorkTypePay> MembershipWorkTypePays => Set<MembershipWorkTypePay>();
     public DbSet<StaffBonus> StaffBonuses => Set<StaffBonus>();
     public DbSet<StaffDeduction> StaffDeductions => Set<StaffDeduction>();
     public DbSet<StaffPayAuditLog> StaffPayAuditLogs => Set<StaffPayAuditLog>();
@@ -406,12 +407,25 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
         b.Entity<CaseService>(e =>
         {
             e.Property(x => x.Title).HasMaxLength(120);
+            e.Property(x => x.CatalogKey).HasMaxLength(40);
             e.Property(x => x.Description).HasMaxLength(2000);
             e.Property(x => x.Status).HasMaxLength(30);
             e.Property(x => x.Version).IsRowVersion();
             e.HasIndex(x => new { x.TenantId, x.CaseId });
             e.HasIndex(x => new { x.CaseId, x.SortOrder });
+            e.HasIndex(x => new { x.TenantId, x.CatalogKey });
             e.HasOne<Case>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<MembershipWorkTypePay>(e =>
+        {
+            e.Property(x => x.CatalogKey).HasMaxLength(40);
+            e.Property(x => x.CommissionType).HasMaxLength(20).HasDefaultValue(CommissionTypes.None);
+            e.Property(x => x.CommissionBase).HasMaxLength(30).HasDefaultValue(CommissionBases.CaseTotal);
+            e.Property(x => x.CommissionPercent).HasPrecision(5, 2);
+            e.HasIndex(x => new { x.TenantId, x.MembershipId, x.CatalogKey }).IsUnique();
+            e.HasOne<Membership>().WithMany().HasForeignKey(x => x.MembershipId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         });
 

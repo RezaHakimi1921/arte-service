@@ -542,6 +542,65 @@ public sealed class CaseServiceTests(ArteApiFactory api)
     }
 
     [Fact]
+    public async Task Same_performer_two_work_types_use_different_agreements()
+    {
+        var (owner, tenantId) = await api.NewBusinessAsync();
+        await owner.PutAsJsonAsync("/api/v1/settings/business", new
+        {
+            requireFinalReview = false,
+            offeredServiceKeys = new[] { "oil.engine", "car.brakes" },
+        });
+        var (techId, _) = await AddTechWithPay(owner, new { commissionType = "fixed_per_case", commissionFixedRials = 100_000 });
+
+        await Json(await owner.PutAsJsonAsync($"/api/v1/staff/{techId}/work-type-pays/oil.engine",
+            new { commissionType = "fixed_per_case", commissionFixedRials = 400_000, commissionBase = "case_total" }));
+        await Json(await owner.PutAsJsonAsync($"/api/v1/staff/{techId}/work-type-pays/car.brakes",
+            new { commissionType = "percent", commissionPercent = 10, commissionBase = "case_total" }));
+
+        var (caseId, _) = await OpenCase(owner, []);
+        var oil = await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services",
+            new { catalogKey = "oil.engine", agreedPriceRials = 5_000_000 }));
+        var brakes = await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services",
+            new { catalogKey = "car.brakes", agreedPriceRials = 2_000_000 }));
+        var oilId = oil.GetProperty("id").GetGuid();
+        var brakesId = brakes.GetProperty("id").GetGuid();
+        Assert.Equal("oil.engine", oil.GetProperty("catalogKey").GetString());
+        Assert.Equal("car.brakes", brakes.GetProperty("catalogKey").GetString());
+
+        var oilPerf = await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{oilId}/performers", new { membershipId = techId }));
+        var brakesPerf = await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{brakesId}/performers", new { membershipId = techId }));
+        Assert.Equal(400_000, oilPerf.GetProperty("expectedWageRials").GetInt64());
+        Assert.Equal(200_000, brakesPerf.GetProperty("expectedWageRials").GetInt64());
+
+        // Changing the agreement later must not rewrite the already-snapshotted performer rows.
+        await Json(await owner.PutAsJsonAsync($"/api/v1/staff/{techId}/work-type-pays/oil.engine",
+            new { commissionType = "fixed_per_case", commissionFixedRials = 999_000, commissionBase = "case_total" }));
+        await using var scope = api.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<Arte.Core.Tenancy.TenantContext>().Set(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+        Assert.Equal(400_000, await db.CaseServicePerformers.Where(p => p.CaseServiceId == oilId).Select(p => p.ExpectedWageRials).SingleAsync());
+        Assert.Equal(200_000, await db.CaseServicePerformers.Where(p => p.CaseServiceId == brakesId).Select(p => p.ExpectedWageRials).SingleAsync());
+    }
+
+    [Fact]
+    public async Task Work_type_override_still_respects_service_wage_cap()
+    {
+        var (owner, _) = await api.NewBusinessAsync();
+        await owner.PutAsJsonAsync("/api/v1/settings/business", new { offeredServiceKeys = new[] { "oil.engine" } });
+        var (techId, _) = await AddTechWithPay(owner, new { commissionType = "none" });
+        await Json(await owner.PutAsJsonAsync($"/api/v1/staff/{techId}/work-type-pays/oil.engine",
+            new { commissionType = "fixed_per_case", commissionFixedRials = 1_500_000, commissionBase = "case_total" }));
+
+        var (caseId, _) = await OpenCase(owner, []);
+        var oil = await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services",
+            new { catalogKey = "oil.engine", agreedPriceRials = 1_000_000 }));
+        var over = await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil.GetProperty("id").GetGuid()}/performers",
+            new { membershipId = techId });
+        Assert.Equal(HttpStatusCode.Conflict, over.StatusCode);
+        Assert.Contains("wage_cap_exceeded", await over.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task Concurrent_performer_posts_never_exceed_wage_cap()
     {
         var (owner, tenantId) = await api.NewBusinessAsync();
@@ -582,5 +641,16 @@ public sealed class CaseServiceCommissionTests
         var pay = Commission.ForService([], 2_000_000, m);
         Assert.Equal(2_000_000, pay.BaseRials);
         Assert.Equal(200_000, pay.CommissionRials);
+    }
+
+    [Fact]
+    public void Work_type_terms_override_membership_default_without_equal_split()
+    {
+        var oil = new Commission.Terms(CommissionTypes.FixedPerCase, null, 400_000, CommissionBases.CaseTotal);
+        var brakes = new Commission.Terms(CommissionTypes.Percent, 10, null, CommissionBases.CaseTotal);
+        Assert.Equal(400_000, Commission.ForService([], 5_000_000, oil).CommissionRials);
+        Assert.Equal(200_000, Commission.ForService([], 2_000_000, brakes).CommissionRials);
+        Assert.Equal("oil.engine", Arte.Api.Cases.CaseServicePay.TryResolveCatalogKeyFromTitle("روغن موتور"));
+        Assert.Null(Arte.Api.Cases.CaseServicePay.TryResolveCatalogKeyFromTitle("روغن"));
     }
 }

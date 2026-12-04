@@ -358,6 +358,57 @@ namespace Arte.Core.Data.Migrations
                     b.ToTable("CustomerReceipts");
                 });
 
+            modelBuilder.Entity("Arte.Core.Billing.MembershipWorkTypePay", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CatalogKey")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("CommissionBase")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasDefaultValue("case_total");
+
+                    b.Property<long?>("CommissionFixedRials")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal?>("CommissionPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
+                    b.Property<string>("CommissionType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("none");
+
+                    b.Property<Guid>("MembershipId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MembershipId");
+
+                    b.HasIndex("TenantId", "MembershipId", "CatalogKey")
+                        .IsUnique();
+
+                    b.ToTable("MembershipWorkTypePays");
+                });
+
             modelBuilder.Entity("Arte.Core.Billing.Payment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2488,6 +2539,10 @@ namespace Arte.Core.Data.Migrations
                     b.Property<Guid>("CaseId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("CatalogKey")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
                     b.Property<JsonDocument>("Checklist")
                         .HasColumnType("jsonb");
 
@@ -2543,6 +2598,8 @@ namespace Arte.Core.Data.Migrations
                     b.HasIndex("CaseId", "SortOrder");
 
                     b.HasIndex("TenantId", "CaseId");
+
+                    b.HasIndex("TenantId", "CatalogKey");
 
                     b.ToTable("CaseServices");
                 });
@@ -4354,6 +4411,21 @@ namespace Arte.Core.Data.Migrations
                     b.HasOne("Arte.Core.Billing.CatalogItem", null)
                         .WithMany()
                         .HasForeignKey("CatalogItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Arte.Core.Billing.MembershipWorkTypePay", b =>
+                {
+                    b.HasOne("Arte.Core.Identity.Membership", null)
+                        .WithMany()
+                        .HasForeignKey("MembershipId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Arte.Core.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

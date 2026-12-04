@@ -11,6 +11,7 @@ public static class CaseServiceSync
 
     /// <summary>
     /// Creates <see cref="CaseService"/> rows for intake titles that do not already exist on the case (ordinal title match).
+    /// When the title equals a <c>ServiceCatalog.TitleFa</c>, the stable catalog key is stored; otherwise CatalogKey stays null.
     /// </summary>
     public static async Task EnsureFromRequestedServicesAsync(
         ArteDbContext db, Case c, string[] titles, Guid userId, Arte.Core.Common.IClock clock, CancellationToken ct)
@@ -29,11 +30,13 @@ public static class CaseServiceSync
             if (title.Length == 0 || have.Contains(title)) continue;
             have.Add(title);
             sortBase++;
+            var catalogKey = CaseServicePay.TryResolveCatalogKeyFromTitle(title);
             var svc = new CaseService
             {
                 TenantId = c.TenantId,
                 CaseId = c.Id,
                 Title = title,
+                CatalogKey = catalogKey,
                 Status = CaseServiceStatuses.Registered,
                 SortOrder = sortBase,
                 CreatedAt = now,
@@ -49,7 +52,7 @@ public static class CaseServiceSync
                 Type = CaseServiceEventTypes.Created,
                 ActorUserId = userId,
                 OccurredAt = now,
-                Data = JsonSerializer.SerializeToDocument(new { svc.Title, Source = "requested_services" }, JsonOptions),
+                Data = JsonSerializer.SerializeToDocument(new { svc.Title, svc.CatalogKey, Source = "requested_services" }, JsonOptions),
             });
         }
     }

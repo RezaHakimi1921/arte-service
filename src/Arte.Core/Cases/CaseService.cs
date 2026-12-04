@@ -56,6 +56,11 @@ public sealed class CaseService : ITenantOwned, ISoftDeletable
     public Guid CaseId { get; set; }
     /// <summary>Display title snapshot (usually from intake RequestedServices / catalog TitleFa).</summary>
     public required string Title { get; set; }
+    /// <summary>
+    /// Stable platform catalog key (<see cref="Arte.Core.Tenancy.ServiceCatalog"/>), when known.
+    /// Pay agreements for a performer×work-type use this — never the free-text title. Null = membership default pay.
+    /// </summary>
+    public string? CatalogKey { get; set; }
     public string? Description { get; set; }
     /// <summary>Agreed customer price for this service line (rials); null until set.</summary>
     public long? AgreedPriceRials { get; set; }

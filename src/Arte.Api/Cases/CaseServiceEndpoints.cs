@@ -13,8 +13,8 @@ public static class CaseServiceEndpoints
 {
     private const long MaxRials = 100_000_000_000;
 
-    public sealed record CreateService(string? Title, string? Description, long? AgreedPriceRials);
-    public sealed record PatchService(string? Title, string? Description, long? AgreedPriceRials, short? ProgressPercent, bool? ChecklistEnabled, JsonElement? Checklist, uint? Version);
+    public sealed record CreateService(string? Title, string? Description, long? AgreedPriceRials, string? CatalogKey = null);
+    public sealed record PatchService(string? Title, string? Description, long? AgreedPriceRials, short? ProgressPercent, bool? ChecklistEnabled, JsonElement? Checklist, uint? Version, string? CatalogKey = null, bool ClearCatalogKey = false);
     public sealed record AssignServices(Guid[]? MembershipIds);
     public sealed record UnassignService(Guid MembershipId);
     public sealed record ServiceStatus(string? Status, string? Reason, uint? Version);
@@ -83,13 +83,19 @@ public static class CaseServiceEndpoints
         if (!CaseServiceAccess.CanAddService(m, c))
             return Results.Problem(statusCode: 403, title: "اجازه ثبت خدمت را ندارید.");
 
+        var catalogKey = CaseServicePay.NormalizeCatalogKey(req.CatalogKey, out var catalogErr);
+        if (catalogErr is not null)
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["catalogKey"] = [catalogErr] });
         var title = req.Title?.Trim() ?? "";
+        if (title.Length == 0 && catalogKey is not null)
+            title = Arte.Core.Tenancy.ServiceCatalog.ByKey[catalogKey].TitleFa;
         if (title.Length is 0 or > 120)
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["title"] = ["عنوان خدمت لازم است (حداکثر ۱۲۰ حرف)."] });
         if (req.Description is { Length: > 2000 })
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["description"] = ["حداکثر ۲۰۰۰ حرف."] });
         if (req.AgreedPriceRials is < 0 or > MaxRials)
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["agreedPriceRials"] = ["مبلغ نامعتبر است."] });
+        catalogKey ??= CaseServicePay.TryResolveCatalogKeyFromTitle(title);
 
         var now = clock.UtcNow;
         var userId = me.RequiredUserId;
@@ -99,6 +105,7 @@ public static class CaseServiceEndpoints
             TenantId = c.TenantId,
             CaseId = caseId,
             Title = title,
+            CatalogKey = catalogKey,
             Description = NullIfEmpty(req.Description),
             AgreedPriceRials = req.AgreedPriceRials,
             SortOrder = sort,
@@ -107,7 +114,7 @@ public static class CaseServiceEndpoints
             UpdatedAt = now,
         };
         db.CaseServices.Add(svc);
-        AddServiceEvent(db, c, svc, CaseServiceEventTypes.Created, userId, now, new { svc.Title, svc.AgreedPriceRials });
+        AddServiceEvent(db, c, svc, CaseServiceEventTypes.Created, userId, now, new { svc.Title, svc.CatalogKey, svc.AgreedPriceRials });
         db.CaseEvents.Add(new CaseEvent
         {
             TenantId = c.TenantId, CaseId = c.Id, Type = CaseEventTypes.Updated, ActorUserId = userId, OccurredAt = now,
@@ -163,11 +170,21 @@ public static class CaseServiceEndpoints
 
         // The assigned technician may set progress and the agreed price of THEIR service only; the rest is for the manager.
         if (!canManage && (req.Title is not null || req.Description is not null
-                           || req.ChecklistEnabled is not null || req.Checklist is not null))
+                           || req.ChecklistEnabled is not null || req.Checklist is not null
+                           || req.CatalogKey is not null || req.ClearCatalogKey))
             return Results.Problem(statusCode: 403, title: "فقط مسئول می‌تواند جزئیات خدمت را ویرایش کند.");
         if (!canManage && req.AgreedPriceRials is not null
             && svc.Status is CaseServiceStatuses.Approved or CaseServiceStatuses.Cancelled)
             return Results.Problem(statusCode: 409, title: "قیمت خدمت تأییدشده یا لغوشده را فقط مسئول تغییر می‌دهد.");
+
+        string? catalogKey = svc.CatalogKey;
+        if (canManage && req.ClearCatalogKey) catalogKey = null;
+        else if (canManage && req.CatalogKey is not null)
+        {
+            catalogKey = CaseServicePay.NormalizeCatalogKey(req.CatalogKey, out var catalogErr);
+            if (catalogErr is not null)
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["catalogKey"] = [catalogErr] });
+        }
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
@@ -190,6 +207,7 @@ public static class CaseServiceEndpoints
             if (req.Description is not null) { svc.Description = NullIfEmpty(req.Description); changed["description"] = svc.Description; }
             if (req.ChecklistEnabled is not null) { svc.ChecklistEnabled = req.ChecklistEnabled.Value; changed["checklistEnabled"] = svc.ChecklistEnabled; }
             if (req.Checklist is not null) { svc.Checklist = JsonSerializer.SerializeToDocument(req.Checklist.Value, JsonOptions); changed["checklist"] = true; }
+            if (catalogKey != svc.CatalogKey) { svc.CatalogKey = catalogKey; changed["catalogKey"] = svc.CatalogKey; }
         }
         if (req.AgreedPriceRials is not null) { svc.AgreedPriceRials = req.AgreedPriceRials; changed["agreedPriceRials"] = svc.AgreedPriceRials; }
         if (req.ProgressPercent is not null) { svc.ProgressPercent = req.ProgressPercent.Value; changed["progressPercent"] = svc.ProgressPercent; }
@@ -381,7 +399,8 @@ public static class CaseServiceEndpoints
                 extensions: new Dictionary<string, object?> { ["code"] = "service_wage_already_granted" });
 
         var items = await db.CaseItems.AsNoTracking().Where(i => i.CaseServiceId == serviceId).ToListAsync(ct);
-        var pay = Commission.ForService(items, svc.AgreedPriceRials, member);
+        var terms = await CaseServicePay.ResolveTermsAsync(db, member, svc.CatalogKey, ct);
+        var pay = Commission.ForService(items, svc.AgreedPriceRials, terms);
 
         var allocated = await CaseServiceWages.ActiveWageSumAsync(db, serviceId, null, ct);
         if (allocated + pay.CommissionRials > CaseServiceWages.CapRials(svc))
@@ -393,8 +412,8 @@ public static class CaseServiceEndpoints
             TenantId = c.TenantId, CaseServiceId = serviceId, MembershipId = req.MembershipId,
             WorkNote = NullIfEmpty(req.WorkNote), RecordedAt = now, RecordedBy = me.RequiredUserId,
             WageBaseRials = pay.BaseRials, ExpectedWageRials = pay.CommissionRials,
-            CommissionType = member.CommissionType, CommissionPercent = member.CommissionPercent,
-            CommissionFixedRials = member.CommissionFixedRials, CommissionBase = member.CommissionBase,
+            CommissionType = terms.Type, CommissionPercent = terms.Percent,
+            CommissionFixedRials = terms.FixedRials, CommissionBase = terms.Base,
         };
         db.CaseServicePerformers.Add(row);
         svc.UpdatedAt = now;
@@ -467,7 +486,7 @@ public static class CaseServiceEndpoints
 
     private static object MapSummary(CaseService s, Membership m, Case c) => new
     {
-        s.Id, s.Title, s.Status, s.SortOrder, s.ProgressPercent, SummaryOnly = true,
+        s.Id, s.Title, s.CatalogKey, s.Status, s.SortOrder, s.ProgressPercent, SummaryOnly = true,
         Access = ServiceAccessFlags(m, c, s, hasAssign: false, summaryOnly: true),
     };
 
@@ -502,7 +521,7 @@ public static class CaseServiceEndpoints
 
         return new
         {
-            svc.Id, svc.Title, svc.Description,
+            svc.Id, svc.Title, svc.CatalogKey, svc.Description,
             svc.AgreedPriceRials,
             svc.Status, svc.ProgressPercent, svc.SortOrder, svc.ChecklistEnabled,
             Checklist = svc.Checklist?.RootElement,
@@ -551,7 +570,7 @@ public static class CaseServiceEndpoints
     private static object MapFull(CaseService s, Dictionary<Guid, List<object>> assignees, Dictionary<Guid, List<object>> performers,
         Membership m, Case c, bool hasAssign) => new
     {
-        s.Id, s.Title, s.Description,
+        s.Id, s.Title, s.CatalogKey, s.Description,
         s.AgreedPriceRials,
         s.Status, s.ProgressPercent, s.SortOrder, s.Version,
         ActiveAssignees = assignees.GetValueOrDefault(s.Id) ?? [],
