@@ -6,7 +6,10 @@ namespace Arte.Core.Workflows;
 /// <summary>
 /// Service-line workflow templates (ARTE-22 / doc 39 §5.3). Separate from case-level
 /// <see cref="WorkflowTemplates"/> — never assign <see cref="WorkflowTemplates.MotorcycleRepair"/> to a CaseService.
-/// Domain-specific stage graphs are not approved yet; all catalog services resolve to the shared minimal template.
+/// <para>
+/// Honest scope: until <c>docs/40-*.md</c> (approved product text for per-type graphs) is in the repository,
+/// every known catalog key maps to the same shared template. That is <em>not</em> “distinct workflows per service type”.
+/// </para>
 /// </summary>
 public static class ServiceWorkflowTemplates
 {
@@ -21,13 +24,13 @@ public static class ServiceWorkflowTemplates
     /// <summary>
     /// Resolve the service workflow template from a stable catalog key.
     /// Free-text / unknown keys return null — caller keeps the same shared edges without inventing a template name.
-    /// Never returns the case-level motorcycle template.
+    /// Never returns the case-level motorcycle template. Currently always <see cref="ServiceExecution"/> for known keys.
     /// </summary>
     public static string? ResolveForCatalogKey(string? catalogKey)
     {
         if (string.IsNullOrWhiteSpace(catalogKey)) return null;
         if (!ServiceCatalog.ByKey.ContainsKey(catalogKey)) return null;
-        // Until doc 40 / owner approves domain-specific graphs, every known catalog service uses the shared minimal flow.
+        // Distinct per-domain templates require docs/40 in-repo; do not invent stage lists here.
         return ServiceExecution;
     }
 

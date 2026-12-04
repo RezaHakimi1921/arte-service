@@ -88,8 +88,12 @@ public sealed class CaseServiceTests(ArteApiFactory api)
         Assert.Equal("registered", list.EnumerateArray().First(s => s.GetProperty("id").GetGuid() == brakes).GetProperty("status").GetString());
     }
 
+    /// <summary>
+    /// Two catalog types on one case: each snapshots WorkflowTemplateKey (today both service_execution —
+    /// not distinct graphs), status moves are independent, invalid edge is rejected, legacy row stays un-backfilled.
+    /// </summary>
     [Fact]
-    public async Task Two_catalog_services_get_service_execution_templates_independently()
+    public async Task Two_catalog_services_snapshot_shared_template_and_keep_independent_status()
     {
         var (owner, tenantId) = await api.NewBusinessAsync();
         await owner.PutAsJsonAsync("/api/v1/settings/business", new
@@ -106,10 +110,11 @@ public sealed class CaseServiceTests(ArteApiFactory api)
         var oilId = oil.GetProperty("id").GetGuid();
         var bodyId = body.GetProperty("id").GetGuid();
 
+        // Mapping snapshot (shared template until docs/40 defines distinct graphs).
         Assert.Equal("service_execution", oil.GetProperty("workflowTemplateKey").GetString());
         Assert.Equal("service_execution", body.GetProperty("workflowTemplateKey").GetString());
+        Assert.Equal(oil.GetProperty("workflowTemplateKey").GetString(), body.GetProperty("workflowTemplateKey").GetString());
         Assert.NotEqual("motorcycle_repair", oil.GetProperty("workflowTemplateKey").GetString());
-        Assert.NotEqual("motorcycle_repair", body.GetProperty("workflowTemplateKey").GetString());
 
         await SetServiceStatus(owner, caseId, oilId, "in_progress");
         var invalid = await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{oilId}/status", new { status = "approved" });
@@ -137,6 +142,53 @@ public sealed class CaseServiceTests(ArteApiFactory api)
         await db.SaveChangesAsync();
         Assert.Null(await db.CaseServices.Where(s => s.Id == legacy.Id).Select(s => s.WorkflowTemplateKey).SingleAsync());
         Assert.Equal(CaseServiceStatuses.WaitingPart, await db.CaseServices.Where(s => s.Id == legacy.Id).Select(s => s.Status).SingleAsync());
+    }
+
+    [Fact]
+    public async Task Employment_start_end_roundtrip_as_gregorian_iso_from_jalali_days()
+    {
+        // Mirrors JalaliDateField: UI converts Jalali → Gregorian ISO before PATCH; API must store/return that ISO.
+        var (owner, _) = await api.NewBusinessAsync();
+        var techId = (await Json(await owner.PostAsJsonAsync("/api/v1/staff", new
+        {
+            mobile = ArteApiFactory.NewMobile(), role = "technician", displayName = "همکار تاریخ",
+        }))).GetProperty("id").GetGuid();
+
+        var start = new DateOnly(2025, 3, 21); // 1404/01/01
+        var end = new DateOnly(2025, 12, 22);   // 1404/10/01
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PatchAsJsonAsync($"/api/v1/staff/{techId}", new
+        {
+            employmentStartedOn = start.ToString("yyyy-MM-dd"),
+            employmentEndedOn = end.ToString("yyyy-MM-dd"),
+        })).StatusCode);
+
+        var row = (await Json(await owner.GetAsync("/api/v1/staff"))).EnumerateArray()
+            .Single(s => s.GetProperty("id").GetGuid() == techId);
+        Assert.Equal("2025-03-21", row.GetProperty("employmentStartedOn").GetString());
+        Assert.Equal("2025-12-22", row.GetProperty("employmentEndedOn").GetString());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PatchAsJsonAsync($"/api/v1/staff/{techId}", new
+        {
+            clearEmploymentEndedOn = true,
+        })).StatusCode);
+        row = (await Json(await owner.GetAsync("/api/v1/staff"))).EnumerateArray()
+            .Single(s => s.GetProperty("id").GetGuid() == techId);
+        Assert.Equal("2025-03-21", row.GetProperty("employmentStartedOn").GetString());
+        Assert.Equal(JsonValueKind.Null, row.GetProperty("employmentEndedOn").ValueKind);
+    }
+
+    [Fact]
+    public async Task Case_list_includes_openedAt_iso_for_jalali_card_display()
+    {
+        var (owner, _) = await api.NewBusinessAsync();
+        var (caseId, detail) = await OpenCase(owner, ["روغن موتور"]);
+        Assert.True(detail.TryGetProperty("openedAt", out var opened));
+        Assert.False(string.IsNullOrWhiteSpace(opened.GetString()));
+
+        var list = await Json(await owner.GetAsync("/api/v1/cases"));
+        var card = list.EnumerateArray().Single(c => c.GetProperty("id").GetGuid() == caseId);
+        Assert.True(card.TryGetProperty("openedAt", out var cardOpened));
+        Assert.Equal(opened.GetString(), cardOpened.GetString());
     }
 
     [Fact]

@@ -2,6 +2,7 @@
  * Jalali calendar helpers for inputs.
  * API still receives Gregorian ISO dates (YYYY-MM-DD); the UI only shows and edits Jalali.
  * Conversion follows the common jalaali algorithm (same family as PersianCalendar on the server).
+ * Keep fixtures in sync with tests/Arte.Tests/JalaliDateContractTests.cs (e.g. 1404/01/01 → 2025-03-21).
  */
 
 export type JalaliYmd = { year: number; month: number; day: number };
