@@ -51,6 +51,20 @@ type CaseDetailView = {
   pendingReceipts?: number;
   returnMarkedAt?: string | null; returnReason?: string | null;
   survey: CaseSurvey | null; canFollowUp: boolean;
+  services?: CaseServiceView[];
+};
+type CaseServiceView = {
+  id: string; title: string; description?: string | null; status: string; progressPercent: number;
+  agreedPriceRials?: number | null;
+  activeAssignees: { membershipId: string; name: string }[];
+  activePerformers?: { membershipId: string; name: string; workNote?: string | null }[];
+  access: { canManage: boolean; canWork: boolean; canAssign: boolean; canSeePrice: boolean };
+};
+
+const CASE_SERVICE_STATUS: Record<string, string> = {
+  registered: "ثبت‌شده", ready: "آماده کار", in_progress: "در حال انجام", awaiting_review: "منتظر بررسی",
+  approved: "تأیید شده", waiting_part: "منتظر قطعه", waiting_customer: "منتظر مشتری", paused: "متوقف",
+  returned_for_fix: "برگشت برای اصلاح", cancelled: "لغو شده",
 };
 type Assignable = { id: string; name: string; role: string };
 export type CaseFilter = { category?: string; mine?: boolean; all?: boolean };
@@ -725,6 +739,8 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
             </ProcessStep>
           </ol>
 
+          <CaseServicesBlock caseId={c.id} services={c.services ?? []} act={act} busy={busy} onReload={load} />
+
           <Collapsible title="پذیرش و وضعیت ظاهری">
             <Detail label="کیلومتر" value={c.odometerKm != null ? `${formatNumber(c.odometerKm)} کیلومتر` : "—"} />
             <Detail label="میزان سوخت" value={c.fuelLevel != null ? FUEL_LEVELS[c.fuelLevel] : "بررسی نشده"} />
@@ -1149,6 +1165,69 @@ function CaseEditForm({ c, onDone, offeredServiceKeys }: { c: CaseDetailView; on
         <button type="button" onClick={() => onDone(null)}>انصراف</button>
       </div>
     </form>
+  );
+}
+
+function CaseServicesBlock({
+  caseId, services, act, busy, onReload,
+}: {
+  caseId: string;
+  services: CaseServiceView[];
+  busy: boolean;
+  onReload: () => void;
+  act: <T>(work: () => Promise<T>, ok: string, after?: (r: T) => void) => Promise<void>;
+}) {
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  const setStatus = (serviceId: string, status: string) =>
+    act(() => api(`/api/v1/cases/${caseId}/services/${serviceId}/status`, { method: "POST", body: { status } }), "وضعیت خدمت ثبت شد", () => onReload());
+
+  return (
+    <section className="card case-services" aria-labelledby="case-services-title">
+      <h2 id="case-services-title" className="case-money-kicker">خدمات پرونده</h2>
+      {services.length === 0 ? (
+        <p className="muted small">هنوز خدمتی برای این پرونده ثبت نشده.</p>
+      ) : (
+        <ul className="case-services-list">
+          {services.map((s) => {
+            const open = openId === s.id;
+            const assignees = s.activeAssignees.map((a) => a.name).filter(Boolean).join("، ") || "بدون مسئول";
+            return (
+              <li key={s.id} className="case-service-card">
+                <button type="button" className="case-service-head" onClick={() => setOpenId(open ? null : s.id)} aria-expanded={open}>
+                  <span className="case-service-title">{s.title}</span>
+                  <span className="chip">{CASE_SERVICE_STATUS[s.status] ?? s.status}</span>
+                  <span className="muted small">{formatNumber(s.progressPercent)}٪</span>
+                </button>
+                <p className="muted small">مسئول: {assignees}</p>
+                {open && (
+                  <div className="case-service-detail">
+                    {s.description && <p className="small">{s.description}</p>}
+                    {s.access.canSeePrice && s.agreedPriceRials != null && (
+                      <p className="small">قیمت توافقی: {tomanFmt(s.agreedPriceRials)}</p>
+                    )}
+                    {(s.activePerformers?.length ?? 0) > 0 && (
+                      <p className="muted small">انجام‌دهنده: {s.activePerformers!.map((p) => p.name).join("، ")}</p>
+                    )}
+                    <div className="actions tight">
+                      {s.access.canWork && s.status === "registered" && (
+                        <button type="button" className="secondary" disabled={busy} onClick={() => setStatus(s.id, "in_progress")}>شروع کار</button>
+                      )}
+                      {s.access.canWork && s.status === "in_progress" && (
+                        <button type="button" className="secondary" disabled={busy} onClick={() => setStatus(s.id, "awaiting_review")}>ارسال برای بررسی</button>
+                      )}
+                      {s.access.canManage && s.status === "awaiting_review" && (
+                        <button type="button" className="primary" disabled={busy} onClick={() => setStatus(s.id, "approved")}>تأیید خدمت</button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }
 

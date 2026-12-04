@@ -56,7 +56,7 @@ public static class AttachmentEndpoints
     {
         var m = me.RequiredMembership;
         var c = await db.Cases.AsNoTracking().SingleOrDefaultAsync(x => x.Id == caseId, ct);
-        if (c is null || !CaseAccess.CanSee(m, c)) return Results.NotFound();
+        if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, m, c, ct)) return Results.NotFound();
         if (!CaseAccess.CanWorkOn(m, c) && !m.Has(Arte.Core.Identity.Permissions.CasesCreate))
             return Results.Problem(statusCode: 403, title: "دسترسی لازم را ندارید.");
 
@@ -119,7 +119,7 @@ public static class AttachmentEndpoints
         var a = await db.CaseAttachments.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
         if (a is null) return Results.NotFound();
         var c = await db.Cases.AsNoTracking().SingleOrDefaultAsync(x => x.Id == a.CaseId, ct);
-        if (c is null || !CaseAccess.CanSee(me.RequiredMembership, c)) return Results.NotFound();
+        if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, me.RequiredMembership, c, ct)) return Results.NotFound();
 
         var root = Root(config, env);
         var full = Path.GetFullPath(Path.Combine(root, a.StoragePath));
@@ -137,7 +137,7 @@ public static class AttachmentEndpoints
         if (a is null) return Results.NotFound();
         var c = await db.Cases.AsNoTracking().SingleOrDefaultAsync(x => x.Id == a.CaseId, ct);
         var m = me.RequiredMembership;
-        if (c is null || !CaseAccess.CanSee(m, c)) return Results.NotFound();
+        if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, m, c, ct)) return Results.NotFound();
         if (a.CreatedBy != me.RequiredUserId && !m.Has(Arte.Core.Identity.Permissions.CasesCreate))
             return Results.Problem(statusCode: 403, title: "فقط فرستنده عکس یا مدیر می‌تواند آن را تغییر دهد.");
         if (req.Caption is { Length: > 200 }) return Results.ValidationProblem(new Dictionary<string, string[]> { ["caption"] = ["حداکثر ۲۰۰ حرف."] });
@@ -153,7 +153,7 @@ public static class AttachmentEndpoints
         if (a is null) return Results.NotFound();
         var c = await db.Cases.AsNoTracking().SingleOrDefaultAsync(x => x.Id == a.CaseId, ct);
         var m = me.RequiredMembership;
-        if (c is null || !CaseAccess.CanSee(m, c)) return Results.NotFound();
+        if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, m, c, ct)) return Results.NotFound();
         // A wrongly uploaded video can be deleted by hand (soft delete). Nothing is ever deleted automatically.
         if (a.CreatedBy != me.RequiredUserId && !m.Has(Arte.Core.Identity.Permissions.CasesCreate))
             return Results.Problem(statusCode: 403, title: "فقط فرستنده عکس یا مدیر می‌تواند آن را حذف کند.");

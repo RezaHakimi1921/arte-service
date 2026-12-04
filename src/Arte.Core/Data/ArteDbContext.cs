@@ -45,6 +45,10 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
     public DbSet<Case> Cases => Set<Case>();
     public DbSet<CaseEvent> CaseEvents => Set<CaseEvent>();
     public DbSet<CaseItem> CaseItems => Set<CaseItem>();
+    public DbSet<CaseService> CaseServices => Set<CaseService>();
+    public DbSet<CaseServiceAssignment> CaseServiceAssignments => Set<CaseServiceAssignment>();
+    public DbSet<CaseServicePerformer> CaseServicePerformers => Set<CaseServicePerformer>();
+    public DbSet<CaseServiceEvent> CaseServiceEvents => Set<CaseServiceEvent>();
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<CatalogItem> CatalogItems => Set<CatalogItem>();
     public DbSet<CatalogPriceLog> CatalogPriceLogs => Set<CatalogPriceLog>();
@@ -395,6 +399,54 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
             e.HasOne<CatalogItem>().WithMany().HasForeignKey(x => x.CatalogItemId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<CustomerDamageReport>().WithMany().HasForeignKey(x => x.CustomerDamageId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<ShopLossReport>().WithMany().HasForeignKey(x => x.CompensationShopLossId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<CaseService>().WithMany().HasForeignKey(x => x.CaseServiceId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<CaseService>(e =>
+        {
+            e.Property(x => x.Title).HasMaxLength(120);
+            e.Property(x => x.Description).HasMaxLength(2000);
+            e.Property(x => x.Status).HasMaxLength(30);
+            e.Property(x => x.Version).IsRowVersion();
+            e.HasIndex(x => new { x.TenantId, x.CaseId });
+            e.HasIndex(x => new { x.CaseId, x.SortOrder });
+            e.HasOne<Case>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<CaseServiceAssignment>(e =>
+        {
+            e.HasIndex(x => new { x.TenantId, x.CaseServiceId });
+            e.HasIndex(x => new { x.TenantId, x.MembershipId });
+            e.HasIndex(x => new { x.CaseServiceId, x.MembershipId })
+                .IsUnique()
+                .HasFilter("\"UnassignedAt\" IS NULL");
+            e.HasOne<CaseService>().WithMany().HasForeignKey(x => x.CaseServiceId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Membership>().WithMany().HasForeignKey(x => x.MembershipId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<CaseServicePerformer>(e =>
+        {
+            e.Property(x => x.WorkNote).HasMaxLength(500);
+            e.Property(x => x.VoidReason).HasMaxLength(500);
+            e.HasIndex(x => new { x.TenantId, x.CaseServiceId });
+            e.HasIndex(x => new { x.CaseServiceId, x.MembershipId })
+                .IsUnique()
+                .HasFilter("\"VoidedAt\" IS NULL");
+            e.HasOne<CaseService>().WithMany().HasForeignKey(x => x.CaseServiceId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Membership>().WithMany().HasForeignKey(x => x.MembershipId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<CaseServiceEvent>(e =>
+        {
+            e.Property(x => x.Type).HasMaxLength(60);
+            e.HasIndex(x => new { x.TenantId, x.CaseServiceId, x.Id });
+            e.HasIndex(x => new { x.TenantId, x.CaseId, x.Id });
+            e.HasOne<CaseService>().WithMany().HasForeignKey(x => x.CaseServiceId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Case>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<CustomerDamageReport>(e =>
