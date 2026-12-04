@@ -196,6 +196,9 @@ public static class CaseEndpoints
 
     private static async Task<object> BuildDetail(Case c, Membership me, ArteDbContext db, CancellationToken ct, string? smsNotice = null)
     {
+        var fullDetail = CaseServiceAccess.CanSeeFullCaseDetail(me, c);
+        var seeMoney = CaseServiceAccess.CanSeeCaseMoney(me, c);
+
         var customer = await db.Customers.IgnoreQueryFilters([ArteDbContext.SoftDeleteFilter]).AsNoTracking()
             .Where(x => x.Id == c.CustomerId).Select(x => new { x.Id, x.FullName, x.Mobile }).SingleAsync(ct);
         var asset = c.AssetId is null ? null : await db.Assets.IgnoreQueryFilters([ArteDbContext.SoftDeleteFilter]).AsNoTracking()
@@ -229,36 +232,41 @@ public static class CaseEndpoints
         var parent = c.ParentCaseId is null ? null : await db.Cases.IgnoreQueryFilters([ArteDbContext.SoftDeleteFilter]).AsNoTracking()
             .Where(x => x.Id == c.ParentCaseId).Select(x => new { x.Id, x.Number }).SingleOrDefaultAsync(ct);
 
-        var timeline = await (
-            from e in db.CaseEvents.AsNoTracking()
-            where e.CaseId == c.Id
-            join u in db.Users on e.ActorUserId equals u.Id into uj
-            from u in uj.DefaultIfEmpty()
-            // The name shown is the one this branch gave the person; the shared user name is only for people with no membership here (platform staff).
-            join mm in db.Memberships on e.ActorUserId equals mm.UserId into mmj
-            from mm in mmj.DefaultIfEmpty()
-            orderby e.Id descending
-            select new { e.Id, e.Type, e.OccurredAt, e.Data, Actor = mm != null ? mm.DisplayName ?? u!.Mobile : u == null ? null : u.DisplayName ?? u.Mobile })
-            .Take(200).ToListAsync(ct);
+        // Limited viewers (service-assigned tech / view-all apprentice) must not receive payment events, notes, or full history.
+        var timeline = fullDetail
+            ? await (
+                from e in db.CaseEvents.AsNoTracking()
+                where e.CaseId == c.Id
+                join u in db.Users on e.ActorUserId equals u.Id into uj
+                from u in uj.DefaultIfEmpty()
+                join mm in db.Memberships on e.ActorUserId equals mm.UserId into mmj
+                from mm in mmj.DefaultIfEmpty()
+                orderby e.Id descending
+                select new { e.Id, e.Type, e.OccurredAt, e.Data, Actor = mm != null ? mm.DisplayName ?? u!.Mobile : u == null ? null : u.DisplayName ?? u.Mobile })
+                .Take(200).ToListAsync(ct)
+            : [];
 
         return new
         {
             c.Id, c.Number, c.TrackingCode, c.IsSample, c.Request, c.RequestedServices, c.ReportedProblems,
             RequestTypes = CaseRequestTypes.Effective(c.RequestTypes),
             c.FuelLevel, c.BodyStatus, c.BodyNotes,
-            c.Diagnosis, c.OdometerKm, c.EstimatedAmountRials, c.PromisedAt,
-            c.CustodyStatus, Intake = c.IntakeChecklist?.RootElement, c.Relation, c.WaitReason,
+            Diagnosis = fullDetail ? c.Diagnosis : null,
+            c.OdometerKm,
+            EstimatedAmountRials = seeMoney ? c.EstimatedAmountRials : null,
+            c.PromisedAt,
+            c.CustodyStatus, Intake = fullDetail ? c.IntakeChecklist?.RootElement : null, c.Relation, c.WaitReason,
             c.MotorType,
-            Checklist = await WorkshopEndpoints.ChecklistViewAsync(db, c.Id, ct),
-            Findings = await WorkshopEndpoints.FindingsViewAsync(db, c.Id, ct),
+            Checklist = fullDetail ? await WorkshopEndpoints.ChecklistViewAsync(db, c.Id, ct) : Array.Empty<object>(),
+            Findings = fullDetail ? await WorkshopEndpoints.FindingsViewAsync(db, c.Id, ct) : Array.Empty<object>(),
             c.OpenedAt, c.StageEnteredAt, c.ClosedAt,
             Stage = new { stage.Id, stage.Key, stage.Name, stage.Category, stage.Color, stage.IsTerminal },
             Customer = customer,
             Asset = asset is null ? null : new { asset.Id, asset.Title, asset.Identifier, asset.Kind, Attributes = asset.Attributes?.RootElement },
             Assignee = assignee, ParentCase = parent,
-            c.WarrantyUntil, c.CreditDueAt,
-            c.ReturnMarkedAt, c.ReturnReason,
-            Billing = CaseAccess.CanSeeAll(me) || c.AssigneeId == me.Id
+            c.WarrantyUntil, CreditDueAt = seeMoney ? c.CreditDueAt : null,
+            c.ReturnMarkedAt, ReturnReason = fullDetail ? c.ReturnReason : null,
+            Billing = seeMoney
                 ? await BillingEndpoints.MoneyView(db, c.Id, me, ct)
                 : MinimalBillingView(),
             Services = await CaseServiceEndpoints.BuildServicesForCaseDetail(db, c, me, ct),
@@ -267,16 +275,19 @@ public static class CaseEndpoints
                 CanManageServices = CaseServiceAccess.CanManageOnCase(me, c),
                 CanAddService = CaseServiceAccess.CanAddService(me, c),
                 IsCoordinator = CaseServiceAccess.IsCaseCoordinator(me, c),
+                LimitedDetail = !fullDetail,
             },
-            PendingReceipts = await db.CustomerReceipts.AsNoTracking()
-                .CountAsync(r => r.CaseId == c.Id && r.Status == ReceiptStatuses.Pending, ct),
+            PendingReceipts = seeMoney
+                ? await db.CustomerReceipts.AsNoTracking()
+                    .CountAsync(r => r.CaseId == c.Id && r.Status == ReceiptStatuses.Pending, ct)
+                : 0,
             PhotosVisibleByDefault = await db.Tenants.Where(t => t.Id == c.TenantId).Select(t => t.PhotosVisibleByDefault).SingleAsync(ct),
             Photos = await db.CaseAttachments.AsNoTracking()
                 .Where(a => a.CaseId == c.Id && a.Purpose == AttachmentPurposes.Photo && a.DamageReportId == null)
                 .OrderBy(a => a.CreatedAt)
                 .Select(a => new { a.Id, a.StageKey, a.Caption, a.CreatedAt, a.VisibleToCustomer, IsVideo = a.ContentType.StartsWith("video/") }).ToListAsync(ct),
-            Survey = await Arte.Api.Surveys.SurveyEndpoints.CaseViewAsync(db, c, ct),
-            CanFollowUp = CaseAccess.CanSeeAll(me),
+            Survey = fullDetail ? await Arte.Api.Surveys.SurveyEndpoints.CaseViewAsync(db, c, ct) : null,
+            CanFollowUp = CaseServiceAccess.CanManageOnCase(me, c),
             Transitions = allowed,
             CanEdit = CaseAccess.CanWorkOn(me, c) || me.Has(Permissions.CasesCreate),
             CanManage = me.Has(Permissions.CasesCreate),

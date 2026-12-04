@@ -6,9 +6,9 @@ namespace Arte.Api.Cases;
 
 /// <summary>
 /// Who may see and move a case.
-/// - cases.view_all or cases.create: every case of the business.
-/// - otherwise: only cases assigned to you. A technician closes their own work ("پایان تعمیر")
-///   without the owner being there.
+/// - cases.view_all or cases.create: every case of the business (listing / open).
+/// - otherwise: only cases assigned to you, or (via <see cref="CaseServiceAccess"/>) cases where you hold a service assignment.
+/// Full money/timeline/service detail is gated separately in <see cref="CaseServiceAccess"/> — view_all alone is not enough.
 /// </summary>
 public static class CaseAccess
 {

@@ -8,7 +8,7 @@ namespace Arte.Api.Cases;
 /// <summary>
 /// Who may see / change the services of a case (ARTE-21).
 /// - Case coordinator (<see cref="Case.AssigneeId"/>) and supervisors (cases.create / cases.assign) manage and review every service.
-/// - cases.view_all alone (e.g. an apprentice) sees every service in full, read-only.
+/// - cases.view_all alone (e.g. an apprentice) may list cases but does <em>not</em> unlock full service detail, prices or checklists.
 /// - A simple technician sees case essentials plus a title/status/order summary of other services; full detail only for
 ///   services they are actively assigned to, and they may change only those.
 /// </summary>
@@ -26,9 +26,24 @@ public static class CaseServiceAccess
     /// <summary>Adds a service: only the coordinator or cases.create / cases.assign — never any technician who merely sees the case.</summary>
     public static bool CanAddService(Membership m, Case c) => CanManageOnCase(m, c);
 
-    /// <summary>Full (non-summary) detail of every service of the case.</summary>
-    public static bool CanSeeAllServicesInFull(Membership m, Case c) =>
-        CanManageOnCase(m, c) || m.Has(Permissions.CasesViewAll);
+    /// <summary>
+    /// Full case command-centre (timeline, survey follow-up, notes surface): manager, senior (create/assign), or the case coordinator.
+    /// cases.view_all alone is not enough.
+    /// </summary>
+    public static bool CanSeeFullCaseDetail(Membership m, Case c) => CanManageOnCase(m, c);
+
+    /// <summary>
+    /// Payments, balances, receipt counts: coordinator, payment clerks, or supervisors who manage the case.
+    /// A service-assigned technician without those rights keeps the minimal billing stub.
+    /// </summary>
+    public static bool CanSeeCaseMoney(Membership m, Case c) =>
+        CanManageOnCase(m, c) || m.Has(Permissions.PaymentsRecord);
+
+    /// <summary>Payment receipts and other sensitive attachments — same gate as case money.</summary>
+    public static bool CanAccessSensitiveAttachment(Membership m, Case c) => CanSeeCaseMoney(m, c);
+
+    /// <summary>Full (non-summary) detail of every service of the case — never from cases.view_all alone.</summary>
+    public static bool CanSeeAllServicesInFull(Membership m, Case c) => CanManageOnCase(m, c);
 
     /// <summary>Full detail of this one service.</summary>
     public static bool CanSeeService(Membership m, Case c, bool hasActiveAssignmentOnThisService) =>
@@ -44,6 +59,9 @@ public static class CaseServiceAccess
     /// <summary>Expected wage of every performer: managers only. A performer always sees their own.</summary>
     public static bool CanSeeAllWages(Membership m) =>
         CanManageServices(m) || m.Has(Permissions.ReportsView);
+
+    public static bool IsSensitiveAttachmentPurpose(string purpose) =>
+        purpose is AttachmentPurposes.Receipt or AttachmentPurposes.CustomerReceipt;
 
     public static IQueryable<Case> ApplyCaseListVisibility(IQueryable<Case> cases, ArteDbContext db, Membership m, bool? mine)
     {

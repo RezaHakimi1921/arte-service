@@ -123,8 +123,9 @@ public sealed class CaseServicePerformer : ITenantOwned
 
 /// <summary>
 /// Wage earned for one performer on one service, written once at the first delivery after the performer was recorded
-/// (unique per <see cref="CaseServicePerformerId"/>). Never rewrites <c>CaseCommissionGrant</c>. A later redelivery only
-/// grants performers that were recorded after the previous delivery.
+/// (unique per <see cref="CaseServicePerformerId"/>). Never rewrites <c>CaseCommissionGrant</c>. A service that already
+/// has any wage grant does not receive further ordinary grants on reopen/redelivery (warranty pay is separate);
+/// a brand-new customer service on a returned case still grants once for its own performers.
 /// </summary>
 public sealed class CaseServiceWageGrant : ITenantOwned
 {

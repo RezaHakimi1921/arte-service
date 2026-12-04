@@ -374,6 +374,11 @@ public static class CaseServiceEndpoints
 
         if (await db.CaseServicePerformers.AnyAsync(p => p.CaseServiceId == serviceId && p.MembershipId == req.MembershipId && p.VoidedAt == null, ct))
             return Results.Problem(statusCode: 409, title: "این همکار قبلاً به‌عنوان انجام‌دهندهٔ این خدمت ثبت شده است.");
+        // After a delivery wage grant, ordinary rework must not create another wage line — use warranty pay instead (ARTE-21).
+        if (await db.CaseServiceWageGrants.AnyAsync(g => g.CaseServiceId == serviceId, ct))
+            return Results.Problem(statusCode: 409,
+                title: "دستمزد عادی این خدمت قبلاً در تحویل ثبت شده است. کار ضمانتی را از مسیر پرداخت ضمانتی ثبت کنید.",
+                extensions: new Dictionary<string, object?> { ["code"] = "service_wage_already_granted" });
 
         var items = await db.CaseItems.AsNoTracking().Where(i => i.CaseServiceId == serviceId).ToListAsync(ct);
         var pay = Commission.ForService(items, svc.AgreedPriceRials, member);
@@ -438,8 +443,8 @@ public static class CaseServiceEndpoints
     // ───────── views ─────────
 
     /// <summary>
-    /// Every service of the case, in order. Full detail for supervisors / the coordinator / view-all, and for the services a
-    /// technician is assigned to; everyone else gets a summary row (id, title, status, order) and nothing else.
+    /// Every service of the case, in order. Full detail for supervisors / the coordinator, and for the services a
+    /// technician is assigned to; cases.view_all alone and other viewers get a summary row (id, title, status, order).
     /// </summary>
     internal static async Task<List<object>> BuildServicesForCaseDetail(ArteDbContext db, Case c, Membership m, CancellationToken ct)
     {

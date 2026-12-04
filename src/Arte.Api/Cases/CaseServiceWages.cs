@@ -28,8 +28,9 @@ public static class CaseServiceWages
 
     /// <summary>
     /// Creates one <see cref="CaseServiceWageGrant"/> for every active (not voided) performer on a non-cancelled service
-    /// that has none yet. Idempotent: reopen alone adds nothing, and a later redelivery only grants performers recorded since.
-    /// Amounts are the snapshot taken when the performer was recorded. Historical case-level grants are never touched.
+    /// that has none yet. Idempotent: reopen alone adds nothing. Services that already have any wage grant never get
+    /// another ordinary grant on redelivery (warranty rework uses manual warranty pay). A brand-new customer service on
+    /// a returned case still grants once for its own performers. Historical case-level grants are never touched.
     /// </summary>
     public static async Task GrantAtDeliveryAsync(ArteDbContext db, Case c, Guid actorUserId, DateTimeOffset now, CancellationToken ct)
     {
@@ -41,12 +42,19 @@ public static class CaseServiceWages
         if (rows.Count == 0) return;
 
         var ids = rows.Select(r => r.Performer.Id).ToList();
-        var already = (await db.CaseServiceWageGrants.AsNoTracking()
+        var serviceIds = rows.Select(r => r.Service.Id).Distinct().ToList();
+        var alreadyPerformers = (await db.CaseServiceWageGrants.AsNoTracking()
             .Where(g => ids.Contains(g.CaseServicePerformerId))
             .Select(g => g.CaseServicePerformerId)
             .ToListAsync(ct)).ToHashSet();
+        // Any prior grant on the service blocks further ordinary wages for that service line (reopen / rework).
+        var servicesAlreadyPaid = (await db.CaseServiceWageGrants.AsNoTracking()
+            .Where(g => serviceIds.Contains(g.CaseServiceId))
+            .Select(g => g.CaseServiceId)
+            .Distinct()
+            .ToListAsync(ct)).ToHashSet();
 
-        foreach (var r in rows.Where(r => !already.Contains(r.Performer.Id)))
+        foreach (var r in rows.Where(r => !alreadyPerformers.Contains(r.Performer.Id) && !servicesAlreadyPaid.Contains(r.Service.Id)))
         {
             var p = r.Performer;
             db.CaseServiceWageGrants.Add(new CaseServiceWageGrant

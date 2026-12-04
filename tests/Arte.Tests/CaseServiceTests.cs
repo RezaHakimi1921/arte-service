@@ -375,6 +375,197 @@ public sealed class CaseServiceTests(ArteApiFactory api)
         Assert.Equal(0, await db.CaseServiceWageGrants.CountAsync(g => g.CaseId == caseId && g.CommissionRials == 350_000));
     }
 
+    [Fact]
+    public async Task Assigned_tech_detail_hides_timeline_money_and_other_service_checklist()
+    {
+        var (owner, tenantId) = await api.NewBusinessAsync();
+        var (caseId, detail) = await OpenCase(owner, ["روغن", "ترمز"]);
+        var oil = ServiceId(detail, "روغن");
+        await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}", new { agreedPriceRials = 1_500_000 });
+        await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/notes", new { text = "یادداشت داخلی مالی" });
+        await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/items",
+            new { kind = "labor", title = "اجرت", unitPriceRials = 1_500_000 }));
+
+        var mobile = ArteApiFactory.NewMobile();
+        var techMemId = (await Json(await owner.PostAsJsonAsync("/api/v1/staff", new { mobile, role = "technician", displayName = "مکانیک" })))
+            .GetProperty("id").GetGuid();
+        (await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}/assign", new { membershipIds = new[] { techMemId } }))
+            .EnsureSuccessStatusCode();
+
+        var (tech, _) = await api.LoginAsync(mobile);
+        await ArteApiFactory.SelectAsync(tech, tenantId);
+        var view = await Json(await tech.GetAsync($"/api/v1/cases/{caseId}"));
+
+        Assert.True(view.GetProperty("serviceAccess").GetProperty("limitedDetail").GetBoolean());
+        Assert.Empty(view.GetProperty("timeline").EnumerateArray());
+        Assert.Equal(0, view.GetProperty("billing").GetProperty("money").GetProperty("totalRials").GetInt64());
+        Assert.Empty(view.GetProperty("billing").GetProperty("payments").EnumerateArray());
+        Assert.Equal(0, view.GetProperty("pendingReceipts").GetInt32());
+        Assert.False(view.TryGetProperty("estimatedAmountRials", out var est) && est.ValueKind is JsonValueKind.Number);
+
+        var oilRow = view.GetProperty("services").EnumerateArray().Single(s => s.GetProperty("title").GetString() == "روغن");
+        Assert.False(oilRow.TryGetProperty("summaryOnly", out _));
+        Assert.Equal(1_500_000, oilRow.GetProperty("agreedPriceRials").GetInt64());
+        var brakes = view.GetProperty("services").EnumerateArray().Single(s => s.GetProperty("title").GetString() == "ترمز");
+        Assert.True(brakes.GetProperty("summaryOnly").GetBoolean());
+        Assert.False(brakes.TryGetProperty("agreedPriceRials", out _));
+        Assert.False(brakes.TryGetProperty("checklist", out _));
+    }
+
+    [Fact]
+    public async Task View_all_alone_does_not_unlock_full_service_prices()
+    {
+        var (owner, tenantId) = await api.NewBusinessAsync();
+        var (caseId, detail) = await OpenCase(owner, ["روغن", "ترمز"]);
+        var oil = ServiceId(detail, "روغن");
+        await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}", new { agreedPriceRials = 2_000_000 });
+
+        var mobile = ArteApiFactory.NewMobile();
+        (await owner.PostAsJsonAsync("/api/v1/staff", new { mobile, role = "apprentice", displayName = "کارآموز" })).EnsureSuccessStatusCode();
+        var (apprentice, _) = await api.LoginAsync(mobile);
+        await ArteApiFactory.SelectAsync(apprentice, tenantId);
+        var view = await Json(await apprentice.GetAsync($"/api/v1/cases/{caseId}"));
+        Assert.True(view.GetProperty("serviceAccess").GetProperty("limitedDetail").GetBoolean());
+        Assert.Empty(view.GetProperty("timeline").EnumerateArray());
+        foreach (var s in view.GetProperty("services").EnumerateArray())
+        {
+            Assert.True(s.GetProperty("summaryOnly").GetBoolean());
+            Assert.False(s.TryGetProperty("agreedPriceRials", out _));
+        }
+    }
+
+    private static readonly byte[] TinyPng = Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
+
+    private static MultipartFormDataContent Png(string? purpose = null)
+    {
+        var form = new MultipartFormDataContent();
+        var file = new ByteArrayContent(TinyPng);
+        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+        form.Add(file, "file", "p.png");
+        if (purpose is not null) form.Add(new StringContent(purpose), "purpose");
+        return form;
+    }
+
+    [Fact]
+    public async Task Assigned_tech_can_download_work_photo_but_not_payment_receipt()
+    {
+        var (owner, tenantId) = await api.NewBusinessAsync();
+        var (caseId, detail) = await OpenCase(owner, ["روغن"]);
+        var oil = ServiceId(detail, "روغن");
+        var mobile = ArteApiFactory.NewMobile();
+        var techMemId = (await Json(await owner.PostAsJsonAsync("/api/v1/staff", new { mobile, role = "technician" })))
+            .GetProperty("id").GetGuid();
+        (await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}/assign", new { membershipIds = new[] { techMemId } }))
+            .EnsureSuccessStatusCode();
+
+        var photoId = (await Json(await owner.PostAsync($"/api/v1/cases/{caseId}/attachments", Png()))).GetProperty("id").GetGuid();
+        var receiptId = (await Json(await owner.PostAsync($"/api/v1/cases/{caseId}/attachments", Png("receipt")))).GetProperty("id").GetGuid();
+
+        var (tech, _) = await api.LoginAsync(mobile);
+        await ArteApiFactory.SelectAsync(tech, tenantId);
+        Assert.Equal(HttpStatusCode.OK, (await tech.GetAsync($"/api/v1/attachments/{photoId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await tech.GetAsync($"/api/v1/attachments/{receiptId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await tech.DeleteAsync($"/api/v1/attachments/{receiptId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await tech.PatchAsJsonAsync($"/api/v1/attachments/{receiptId}", new { caption = "x" })).StatusCode);
+
+        // Work photo upload is allowed for the assigned technician.
+        Assert.Equal(HttpStatusCode.Created, (await tech.PostAsync($"/api/v1/cases/{caseId}/attachments", Png())).StatusCode);
+    }
+
+    [Fact]
+    public async Task New_customer_service_on_reopened_case_gets_one_new_wage_grant()
+    {
+        var (owner, tenantId) = await api.NewBusinessAsync();
+        await owner.PutAsJsonAsync("/api/v1/settings/business", new { requireFinalReview = false });
+        var (techA, _) = await AddTechWithPay(owner, new { commissionType = "fixed_per_case", commissionFixedRials = 400_000 });
+        var (techB, _) = await AddTechWithPay(owner, new { commissionType = "fixed_per_case", commissionFixedRials = 550_000 });
+
+        var (caseId, detail) = await OpenCase(owner, ["روغن"]);
+        var oil = ServiceId(detail, "روغن");
+        await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}", new { agreedPriceRials = 2_000_000 });
+        await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}/performers", new { membershipId = techA }));
+        await ApproveService(owner, caseId, oil);
+        var delivered = await WalkToDelivered(owner, caseId);
+
+        await using var scope = api.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<Arte.Core.Tenancy.TenantContext>().Set(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+        var firstGrantId = await db.CaseServiceWageGrants.Where(g => g.CaseId == caseId).Select(g => g.Id).SingleAsync();
+
+        var reopen = delivered.GetProperty("transitions").EnumerateArray().Single(t => t.GetProperty("requiresReason").GetBoolean());
+        await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/transitions/{reopen.GetProperty("id").GetGuid()}",
+            new { reason = "کار تازه مشتری" }));
+
+        var created = await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services",
+            new { title = "باتری", agreedPriceRials = 3_000_000 }));
+        var battery = created.GetProperty("id").GetGuid();
+        await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{battery}/performers", new { membershipId = techB }));
+        await ApproveService(owner, caseId, battery);
+        // Prior oil service stays approved; reopen left stages open — walk delivery again.
+        await WalkToDelivered(owner, caseId);
+
+        var grants = await db.CaseServiceWageGrants.Where(g => g.CaseId == caseId).ToListAsync();
+        Assert.Equal(2, grants.Count);
+        Assert.Contains(grants, g => g.Id == firstGrantId && g.MembershipId == techA && g.CommissionRials == 400_000);
+        Assert.Contains(grants, g => g.MembershipId == techB && g.CommissionRials == 550_000 && g.CaseServiceId == battery);
+    }
+
+    [Fact]
+    public async Task New_performer_on_already_paid_service_is_refused_without_warranty_path()
+    {
+        var (owner, tenantId) = await api.NewBusinessAsync();
+        await owner.PutAsJsonAsync("/api/v1/settings/business", new { requireFinalReview = false });
+        var (techA, _) = await AddTechWithPay(owner, new { commissionType = "fixed_per_case", commissionFixedRials = 300_000 });
+        var (techB, _) = await AddTechWithPay(owner, new { commissionType = "fixed_per_case", commissionFixedRials = 300_000 });
+
+        var (caseId, detail) = await OpenCase(owner, ["روغن"]);
+        var oil = ServiceId(detail, "روغن");
+        await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}", new { agreedPriceRials = 2_000_000 });
+        await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}/performers", new { membershipId = techA }));
+        await ApproveService(owner, caseId, oil);
+        var delivered = await WalkToDelivered(owner, caseId);
+
+        var reopen = delivered.GetProperty("transitions").EnumerateArray().Single(t => t.GetProperty("requiresReason").GetBoolean());
+        await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/transitions/{reopen.GetProperty("id").GetGuid()}",
+            new { reason = "اصلاح ضمانتی" }));
+
+        var refused = await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}/performers", new { membershipId = techB });
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Contains("service_wage_already_granted", await refused.Content.ReadAsStringAsync());
+
+        await using var scope = api.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<Arte.Core.Tenancy.TenantContext>().Set(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+        Assert.Equal(1, await db.CaseServiceWageGrants.CountAsync(g => g.CaseId == caseId));
+    }
+
+    [Fact]
+    public async Task Concurrent_performer_posts_never_exceed_wage_cap()
+    {
+        var (owner, tenantId) = await api.NewBusinessAsync();
+        var (a, _) = await AddTechWithPay(owner, new { commissionType = "fixed_per_case", commissionFixedRials = 700_000 });
+        var (b, _) = await AddTechWithPay(owner, new { commissionType = "fixed_per_case", commissionFixedRials = 700_000 });
+        var (caseId, detail) = await OpenCase(owner, ["روغن"]);
+        var svc = ServiceId(detail, "روغن");
+        await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{svc}", new { agreedPriceRials = 1_000_000 });
+
+        // Two fixed 700k wages vs a 1M cap: optimistic concurrency on CaseService.Version + cap check keep the sum ≤ cap.
+        var results = await Task.WhenAll(
+            owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{svc}/performers", new { membershipId = a }),
+            owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{svc}/performers", new { membershipId = b }));
+        Assert.Contains(results, r => r.IsSuccessStatusCode);
+        Assert.Contains(results, r => r.StatusCode == HttpStatusCode.Conflict);
+
+        await using var scope = api.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<Arte.Core.Tenancy.TenantContext>().Set(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+        var active = await db.CaseServicePerformers.Where(p => p.CaseServiceId == svc && p.VoidedAt == null).ToListAsync();
+        Assert.Single(active);
+        Assert.True(active.Sum(p => p.ExpectedWageRials) <= 1_000_000);
+    }
+
 }
 
 /// <summary>Pure commission helpers for case services (no API / Docker).</summary>
