@@ -264,7 +264,8 @@ public static class CaseEndpoints
             Services = await CaseServiceEndpoints.BuildServicesForCaseDetail(db, c, me, ct),
             ServiceAccess = new
             {
-                CanManageServices = CaseServiceAccess.CanManageServices(me),
+                CanManageServices = CaseServiceAccess.CanManageOnCase(me, c),
+                CanAddService = CaseServiceAccess.CanAddService(me, c),
                 IsCoordinator = CaseServiceAccess.IsCaseCoordinator(me, c),
             },
             PendingReceipts = await db.CustomerReceipts.AsNoTracking()
@@ -691,7 +692,15 @@ public static class CaseEndpoints
             await surveys.ScheduleOnDeliveryAsync(c, ct);
         }
         if (to.Category == StageCategories.Cancelled) AddEvent(db, c, CaseEventTypes.Cancelled, userId, now, new { Reason = reason });
-        if (to.Key == "delivered") await GrantCommissionOnce(db, c, deliveryItems, now, ct);
+        if (to.Key == "delivered")
+        {
+            // Cases with services pay each recorded performer from THEIR service (idempotent per performer);
+            // cases without any service keep the legacy case-level grant on the assignee.
+            if (await CaseServiceWages.CaseHasServicesAsync(db, c.Id, ct))
+                await CaseServiceWages.GrantAtDeliveryAsync(db, c, userId, now, ct);
+            else
+                await GrantCommissionOnce(db, c, deliveryItems, now, ct);
+        }
 
         return await SaveOr409(db, ct, async () =>
         {
@@ -880,8 +889,8 @@ public static class CaseEndpoints
 
     /// <summary>
     /// First delivery only. A later reopen and redelivery must not add a second grant or delete the first.
-    /// ARTE-21: still case-level on <see cref="Case.AssigneeId"/> — do not invent per-service / multi-performer
-    /// grants until the owner decides the commission base for shared CaseService lines (doc 39 §7 / §10.1-9).
+    /// ARTE-21: legacy path for cases WITHOUT any <see cref="CaseService"/> row. Cases with services are paid per
+    /// performer by <see cref="CaseServiceWages.GrantAtDeliveryAsync"/> instead (doc 39 §7 / §10.1-9).
     /// </summary>
     private static async Task GrantCommissionOnce(ArteDbContext db, Case c, IReadOnlyList<CaseItem> items, DateTimeOffset now, CancellationToken ct)
     {
@@ -943,7 +952,7 @@ public static class CaseEndpoints
         return await ok();
     }
 
-    private static Task<bool> IsAssignable(ArteDbContext db, Guid membershipId, CancellationToken ct) =>
+    internal static Task<bool> IsAssignable(ArteDbContext db, Guid membershipId, CancellationToken ct) =>
         db.Memberships.AnyAsync(m => m.Id == membershipId && m.IsActive
                                      && (m.Role == Roles.Owner || m.Permissions.Contains(Permissions.CasesWork)), ct);
 

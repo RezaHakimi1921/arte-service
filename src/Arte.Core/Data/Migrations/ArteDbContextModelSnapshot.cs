@@ -1005,6 +1005,9 @@ namespace Arte.Core.Data.Migrations
                     b.Property<long>("AmountRials")
                         .HasColumnType("bigint");
 
+                    b.Property<Guid?>("CaseId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1016,6 +1019,13 @@ namespace Arte.Core.Data.Migrations
 
                     b.Property<int>("JalaliYear")
                         .HasColumnType("integer");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("manual");
 
                     b.Property<Guid>("MembershipId")
                         .HasColumnType("uuid");
@@ -1040,7 +1050,12 @@ namespace Arte.Core.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CaseId");
+
                     b.HasIndex("MembershipId");
+
+                    b.HasIndex("TenantId", "CaseId")
+                        .HasFilter("\"CaseId\" IS NOT NULL");
 
                     b.HasIndex("TenantId", "MembershipId", "JalaliYear", "JalaliMonth");
 
@@ -2627,6 +2642,30 @@ namespace Arte.Core.Data.Migrations
                     b.Property<Guid>("CaseServiceId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("CommissionBase")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasDefaultValue("case_total");
+
+                    b.Property<long?>("CommissionFixedRials")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal?>("CommissionPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
+                    b.Property<string>("CommissionType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("none");
+
+                    b.Property<long>("ExpectedWageRials")
+                        .HasColumnType("bigint");
+
                     b.Property<Guid>("MembershipId")
                         .HasColumnType("uuid");
 
@@ -2649,6 +2688,9 @@ namespace Arte.Core.Data.Migrations
                     b.Property<Guid?>("VoidedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<long>("WageBaseRials")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("WorkNote")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -2664,6 +2706,71 @@ namespace Arte.Core.Data.Migrations
                     b.HasIndex("TenantId", "CaseServiceId");
 
                     b.ToTable("CaseServicePerformers");
+                });
+
+            modelBuilder.Entity("Arte.Core.Cases.CaseServiceWageGrant", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("BaseRials")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("CaseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CaseServiceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CaseServicePerformerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CommissionBase")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<long?>("CommissionFixedRials")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal?>("CommissionPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
+                    b.Property<long>("CommissionRials")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("CommissionType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTimeOffset>("GrantedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("MembershipId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CaseId");
+
+                    b.HasIndex("CaseServiceId");
+
+                    b.HasIndex("CaseServicePerformerId")
+                        .IsUnique();
+
+                    b.HasIndex("MembershipId");
+
+                    b.HasIndex("TenantId", "CaseId");
+
+                    b.HasIndex("TenantId", "MembershipId", "GrantedAt");
+
+                    b.ToTable("CaseServiceWageGrants");
                 });
 
             modelBuilder.Entity("Arte.Core.Cases.CustomerDamageReport", b =>
@@ -4283,6 +4390,11 @@ namespace Arte.Core.Data.Migrations
 
             modelBuilder.Entity("Arte.Core.Billing.StaffBonus", b =>
                 {
+                    b.HasOne("Arte.Core.Cases.Case", null)
+                        .WithMany()
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Arte.Core.Identity.Membership", null)
                         .WithMany()
                         .HasForeignKey("MembershipId")
@@ -4440,6 +4552,39 @@ namespace Arte.Core.Data.Migrations
                     b.HasOne("Arte.Core.Cases.CaseService", null)
                         .WithMany()
                         .HasForeignKey("CaseServiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Arte.Core.Identity.Membership", null)
+                        .WithMany()
+                        .HasForeignKey("MembershipId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Arte.Core.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Arte.Core.Cases.CaseServiceWageGrant", b =>
+                {
+                    b.HasOne("Arte.Core.Cases.Case", null)
+                        .WithMany()
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Arte.Core.Cases.CaseService", null)
+                        .WithMany()
+                        .HasForeignKey("CaseServiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Arte.Core.Cases.CaseServicePerformer", null)
+                        .WithMany()
+                        .HasForeignKey("CaseServicePerformerId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 

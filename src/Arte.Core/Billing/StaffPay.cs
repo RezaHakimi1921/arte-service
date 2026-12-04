@@ -44,6 +44,16 @@ public sealed class CaseCommissionGrant : ITenantOwned
     public DateTimeOffset GrantedAt { get; set; }
 }
 
+public static class StaffBonusKinds
+{
+    /// <summary>Ordinary bonus recorded from the staff-pay screen.</summary>
+    public const string Manual = "manual";
+    /// <summary>Audited manual pay for warranty rework not charged to the customer (ARTE-21). Never a commission.</summary>
+    public const string Warranty = "warranty";
+
+    public static readonly IReadOnlySet<string> All = new HashSet<string> { Manual, Warranty };
+}
+
 /// <summary>A bonus for one Jalali month. Several per month are allowed. Void hides it from totals; the row stays.</summary>
 public sealed class StaffBonus : ITenantOwned
 {
@@ -51,6 +61,10 @@ public sealed class StaffBonus : ITenantOwned
     public Guid TenantId { get; set; }
     public Guid MembershipId { get; set; }
     public long AmountRials { get; set; }
+    /// <summary><see cref="StaffBonusKinds"/>: manual (default) or warranty.</summary>
+    public string Kind { get; set; } = StaffBonusKinds.Manual;
+    /// <summary>The case the warranty pay belongs to (null for ordinary bonuses).</summary>
+    public Guid? CaseId { get; set; }
     public required string Title { get; set; }
     public int JalaliYear { get; set; }
     public int JalaliMonth { get; set; }

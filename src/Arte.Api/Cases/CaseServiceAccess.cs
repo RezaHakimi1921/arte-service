@@ -5,20 +5,44 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Arte.Api.Cases;
 
+/// <summary>
+/// Who may see / change the services of a case (ARTE-21).
+/// - Case coordinator (<see cref="Case.AssigneeId"/>) and supervisors (cases.create / cases.assign) manage and review every service.
+/// - cases.view_all alone (e.g. an apprentice) sees every service in full, read-only.
+/// - A simple technician sees case essentials plus a title/status/order summary of other services; full detail only for
+///   services they are actively assigned to, and they may change only those.
+/// </summary>
 public static class CaseServiceAccess
 {
+    /// <summary>Permission-only: cases.create or cases.assign (a supervisor / manager).</summary>
     public static bool CanManageServices(Membership m) =>
-        m.Has(Permissions.CasesViewAll) || m.Has(Permissions.CasesCreate);
+        m.Has(Permissions.CasesCreate) || m.Has(Permissions.CasesAssign);
 
     public static bool IsCaseCoordinator(Membership m, Case c) => c.AssigneeId == m.Id;
 
+    /// <summary>Write access to every service of the case: supervisor permission or the case coordinator.</summary>
+    public static bool CanManageOnCase(Membership m, Case c) => CanManageServices(m) || IsCaseCoordinator(m, c);
+
+    /// <summary>Adds a service: only the coordinator or cases.create / cases.assign — never any technician who merely sees the case.</summary>
+    public static bool CanAddService(Membership m, Case c) => CanManageOnCase(m, c);
+
+    /// <summary>Full (non-summary) detail of every service of the case.</summary>
+    public static bool CanSeeAllServicesInFull(Membership m, Case c) =>
+        CanManageOnCase(m, c) || m.Has(Permissions.CasesViewAll);
+
+    /// <summary>Full detail of this one service.</summary>
     public static bool CanSeeService(Membership m, Case c, bool hasActiveAssignmentOnThisService) =>
-        CanManageServices(m) || IsCaseCoordinator(m, c) || hasActiveAssignmentOnThisService;
+        CanSeeAllServicesInFull(m, c) || hasActiveAssignmentOnThisService;
 
     public static bool CanWorkOnService(Membership m, Case c, bool hasActiveAssignmentOnThisService) =>
-        m.Has(Permissions.CasesWork) && CanSeeService(m, c, hasActiveAssignmentOnThisService);
+        m.Has(Permissions.CasesWork) && (CanManageOnCase(m, c) || hasActiveAssignmentOnThisService);
 
-    public static bool CanSeeServicePrice(Membership m) =>
+    /// <summary>Agreed customer price is part of the full detail (the assigned technician may edit it).</summary>
+    public static bool CanSeeServicePrice(Membership m, Case c, bool hasActiveAssignmentOnThisService) =>
+        CanSeeService(m, c, hasActiveAssignmentOnThisService);
+
+    /// <summary>Expected wage of every performer: managers only. A performer always sees their own.</summary>
+    public static bool CanSeeAllWages(Membership m) =>
         CanManageServices(m) || m.Has(Permissions.ReportsView);
 
     public static IQueryable<Case> ApplyCaseListVisibility(IQueryable<Case> cases, ArteDbContext db, Membership m, bool? mine)
@@ -44,17 +68,9 @@ public static class CaseServiceAccess
             .AnyAsync(a => a.MembershipId == membershipId && a.UnassignedAt == null
                 && db.CaseServices.Any(s => s.Id == a.CaseServiceId && s.CaseId == caseId && s.DeletedAt == null), ct);
 
-    public static async Task<HashSet<Guid>> VisibleServiceIdsOnCaseAsync(ArteDbContext db, Membership m, Case c, CancellationToken ct)
+    /// <summary>Services of this case the member holds an active assignment on.</summary>
+    public static async Task<HashSet<Guid>> AssignedServiceIdsOnCaseAsync(ArteDbContext db, Membership m, Case c, CancellationToken ct)
     {
-        if (CanManageServices(m) || IsCaseCoordinator(m, c))
-        {
-            var all = await db.CaseServices.AsNoTracking()
-                .Where(s => s.CaseId == c.Id)
-                .Select(s => s.Id)
-                .ToListAsync(ct);
-            return all.ToHashSet();
-        }
-
         var mine = await db.CaseServiceAssignments.AsNoTracking()
             .Where(a => a.MembershipId == m.Id && a.UnassignedAt == null
                 && db.CaseServices.Any(s => s.Id == a.CaseServiceId && s.CaseId == c.Id && s.DeletedAt == null))

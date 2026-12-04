@@ -52,19 +52,50 @@ type CaseDetailView = {
   returnMarkedAt?: string | null; returnReason?: string | null;
   survey: CaseSurvey | null; canFollowUp: boolean;
   services?: CaseServiceView[];
+  serviceAccess?: { canManageServices: boolean; isCoordinator: boolean };
+};
+type CaseServiceAccessFlags = {
+  membershipId?: string;
+  summaryOnly?: boolean;
+  canManage: boolean; canWork: boolean; canAssign: boolean; canSeePrice: boolean;
+  canEditPrice?: boolean; canRecordPerformer?: boolean; canRecordSelf?: boolean;
+  canSeeAllWages?: boolean; canSeeOwnExpectedWage?: boolean;
 };
 type CaseServiceView = {
   id: string; title: string; description?: string | null; status: string; progressPercent: number;
+  sortOrder?: number; version?: number; summaryOnly?: boolean;
   agreedPriceRials?: number | null;
-  activeAssignees: { membershipId: string; name: string }[];
-  activePerformers?: { membershipId: string; name: string; workNote?: string | null }[];
-  access: { canManage: boolean; canWork: boolean; canAssign: boolean; canSeePrice: boolean };
+  activeAssignees?: { membershipId: string; name: string }[];
+  activePerformers?: { membershipId: string; name: string; workNote?: string | null; expectedWageRials?: number | null }[];
+  access: CaseServiceAccessFlags;
+};
+type CaseServiceDetail = CaseServiceView & {
+  checklistEnabled?: boolean;
+  checklist?: unknown;
+  events?: { id: number; type: string; occurredAt: string; data?: unknown }[];
+  assignments?: { id: string; membershipId: string; name: string; assignedAt: string; unassignedAt?: string | null; isActive: boolean }[];
+  performers?: {
+    id: string; membershipId: string; name: string; workNote?: string | null;
+    recordedAt: string; voidedAt?: string | null; voidReason?: string | null; isActive: boolean;
+    expectedWageRials?: number | null; wageGranted?: boolean;
+  }[];
 };
 
 const CASE_SERVICE_STATUS: Record<string, string> = {
   registered: "ثبت‌شده", ready: "آماده کار", in_progress: "در حال انجام", awaiting_review: "منتظر بررسی",
   approved: "تأیید شده", waiting_part: "منتظر قطعه", waiting_customer: "منتظر مشتری", paused: "متوقف",
   returned_for_fix: "برگشت برای اصلاح", cancelled: "لغو شده",
+};
+const CASE_SERVICE_EVENT: Record<string, string> = {
+  "case_service.created": "ثبت خدمت",
+  "case_service.updated": "ویرایش خدمت",
+  "case_service.status_changed": "تغییر وضعیت",
+  "case_service.assigned": "تخصیص",
+  "case_service.unassigned": "لغو تخصیص",
+  "case_service.performer_recorded": "ثبت مجری واقعی",
+  "case_service.performer_voided": "ابطال مجری",
+  "case_service.cancelled": "لغو خدمت",
+  "case_service.wage_granted": "ثبت استحقاق دستمزد",
 };
 type Assignable = { id: string; name: string; role: string };
 export type CaseFilter = { category?: string; mine?: boolean; all?: boolean };
@@ -739,7 +770,14 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
             </ProcessStep>
           </ol>
 
-          <CaseServicesBlock caseId={c.id} services={c.services ?? []} act={act} busy={busy} onReload={load} />
+          <CaseServicesBlock
+            caseId={c.id}
+            services={c.services ?? []}
+            canAdd={!!(c.serviceAccess?.canManageServices || c.serviceAccess?.isCoordinator)}
+            act={act}
+            busy={busy}
+            onReload={load}
+          />
 
           <Collapsible title="پذیرش و وضعیت ظاهری">
             <Detail label="کیلومتر" value={c.odometerKm != null ? `${formatNumber(c.odometerKm)} کیلومتر` : "—"} />
@@ -1169,57 +1207,208 @@ function CaseEditForm({ c, onDone, offeredServiceKeys }: { c: CaseDetailView; on
 }
 
 function CaseServicesBlock({
-  caseId, services, act, busy, onReload,
+  caseId, services, canAdd, act, busy, onReload,
 }: {
   caseId: string;
   services: CaseServiceView[];
+  canAdd: boolean;
   busy: boolean;
   onReload: () => void;
   act: <T>(work: () => Promise<T>, ok: string, after?: (r: T) => void) => Promise<void>;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<CaseServiceDetail | null>(null);
+  const [detailBusy, setDetailBusy] = useState(false);
+  const [staff, setStaff] = useState<Assignable[]>([]);
+  const [sheet, setSheet] = useState<"assign" | "performer" | "add" | "void" | null>(null);
+  const [voidTarget, setVoidTarget] = useState<string | null>(null);
+  const [voidReason, setVoidReason] = useState("");
+  const [priceDigits, setPriceDigits] = useState("");
+  const [newTitle, setNewTitle] = useState("");
+  const [newPrice, setNewPrice] = useState("");
+  const [workNote, setWorkNote] = useState("");
 
-  const setStatus = (serviceId: string, status: string) =>
-    act(() => api(`/api/v1/cases/${caseId}/services/${serviceId}/status`, { method: "POST", body: { status } }), "وضعیت خدمت ثبت شد", () => onReload());
+  const openService = async (s: CaseServiceView) => {
+    if (openId === s.id) { setOpenId(null); setDetail(null); return; }
+    setOpenId(s.id);
+    setDetail(null);
+    if (s.summaryOnly || s.access.summaryOnly) return;
+    setDetailBusy(true);
+    try {
+      const d = await api<CaseServiceDetail>(`/api/v1/cases/${caseId}/services/${s.id}`);
+      setDetail(d);
+      setPriceDigits(d.agreedPriceRials != null ? String(Math.round(d.agreedPriceRials / 10)) : "");
+    } catch {
+      setDetail(null);
+    } finally {
+      setDetailBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    const needStaff = services.some((s) => s.access.canAssign || s.access.canRecordPerformer || s.access.canManage);
+    if (!needStaff && !canAdd) return;
+    if (staff.length > 0) return;
+    api<Assignable[]>(`/api/v1/cases/${caseId}/services/assignable`)
+      .then(setStaff)
+      .catch(() => api<Assignable[]>("/api/v1/staff/assignable").then(setStaff).catch(() => {}));
+  }, [caseId, services, canAdd, staff.length]);
+
+  const reloadOpen = async (serviceId: string) => {
+    onReload();
+    setDetailBusy(true);
+    try {
+      const d = await api<CaseServiceDetail>(`/api/v1/cases/${caseId}/services/${serviceId}`);
+      setDetail(d);
+      setPriceDigits(d.agreedPriceRials != null ? String(Math.round(d.agreedPriceRials / 10)) : "");
+    } catch {
+      setDetail(null);
+    } finally {
+      setDetailBusy(false);
+    }
+  };
+
+  const setStatus = (serviceId: string, status: string, reason?: string) =>
+    act(
+      () => api(`/api/v1/cases/${caseId}/services/${serviceId}/status`, { method: "POST", body: { status, reason } }),
+      "وضعیت خدمت ثبت شد",
+      () => { void reloadOpen(serviceId); },
+    );
+
+  const savePrice = (s: CaseServiceView) => {
+    const toman = Number(toLatinDigits(priceDigits).replace(/\D/g, "") || "0");
+    const rials = toman * 10;
+    act(
+      () => api(`/api/v1/cases/${caseId}/services/${s.id}`, { method: "PATCH", body: { agreedPriceRials: rials, version: detail?.version ?? s.version } }),
+      "مبلغ خدمت ذخیره شد",
+      () => { void reloadOpen(s.id); },
+    );
+  };
 
   return (
     <section className="card case-services" aria-labelledby="case-services-title">
-      <h2 id="case-services-title" className="case-money-kicker">خدمات پرونده</h2>
+      <div className="case-services-head">
+        <h2 id="case-services-title" className="case-money-kicker">خدمات پرونده</h2>
+        {canAdd && (
+          <button type="button" className="secondary" disabled={busy} onClick={() => setSheet("add")}>افزودن خدمت</button>
+        )}
+      </div>
       {services.length === 0 ? (
-        <p className="muted small">هنوز خدمتی برای این پرونده ثبت نشده.</p>
+        <p className="muted small">هنوز خدمتی برای این پرونده ثبت نشده. برای کار جدید، خدمت مستقل با مبلغ و مجری خودش ثبت کنید.</p>
       ) : (
         <ul className="case-services-list">
           {services.map((s) => {
             const open = openId === s.id;
-            const assignees = s.activeAssignees.map((a) => a.name).filter(Boolean).join("، ") || "بدون مسئول";
+            const summary = !!(s.summaryOnly || s.access.summaryOnly);
+            const assignees = (s.activeAssignees ?? []).map((a) => a.name).filter(Boolean).join("، ") || "بدون تخصیص";
+            const d = open && detail?.id === s.id ? detail : null;
             return (
               <li key={s.id} className="case-service-card">
-                <button type="button" className="case-service-head" onClick={() => setOpenId(open ? null : s.id)} aria-expanded={open}>
+                <button type="button" className="case-service-head" onClick={() => void openService(s)} aria-expanded={open}>
                   <span className="case-service-title">{s.title}</span>
                   <span className="chip">{CASE_SERVICE_STATUS[s.status] ?? s.status}</span>
                   <span className="muted small">{formatNumber(s.progressPercent)}٪</span>
                 </button>
-                <p className="muted small">مسئول: {assignees}</p>
-                {open && (
+                {summary ? (
+                  <p className="muted small">خلاصه: ترتیب {formatNumber(s.sortOrder ?? 0)} · جزئیات فقط برای مسئول همان خدمت</p>
+                ) : (
+                  <p className="muted small">تخصیص: {assignees}</p>
+                )}
+                {open && summary && (
+                  <p className="muted small">این خدمت به شما تخصیص نشده؛ فقط نام و وضعیت دیده می‌شود.</p>
+                )}
+                {open && !summary && (
                   <div className="case-service-detail">
-                    {s.description && <p className="small">{s.description}</p>}
-                    {s.access.canSeePrice && s.agreedPriceRials != null && (
-                      <p className="small">قیمت توافقی: {tomanFmt(s.agreedPriceRials)}</p>
+                    {detailBusy && <p className="muted small" aria-busy="true">در حال بارگذاری جزئیات…</p>}
+                    {!detailBusy && d && (
+                      <>
+                        {d.description && <p className="small">{d.description}</p>}
+                        {d.access.canSeePrice && (
+                          <div className="case-service-price">
+                            {d.access.canEditPrice ? (
+                              <Field label="مبلغ فروش خدمت (تومان)">
+                                <NumberInput value={priceDigits} onChange={setPriceDigits} suffix="تومان" />
+                                <button type="button" className="secondary" disabled={busy} aria-busy={busy} onClick={() => savePrice(s)}>ذخیره مبلغ</button>
+                              </Field>
+                            ) : d.agreedPriceRials != null ? (
+                              <p className="small">قیمت توافقی: {tomanFmt(d.agreedPriceRials)}</p>
+                            ) : null}
+                          </div>
+                        )}
+                        {(d.activePerformers?.length ?? 0) > 0 && (
+                          <p className="muted small">مجری واقعی: {d.activePerformers!.map((p) => p.name).join("، ")}</p>
+                        )}
+                        {d.access.canSeeOwnExpectedWage && (d.performers ?? []).some((p) => p.isActive && p.expectedWageRials != null) && (
+                          <ul className="case-service-wages">
+                            {(d.performers ?? []).filter((p) => p.isActive && p.expectedWageRials != null).map((p) => (
+                              <li key={p.id} className="small">
+                                حق‌الزحمهٔ مورد انتظار {p.name}: {tomanFmt(p.expectedWageRials!)}
+                                {p.wageGranted ? " (ثبت‌شده در تسویه)" : ""}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        <div className="actions tight">
+                          {d.access.canWork && (d.status === "registered" || d.status === "ready") && (
+                            <button type="button" className="secondary" disabled={busy} aria-busy={busy} onClick={() => setStatus(s.id, "in_progress")}>شروع کار</button>
+                          )}
+                          {d.access.canWork && d.status === "in_progress" && (
+                            <button type="button" className="secondary" disabled={busy} aria-busy={busy} onClick={() => setStatus(s.id, "awaiting_review")}>ارسال برای بررسی</button>
+                          )}
+                          {d.access.canManage && d.status === "awaiting_review" && (
+                            <button type="button" className="primary" disabled={busy} aria-busy={busy} onClick={() => setStatus(s.id, "approved")}>تأیید خدمت</button>
+                          )}
+                          {d.access.canManage && d.status === "approved" && (
+                            <button type="button" className="secondary" disabled={busy} aria-busy={busy} onClick={() => setStatus(s.id, "returned_for_fix")}>برگشت برای اصلاح</button>
+                          )}
+                          {d.access.canAssign && (
+                            <button type="button" className="secondary" disabled={busy} onClick={() => setSheet("assign")}>تخصیص</button>
+                          )}
+                          {(d.access.canRecordPerformer || d.access.canRecordSelf) && (
+                            <button type="button" className="secondary" disabled={busy} onClick={() => { setWorkNote(""); setSheet("performer"); }}>ثبت مجری واقعی</button>
+                          )}
+                        </div>
+                        {(d.assignments?.length ?? 0) > 0 && (
+                          <details className="case-service-history">
+                            <summary>تاریخچهٔ تخصیص</summary>
+                            <ul>
+                              {(d.assignments ?? []).map((a) => (
+                                <li key={a.id} className="small muted">
+                                  {a.name} · {a.isActive ? "فعال" : "لغو شده"} · {faShort.format(new Date(a.assignedAt))}
+                                </li>
+                              ))}
+                            </ul>
+                          </details>
+                        )}
+                        {(d.performers?.length ?? 0) > 0 && (
+                          <details className="case-service-history">
+                            <summary>تاریخچهٔ مجریان واقعی</summary>
+                            <ul>
+                              {(d.performers ?? []).map((p) => (
+                                <li key={p.id} className="small">
+                                  {p.name} · {p.isActive ? "فعال" : `باطل: ${p.voidReason ?? ""}`} · {faShort.format(new Date(p.recordedAt))}
+                                  {p.isActive && d.access.canManage && !p.wageGranted && (
+                                    <button type="button" className="secondary" disabled={busy} onClick={() => { setVoidTarget(p.id); setVoidReason(""); setSheet("void"); }}>ابطال</button>
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                          </details>
+                        )}
+                        {(d.events?.length ?? 0) > 0 && (
+                          <details className="case-service-history">
+                            <summary>رویدادهای خدمت</summary>
+                            <ul>
+                              {(d.events ?? []).map((e) => (
+                                <li key={e.id} className="small muted">
+                                  {CASE_SERVICE_EVENT[e.type] ?? e.type} · {faShort.format(new Date(e.occurredAt))}
+                                </li>
+                              ))}
+                            </ul>
+                          </details>
+                        )}
+                      </>
                     )}
-                    {(s.activePerformers?.length ?? 0) > 0 && (
-                      <p className="muted small">انجام‌دهنده: {s.activePerformers!.map((p) => p.name).join("، ")}</p>
-                    )}
-                    <div className="actions tight">
-                      {s.access.canWork && s.status === "registered" && (
-                        <button type="button" className="secondary" disabled={busy} onClick={() => setStatus(s.id, "in_progress")}>شروع کار</button>
-                      )}
-                      {s.access.canWork && s.status === "in_progress" && (
-                        <button type="button" className="secondary" disabled={busy} onClick={() => setStatus(s.id, "awaiting_review")}>ارسال برای بررسی</button>
-                      )}
-                      {s.access.canManage && s.status === "awaiting_review" && (
-                        <button type="button" className="primary" disabled={busy} onClick={() => setStatus(s.id, "approved")}>تأیید خدمت</button>
-                      )}
-                    </div>
                   </div>
                 )}
               </li>
@@ -1227,6 +1416,106 @@ function CaseServicesBlock({
           })}
         </ul>
       )}
+
+      <SelectSheet
+        open={sheet === "assign" && !!openId}
+        title="تخصیص خدمت"
+        onClose={() => setSheet(null)}
+        busy={busy}
+        value={detail?.activeAssignees?.[0]?.membershipId}
+        items={staff.map((s) => ({ value: s.id, label: s.name, group: ROLE_NAMES[s.role] ?? s.role }))}
+        noneLabel="بدون تخصیص"
+        onSelect={(v) => {
+          if (!openId) return;
+          const membershipIds = v ? [v] : [];
+          act(
+            () => api(`/api/v1/cases/${caseId}/services/${openId}/assign`, { method: "POST", body: { membershipIds } }),
+            v ? "تخصیص ثبت شد" : "تخصیص برداشته شد",
+            () => { setSheet(null); void reloadOpen(openId); },
+          );
+        }}
+      />
+
+      <BottomSheet open={sheet === "performer" && !!openId} title="ثبت مجری واقعی" onClose={() => setSheet(null)}>
+        <p className="muted small">تخصیص‌یافته با مجری واقعی یکی نیست؛ مجری کسی است که کار را واقعاً انجام داده.</p>
+        <Field label="یادداشت کار (اختیاری)">
+          <input value={workNote} onChange={(e) => setWorkNote(e.target.value)} maxLength={500} />
+        </Field>
+        <div className="sheet-options">
+          {(detail?.access.canRecordSelf
+            ? staff.filter((s) => s.id === detail.access.membershipId)
+            : staff
+          ).map((s) => (
+            <SheetOption
+              key={s.id}
+              label={s.name}
+              disabled={busy}
+              onClick={() => {
+                if (!openId) return;
+                act(
+                  () => api(`/api/v1/cases/${caseId}/services/${openId}/performers`, {
+                    method: "POST", body: { membershipId: s.id, workNote: workNote.trim() || null },
+                  }),
+                  "مجری واقعی ثبت شد",
+                  () => { setSheet(null); void reloadOpen(openId); },
+                );
+              }}
+            />
+          ))}
+        </div>
+      </BottomSheet>
+
+      <BottomSheet open={sheet === "void" && !!openId && !!voidTarget} title="ابطال مجری" onClose={() => setSheet(null)}>
+        <Field label="دلیل ابطال">
+          <input value={voidReason} onChange={(e) => setVoidReason(e.target.value)} maxLength={500} autoFocus />
+        </Field>
+        <button
+          type="button"
+          className="primary"
+          disabled={busy || voidReason.trim().length === 0}
+          aria-busy={busy}
+          onClick={() => {
+            if (!openId || !voidTarget) return;
+            act(
+              () => api(`/api/v1/cases/${caseId}/services/${openId}/performers/${voidTarget}/void`, {
+                method: "POST", body: { reason: voidReason.trim() },
+              }),
+              "مجری باطل شد",
+              () => { setSheet(null); setVoidTarget(null); void reloadOpen(openId); },
+            );
+          }}
+        >
+          {busy ? "در حال ابطال…" : "ثبت ابطال"}
+        </button>
+      </BottomSheet>
+
+      <BottomSheet open={sheet === "add"} title="افزودن خدمت" onClose={() => setSheet(null)}>
+        <Field label="عنوان خدمت">
+          <input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} maxLength={120} autoFocus />
+        </Field>
+        <Field label="مبلغ فروش (تومان، اختیاری)">
+          <NumberInput value={newPrice} onChange={setNewPrice} suffix="تومان" />
+        </Field>
+        <button
+          type="button"
+          className="primary"
+          disabled={busy || newTitle.trim().length === 0}
+          aria-busy={busy}
+          onClick={() => {
+            const toman = Number(toLatinDigits(newPrice).replace(/\D/g, "") || "0");
+            act(
+              () => api(`/api/v1/cases/${caseId}/services`, {
+                method: "POST",
+                body: { title: newTitle.trim(), agreedPriceRials: toman > 0 ? toman * 10 : null },
+              }),
+              "خدمت افزوده شد",
+              () => { setSheet(null); setNewTitle(""); setNewPrice(""); onReload(); },
+            );
+          }}
+        >
+          {busy ? "در حال ثبت…" : "ثبت خدمت"}
+        </button>
+      </BottomSheet>
     </section>
   );
 }

@@ -52,12 +52,25 @@ public static class Commission
     public static Result For(IEnumerable<CaseItem> items, Membership m)
     {
         var baseRials = Base(items, m.CommissionBase);
-        var commission = m.CommissionType switch
-        {
-            CommissionTypes.Percent when m.CommissionPercent is { } p => (long)Math.Round(baseRials * p / 100m, MidpointRounding.AwayFromZero),
-            CommissionTypes.FixedPerCase => m.CommissionFixedRials ?? 0,
-            _ => 0,
-        };
-        return new Result(baseRials, commission);
+        return new Result(baseRials, Apply(baseRials, m.CommissionType, m.CommissionPercent, m.CommissionFixedRials));
     }
+
+    /// <summary>
+    /// One performer's expected wage on ONE service (ARTE-21). The base is the service's own lines (items linked by
+    /// <see cref="CaseItem.CaseServiceId"/>) when there are any; otherwise the service's agreed customer price.
+    /// Same percent / fixed rules as <see cref="For"/>; no new formula types.
+    /// </summary>
+    public static Result ForService(IEnumerable<CaseItem> serviceItems, long? agreedPriceRials, Membership m)
+    {
+        var linked = serviceItems.Where(i => i.DeletedAt == null).ToList();
+        var baseRials = linked.Count > 0 ? Base(linked, m.CommissionBase) : Math.Max(0, agreedPriceRials ?? 0);
+        return new Result(baseRials, Apply(baseRials, m.CommissionType, m.CommissionPercent, m.CommissionFixedRials));
+    }
+
+    public static long Apply(long baseRials, string commissionType, decimal? percent, long? fixedRials) => commissionType switch
+    {
+        CommissionTypes.Percent when percent is { } p => (long)Math.Round(baseRials * p / 100m, MidpointRounding.AwayFromZero),
+        CommissionTypes.FixedPerCase => fixedRials ?? 0,
+        _ => 0,
+    };
 }

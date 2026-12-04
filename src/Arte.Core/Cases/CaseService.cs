@@ -41,6 +41,7 @@ public static class CaseServiceEventTypes
     public const string Unassigned = "case_service.unassigned";
     public const string PerformerRecorded = "case_service.performer_recorded";
     public const string PerformerVoided = "case_service.performer_voided";
+    public const string WageGranted = "case_service.wage_granted";
     public const string Cancelled = "case_service.cancelled";
 }
 
@@ -105,7 +106,41 @@ public sealed class CaseServicePerformer : ITenantOwned
     public Guid? VoidedBy { get; set; }
     public string? VoidReason { get; set; }
 
+    /// <summary>Commission base (rials) the wage was computed on, snapshot at record time.</summary>
+    public long WageBaseRials { get; set; }
+    /// <summary>
+    /// Wage this performer is expected to earn on this service, snapshot at record time from the membership's commission
+    /// settings. The sum over active performers never exceeds <see cref="CaseService.AgreedPriceRials"/>.
+    /// </summary>
+    public long ExpectedWageRials { get; set; }
+    public string CommissionType { get; set; } = "none";
+    public decimal? CommissionPercent { get; set; }
+    public long? CommissionFixedRials { get; set; }
+    public string CommissionBase { get; set; } = "case_total";
+
     public bool IsActive => VoidedAt is null;
+}
+
+/// <summary>
+/// Wage earned for one performer on one service, written once at the first delivery after the performer was recorded
+/// (unique per <see cref="CaseServicePerformerId"/>). Never rewrites <c>CaseCommissionGrant</c>. A later redelivery only
+/// grants performers that were recorded after the previous delivery.
+/// </summary>
+public sealed class CaseServiceWageGrant : ITenantOwned
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public Guid TenantId { get; set; }
+    public Guid CaseId { get; set; }
+    public Guid CaseServiceId { get; set; }
+    public Guid CaseServicePerformerId { get; set; }
+    public Guid MembershipId { get; set; }
+    public long BaseRials { get; set; }
+    public long CommissionRials { get; set; }
+    public required string CommissionType { get; set; }
+    public decimal? CommissionPercent { get; set; }
+    public long? CommissionFixedRials { get; set; }
+    public required string CommissionBase { get; set; }
+    public DateTimeOffset GrantedAt { get; set; }
 }
 
 /// <summary>Append-only history for one case service.</summary>

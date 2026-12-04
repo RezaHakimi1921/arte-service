@@ -776,6 +776,60 @@ button.secondary { background: var(--accent-soft); color: var(--accent); border-
   color: var(--muted);
   letter-spacing: 0;
 }
+.case-services-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.65rem;
+}
+.case-services-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+.case-service-card {
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.case-service-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.65rem;
+  width: 100%;
+  text-align: start;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  color: inherit;
+  min-height: 48px;
+}
+.case-service-title { font-weight: 700; }
+.case-service-detail {
+  margin-top: 0.55rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+.case-service-history {
+  margin-top: 0.25rem;
+}
+.case-service-history ul {
+  margin: 0.35rem 0 0;
+  padding-inline-start: 1.1rem;
+}
+.case-service-wages {
+  margin: 0;
+  padding-inline-start: 1.1rem;
+}
+.case-service-price .with-suffix { margin-block: 0.25rem; }
 .case-money-summary {
   display: flex;
   flex-direction: column;

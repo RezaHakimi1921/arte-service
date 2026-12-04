@@ -49,6 +49,7 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
     public DbSet<CaseServiceAssignment> CaseServiceAssignments => Set<CaseServiceAssignment>();
     public DbSet<CaseServicePerformer> CaseServicePerformers => Set<CaseServicePerformer>();
     public DbSet<CaseServiceEvent> CaseServiceEvents => Set<CaseServiceEvent>();
+    public DbSet<CaseServiceWageGrant> CaseServiceWageGrants => Set<CaseServiceWageGrant>();
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<CatalogItem> CatalogItems => Set<CatalogItem>();
     public DbSet<CatalogPriceLog> CatalogPriceLogs => Set<CatalogPriceLog>();
@@ -430,11 +431,29 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
         {
             e.Property(x => x.WorkNote).HasMaxLength(500);
             e.Property(x => x.VoidReason).HasMaxLength(500);
+            e.Property(x => x.CommissionType).HasMaxLength(20).HasDefaultValue(CommissionTypes.None);
+            e.Property(x => x.CommissionBase).HasMaxLength(30).HasDefaultValue(CommissionBases.CaseTotal);
+            e.Property(x => x.CommissionPercent).HasPrecision(5, 2);
             e.HasIndex(x => new { x.TenantId, x.CaseServiceId });
             e.HasIndex(x => new { x.CaseServiceId, x.MembershipId })
                 .IsUnique()
                 .HasFilter("\"VoidedAt\" IS NULL");
             e.HasOne<CaseService>().WithMany().HasForeignKey(x => x.CaseServiceId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Membership>().WithMany().HasForeignKey(x => x.MembershipId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<CaseServiceWageGrant>(e =>
+        {
+            e.Property(x => x.CommissionType).HasMaxLength(20);
+            e.Property(x => x.CommissionBase).HasMaxLength(30);
+            e.Property(x => x.CommissionPercent).HasPrecision(5, 2);
+            e.HasIndex(x => x.CaseServicePerformerId).IsUnique();
+            e.HasIndex(x => new { x.TenantId, x.MembershipId, x.GrantedAt });
+            e.HasIndex(x => new { x.TenantId, x.CaseId });
+            e.HasOne<Case>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<CaseService>().WithMany().HasForeignKey(x => x.CaseServiceId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<CaseServicePerformer>().WithMany().HasForeignKey(x => x.CaseServicePerformerId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Membership>().WithMany().HasForeignKey(x => x.MembershipId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         });
@@ -592,8 +611,11 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
         {
             e.Property(x => x.Title).HasMaxLength(200);
             e.Property(x => x.VoidReason).HasMaxLength(500);
+            e.Property(x => x.Kind).HasMaxLength(20).HasDefaultValue(StaffBonusKinds.Manual);
             e.HasIndex(x => new { x.TenantId, x.MembershipId, x.JalaliYear, x.JalaliMonth });
+            e.HasIndex(x => new { x.TenantId, x.CaseId }).HasFilter("\"CaseId\" IS NOT NULL");
             e.HasOne<Membership>().WithMany().HasForeignKey(x => x.MembershipId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Case>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<StaffDeduction>(e =>
         {

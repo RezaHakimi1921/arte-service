@@ -6,14 +6,17 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Arte.Api.Reports;
 
-public sealed record StaffPayBonusRow(Guid Id, string Title, long AmountRials, int JalaliYear, int JalaliMonth, DateTimeOffset? VoidedAt, string? VoidReason);
+public sealed record StaffPayBonusRow(
+    Guid Id, string Title, long AmountRials, int JalaliYear, int JalaliMonth, DateTimeOffset? VoidedAt, string? VoidReason,
+    string Kind = StaffBonusKinds.Manual, Guid? CaseId = null);
 
 public sealed record StaffPayDeductionRow(
     Guid Id, string Category, long AmountRials, string Reason, int JalaliYear, int JalaliMonth, Guid? ShopLossId, DateTimeOffset? VoidedAt, string? VoidReason);
 
 public sealed record StaffPayCommissionCaseRow(
     Guid CaseId, long CaseNumber, DateTimeOffset GrantedAt, long BaseRials, long CommissionRials,
-    string CommissionType, decimal? CommissionPercent, long? CommissionFixedRials, string CommissionBase);
+    string CommissionType, decimal? CommissionPercent, long? CommissionFixedRials, string CommissionBase,
+    Guid? ServiceId = null, string? ServiceTitle = null);
 
 public sealed record StaffPaySettlementRow(
     Guid Id, int JalaliYear, int JalaliMonth, long FixedSalaryRials, long CommissionRials, long BonusRials,
@@ -25,7 +28,14 @@ public sealed record StaffPayRow(
     long? CommissionFixedRials, string CommissionBase, long FixedSalaryRials, long BonusRials, long DeductionRials,
     long IncomeRials, long AfterDeductionsRials, int ShopLossCount, long ShopLossRials,
     IReadOnlyList<StaffPayBonusRow> Bonuses, IReadOnlyList<StaffPayDeductionRow> Deductions,
-    IReadOnlyList<StaffPayCommissionCaseRow> CommissionCases, IReadOnlyList<StaffPaySettlementRow> SettlementsInRange);
+    IReadOnlyList<StaffPayCommissionCaseRow> CommissionCases, IReadOnlyList<StaffPaySettlementRow> SettlementsInRange,
+    long WarrantyRials = 0);
+
+/// <summary>One commission grant of either kind (case-level or per-service) as the pay screen sees it.</summary>
+internal sealed record GrantSlice(
+    Guid CaseId, Guid MembershipId, DateTimeOffset GrantedAt, long BaseRials, long CommissionRials,
+    string CommissionType, decimal? CommissionPercent, long? CommissionFixedRials, string CommissionBase,
+    Guid? ServiceId, string? ServiceTitle);
 
 public readonly record struct ShopLossSlice(Guid Id, Guid ResponsibleMembershipId, long AmountRials, DateTimeOffset Period);
 
@@ -41,8 +51,23 @@ public static class StaffPayCalculator
         var monthSet = months.ToHashSet();
         var years = months.Select(m => m.Year).Distinct().ToArray();
 
-        var grantEntities = await db.CaseCommissionGrants.AsNoTracking()
+        // Legacy case-level grants and per-service wage grants are one commission stream for the pay screen.
+        var caseGrants = await db.CaseCommissionGrants.AsNoTracking()
             .Where(g => g.GrantedAt >= from && g.GrantedAt < to).ToListAsync(ct);
+        var serviceGrants = await db.CaseServiceWageGrants.AsNoTracking()
+            .Where(g => g.GrantedAt >= from && g.GrantedAt < to).ToListAsync(ct);
+        var serviceIds = serviceGrants.Select(g => g.CaseServiceId).Distinct().ToList();
+        var serviceTitles = serviceIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.CaseServices.IgnoreQueryFilters([ArteDbContext.SoftDeleteFilter]).AsNoTracking()
+                .Where(s => serviceIds.Contains(s.Id))
+                .ToDictionaryAsync(s => s.Id, s => s.Title, ct);
+        var grantEntities = caseGrants.Select(g => new GrantSlice(g.CaseId, g.MembershipId, g.GrantedAt, g.BaseRials, g.CommissionRials,
+                g.CommissionType, g.CommissionPercent, g.CommissionFixedRials, g.CommissionBase, null, null))
+            .Concat(serviceGrants.Select(g => new GrantSlice(g.CaseId, g.MembershipId, g.GrantedAt, g.BaseRials, g.CommissionRials,
+                g.CommissionType, g.CommissionPercent, g.CommissionFixedRials, g.CommissionBase, g.CaseServiceId,
+                serviceTitles.GetValueOrDefault(g.CaseServiceId))))
+            .ToList();
         var caseIds = grantEntities.Select(g => g.CaseId).Distinct().ToList();
         var caseNumbers = caseIds.Count == 0
             ? new Dictionary<Guid, long>()
@@ -85,18 +110,19 @@ public static class StaffPayCalculator
             var income = fixedSalary + commission + bonus;
             rows.Add(new StaffPayRow(
                 m.Id, m.DisplayName ?? m.User?.Mobile ?? "", m.Role, m.EmploymentStartedOn, m.EmploymentEndedOn,
-                mineGrants.Count, mineGrants.Sum(g => g.BaseRials), commission,
+                mineGrants.Select(g => g.CaseId).Distinct().Count(), mineGrants.Sum(g => g.BaseRials), commission,
                 m.CommissionType, m.CommissionPercent, m.CommissionFixedRials, m.CommissionBase,
                 fixedSalary, bonus, deduction, income, income - deduction,
                 mineLosses.Count, mineLosses.Sum(l => l.AmountRials),
-                mineBonuses.Select(b => new StaffPayBonusRow(b.Id, b.Title, b.AmountRials, b.JalaliYear, b.JalaliMonth, b.VoidedAt, b.VoidReason)).ToList(),
+                mineBonuses.Select(b => new StaffPayBonusRow(b.Id, b.Title, b.AmountRials, b.JalaliYear, b.JalaliMonth, b.VoidedAt, b.VoidReason, b.Kind, b.CaseId)).ToList(),
                 mineDeductions.Select(d => new StaffPayDeductionRow(d.Id, d.Category, d.AmountRials, d.Reason, d.JalaliYear, d.JalaliMonth, d.ShopLossId, d.VoidedAt, d.VoidReason)).ToList(),
                 mineGrants.OrderBy(g => g.GrantedAt).Select(g => new StaffPayCommissionCaseRow(
                     g.CaseId, caseNumbers.GetValueOrDefault(g.CaseId), g.GrantedAt, g.BaseRials, g.CommissionRials,
-                    g.CommissionType, g.CommissionPercent, g.CommissionFixedRials, g.CommissionBase)).ToList(),
+                    g.CommissionType, g.CommissionPercent, g.CommissionFixedRials, g.CommissionBase, g.ServiceId, g.ServiceTitle)).ToList(),
                 mineSettlements.Select(s => new StaffPaySettlementRow(
                     s.Id, s.JalaliYear, s.JalaliMonth, s.FixedSalaryRials, s.CommissionRials, s.BonusRials,
-                    s.DeductionRials, s.ShopLossRials, s.IncomeRials, s.AfterDeductionsRials, s.ConfirmedAt, s.ConfirmedBy)).ToList()));
+                    s.DeductionRials, s.ShopLossRials, s.IncomeRials, s.AfterDeductionsRials, s.ConfirmedAt, s.ConfirmedBy)).ToList(),
+                mineBonuses.Where(b => b.VoidedAt == null && b.Kind == StaffBonusKinds.Warranty).Sum(b => b.AmountRials)));
         }
         return rows;
     }
@@ -107,13 +133,23 @@ public static class StaffPayCalculator
         var start = Jalali.MonthStartUtc(year, month);
         var end = Jalali.MonthEndUtc(year, month);
         var fixedPart = Jalali.ProrateFixedMonthly(member.FixedMonthlyRials ?? 0, member.EmploymentStartedOn, member.EmploymentEndedOn, start, end);
-        var commission = await db.CaseCommissionGrants.AsNoTracking()
-            .Where(g => g.MembershipId == member.Id && g.GrantedAt >= start && g.GrantedAt < end)
-            .SumAsync(g => (long?)g.CommissionRials, ct) ?? 0;
+        var commission = await CommissionInRangeAsync(db, member.Id, start, end, ct);
         var bonus = await db.StaffBonuses.AsNoTracking()
             .Where(b => b.MembershipId == member.Id && b.JalaliYear == year && b.JalaliMonth == month && b.VoidedAt == null)
             .SumAsync(b => (long?)b.AmountRials, ct) ?? 0;
         return fixedPart + commission + bonus;
+    }
+
+    /// <summary>Case-level commission grants plus per-service wage grants granted inside [start, end).</summary>
+    public static async Task<long> CommissionInRangeAsync(ArteDbContext db, Guid membershipId, DateTimeOffset start, DateTimeOffset end, CancellationToken ct)
+    {
+        var legacy = await db.CaseCommissionGrants.AsNoTracking()
+            .Where(g => g.MembershipId == membershipId && g.GrantedAt >= start && g.GrantedAt < end)
+            .SumAsync(g => (long?)g.CommissionRials, ct) ?? 0;
+        var perService = await db.CaseServiceWageGrants.AsNoTracking()
+            .Where(g => g.MembershipId == membershipId && g.GrantedAt >= start && g.GrantedAt < end)
+            .SumAsync(g => (long?)g.CommissionRials, ct) ?? 0;
+        return legacy + perService;
     }
 
     public static async Task<long> ActiveDeductionsAsync(ArteDbContext db, Guid membershipId, int year, int month, Guid? exceptId, CancellationToken ct) =>
