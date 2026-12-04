@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { api, apiBlob, ApiError } from "./api";
 import { useFeedback } from "./feedback";
 import { BottomSheet, SelectField, SelectSheet, SheetOption } from "./sheet";
-import { Field, MobileInput, NumberInput, formatNumber, toLatinDigits } from "./ui";
+import { Field, JalaliDateField, MobileInput, NumberInput, formatNumber, toLatinDigits } from "./ui";
 import { resetWorkflow } from "./workflow";
 import { SMS_PATTERNS, fillSms, type SmsKey } from "./smsTexts";
 
@@ -903,14 +903,11 @@ function StaffSheet({ row, surveyEnabled, offeredServiceKeys, onClose, onSaved }
             </Field>
           )}
           <Field label="حقوق ثابت ماهانه (اختیاری)"><NumberInput value={salary} onChange={setSalary} max={11} suffix="تومان" /></Field>
-          <Field label="شروع همکاری (میلادی YYYY-MM-DD؛ برای سهم روزشمار حقوق)">
-            <input dir="ltr" className="font-num" value={employedFrom} maxLength={10}
-              onChange={(e) => setEmployedFrom(toLatinDigits(e.target.value).replace(/[^\d-]/g, "").slice(0, 10))} />
+          <Field label="شروع همکاری (برای سهم روزشمار حقوق)">
+            <JalaliDateField value={employedFrom} onChange={setEmployedFrom} />
           </Field>
           <Field label="پایان همکاری (اختیاری)">
-            <input dir="ltr" className="font-num" value={employedUntil} maxLength={10}
-              onChange={(e) => setEmployedUntil(toLatinDigits(e.target.value).replace(/[^\d-]/g, "").slice(0, 10))}
-              placeholder="خالی = هنوز مشغول" />
+            <JalaliDateField value={employedUntil} onChange={setEmployedUntil} allowEmpty emptyLabel="هنوز مشغول است" />
           </Field>
 
           <span className="label">پورسانت هر پرونده تحویل‌شده</span>

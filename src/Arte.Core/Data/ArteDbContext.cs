@@ -408,6 +408,7 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
         {
             e.Property(x => x.Title).HasMaxLength(120);
             e.Property(x => x.CatalogKey).HasMaxLength(40);
+            e.Property(x => x.WorkflowTemplateKey).HasMaxLength(60);
             e.Property(x => x.Description).HasMaxLength(2000);
             e.Property(x => x.Status).HasMaxLength(30);
             e.Property(x => x.Version).IsRowVersion();

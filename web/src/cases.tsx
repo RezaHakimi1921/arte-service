@@ -12,7 +12,7 @@ import { CustomerReceipts } from "./finance";
 import { CaseChecklistBlock, CaseFindingsBlock, type CaseChecklistRow, type CaseFinding } from "./workshop";
 import { SurveySection, type CaseSurvey } from "./survey";
 import { ROLE_NAMES } from "./labels";
-import { Field, NumberInput, formatNumber, toLatinDigits } from "./ui";
+import { Field, NumberInput, formatJalaliDate, formatNumber, toLatinDigits } from "./ui";
 import { ServicePicker } from "./services";
 import { FUEL_LEVELS, problemsFor } from "./vehicles";
 import {
@@ -160,12 +160,6 @@ function Progress({ stage }: { stage: StageRef }) {
   );
 }
 
-/** «امروز» within a day, otherwise «۲ روز پیش». */
-const sinceText = (iso: string) => {
-  const hours = (Date.now() - new Date(iso).getTime()) / 36e5;
-  return hours < 24 ? "امروز" : `${ago(iso)} پیش`;
-};
-
 /**
  * One look: what is this, where is it now, whose is it, what is owed, what happened last. The same structure on every
  * card, so cards in a row are the same size; the full page lives behind the card. `compact` (home lists) is the head only.
@@ -202,6 +196,9 @@ export function CaseCard({ c, onOpen, compact = false }: { c: CaseCardData; onOp
             {(c.pendingReceipts ?? 0) > 0 && <span className="status-pill receipt-pending">رسید مشتری</span>}
           </div>
           <h3>{c.assetTitle ?? "بدون وسیله"}</h3>
+          {c.openedAt && (
+            <p className="muted small">پذیرش: <span className="font-num">{formatJalaliDate(c.openedAt)}</span></p>
+          )}
           {types.length > 0 && !compact && (
             <p className="muted small">{types.join(" · ")}</p>
           )}
@@ -231,7 +228,7 @@ export function CaseCard({ c, onOpen, compact = false }: { c: CaseCardData; onOp
 
           <div className="cc-details">
             <div><span>تعمیرکار</span><strong>{c.assigneeName ?? "بدون مسئول"}</strong></div>
-            <div><span>زمان پذیرش</span><strong>{c.openedAt ? sinceText(c.openedAt) : "—"}</strong></div>
+            <div><span>تاریخ پذیرش</span><strong className="font-num">{c.openedAt ? formatJalaliDate(c.openedAt) : "—"}</strong></div>
             <div><span>شرح ایراد</span><strong>{problem ?? "—"}</strong></div>
           </div>
 
