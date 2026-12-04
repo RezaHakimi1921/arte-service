@@ -46,6 +46,16 @@ public sealed class CaseServiceTests(ArteApiFactory api)
         await SetServiceStatus(owner, caseId, serviceId, "approved");
     }
 
+    /// <summary>POST /staff ignores pay fields; set them with PATCH like PayPhotosReportsTests.</summary>
+    private static async Task<(Guid Id, string Mobile)> AddTechWithPay(HttpClient owner, object pay, string? displayName = null)
+    {
+        var mobile = ArteApiFactory.NewMobile();
+        var id = (await Json(await owner.PostAsJsonAsync("/api/v1/staff", new { mobile, role = "technician", displayName = displayName ?? "تکنسین" })))
+            .GetProperty("id").GetGuid();
+        (await owner.PatchAsJsonAsync($"/api/v1/staff/{id}", pay)).EnsureSuccessStatusCode();
+        return (id, mobile);
+    }
+
     private static async Task<JsonElement> WalkToDelivered(HttpClient owner, Guid caseId)
     {
         var c = await Json(await owner.GetAsync($"/api/v1/cases/{caseId}"));
@@ -217,11 +227,7 @@ public sealed class CaseServiceTests(ArteApiFactory api)
     public async Task Legacy_case_without_services_gets_case_commission_on_assignee()
     {
         var (owner, tenantId) = await api.NewBusinessAsync();
-        var techId = (await Json(await owner.PostAsJsonAsync("/api/v1/staff", new
-        {
-            mobile = ArteApiFactory.NewMobile(), role = "technician",
-            commissionType = "fixed_per_case", commissionFixedRials = 2_000_000,
-        }))).GetProperty("id").GetGuid();
+        var (techId, _) = await AddTechWithPay(owner, new { commissionType = "fixed_per_case", commissionFixedRials = 2_000_000 });
 
         var caseId = (await Json(await owner.PostAsJsonAsync("/api/v1/cases", new
         {
@@ -245,11 +251,7 @@ public sealed class CaseServiceTests(ArteApiFactory api)
     {
         var (owner, tenantId) = await api.NewBusinessAsync();
         await owner.PutAsJsonAsync("/api/v1/settings/business", new { requireFinalReview = false });
-        var techId = (await Json(await owner.PostAsJsonAsync("/api/v1/staff", new
-        {
-            mobile = ArteApiFactory.NewMobile(), role = "technician",
-            commissionType = "fixed_per_case", commissionFixedRials = 1_200_000,
-        }))).GetProperty("id").GetGuid();
+        var (techId, _) = await AddTechWithPay(owner, new { commissionType = "fixed_per_case", commissionFixedRials = 1_200_000 });
 
         var (caseId, detail) = await OpenCase(owner, ["روغن"]);
         var svc = ServiceId(detail, "روغن");
@@ -273,14 +275,8 @@ public sealed class CaseServiceTests(ArteApiFactory api)
     public async Task Wage_cap_rejects_over_allocation_but_allows_under_cap()
     {
         var (owner, _) = await api.NewBusinessAsync();
-        var a = (await Json(await owner.PostAsJsonAsync("/api/v1/staff", new
-        {
-            mobile = ArteApiFactory.NewMobile(), role = "technician", commissionType = "fixed_per_case", commissionFixedRials = 700_000,
-        }))).GetProperty("id").GetGuid();
-        var b = (await Json(await owner.PostAsJsonAsync("/api/v1/staff", new
-        {
-            mobile = ArteApiFactory.NewMobile(), role = "technician", commissionType = "fixed_per_case", commissionFixedRials = 400_000,
-        }))).GetProperty("id").GetGuid();
+        var (a, _) = await AddTechWithPay(owner, new { commissionType = "fixed_per_case", commissionFixedRials = 700_000 });
+        var (b, _) = await AddTechWithPay(owner, new { commissionType = "fixed_per_case", commissionFixedRials = 400_000 });
 
         var (caseId, detail) = await OpenCase(owner, ["روغن"]);
         var svc = ServiceId(detail, "روغن");
@@ -298,15 +294,8 @@ public sealed class CaseServiceTests(ArteApiFactory api)
     public async Task Technician_sees_own_expected_wage_not_colleagues()
     {
         var (owner, tenantId) = await api.NewBusinessAsync();
-        var mobileA = ArteApiFactory.NewMobile();
-        var techA = (await Json(await owner.PostAsJsonAsync("/api/v1/staff", new
-        {
-            mobile = mobileA, role = "technician", commissionType = "fixed_per_case", commissionFixedRials = 500_000,
-        }))).GetProperty("id").GetGuid();
-        var techB = (await Json(await owner.PostAsJsonAsync("/api/v1/staff", new
-        {
-            mobile = ArteApiFactory.NewMobile(), role = "technician", commissionType = "fixed_per_case", commissionFixedRials = 800_000,
-        }))).GetProperty("id").GetGuid();
+        var (techA, mobileA) = await AddTechWithPay(owner, new { commissionType = "fixed_per_case", commissionFixedRials = 500_000 }, "علی");
+        var (techB, _) = await AddTechWithPay(owner, new { commissionType = "fixed_per_case", commissionFixedRials = 800_000 }, "رضا");
 
         var (caseId, detail) = await OpenCase(owner, ["روغن", "ترمز"]);
         var oil = ServiceId(detail, "روغن");
@@ -333,10 +322,7 @@ public sealed class CaseServiceTests(ArteApiFactory api)
     {
         var (owner, tenantId) = await api.NewBusinessAsync();
         await owner.PutAsJsonAsync("/api/v1/settings/business", new { requireFinalReview = false });
-        var techId = (await Json(await owner.PostAsJsonAsync("/api/v1/staff", new
-        {
-            mobile = ArteApiFactory.NewMobile(), role = "technician", commissionType = "fixed_per_case", commissionFixedRials = 900_000,
-        }))).GetProperty("id").GetGuid();
+        var (techId, _) = await AddTechWithPay(owner, new { commissionType = "fixed_per_case", commissionFixedRials = 900_000 });
 
         var (caseId, detail) = await OpenCase(owner, ["روغن"]);
         var svc = ServiceId(detail, "روغن");
@@ -362,10 +348,7 @@ public sealed class CaseServiceTests(ArteApiFactory api)
     {
         var (owner, tenantId) = await api.NewBusinessAsync();
         await owner.PutAsJsonAsync("/api/v1/settings/business", new { requireFinalReview = false });
-        var techId = (await Json(await owner.PostAsJsonAsync("/api/v1/staff", new
-        {
-            mobile = ArteApiFactory.NewMobile(), role = "technician", commissionType = "fixed_per_case", commissionFixedRials = 100_000,
-        }))).GetProperty("id").GetGuid();
+        var (techId, _) = await AddTechWithPay(owner, new { commissionType = "fixed_per_case", commissionFixedRials = 100_000 });
 
         var created = await Json(await owner.PostAsJsonAsync("/api/v1/cases", new
         {
@@ -375,6 +358,8 @@ public sealed class CaseServiceTests(ArteApiFactory api)
         var caseId = created.GetProperty("id").GetGuid();
         await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/items",
             new { kind = "labor", title = "تعمیر", unitPriceRials = 2_000_000, warrantyDays = 90 }));
+        await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/payments",
+            new { amountRials = 2_000_000, method = "cash" }));
         var detail = await Json(await owner.GetAsync($"/api/v1/cases/{caseId}"));
         await ApproveService(owner, caseId, ServiceId(detail, "روغن"));
         await WalkToDelivered(owner, caseId);
