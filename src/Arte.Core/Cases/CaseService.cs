@@ -61,6 +61,12 @@ public sealed class CaseService : ITenantOwned, ISoftDeletable
     /// Pay agreements for a performer×work-type use this — never the free-text title. Null = membership default pay.
     /// </summary>
     public string? CatalogKey { get; set; }
+    /// <summary>
+    /// Snapshot of the service-line workflow template key at create time
+    /// (<see cref="Arte.Core.Workflows.ServiceWorkflowTemplates"/>). Null on legacy rows — transition graph stays the
+    /// shared minimal flow; never rewritten by migration. Never the case-level motorcycle template.
+    /// </summary>
+    public string? WorkflowTemplateKey { get; set; }
     public string? Description { get; set; }
     /// <summary>Agreed customer price for this service line (rials); null until set.</summary>
     public long? AgreedPriceRials { get; set; }

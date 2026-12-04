@@ -89,6 +89,57 @@ public sealed class CaseServiceTests(ArteApiFactory api)
     }
 
     [Fact]
+    public async Task Two_catalog_services_get_service_execution_templates_independently()
+    {
+        var (owner, tenantId) = await api.NewBusinessAsync();
+        await owner.PutAsJsonAsync("/api/v1/settings/business", new
+        {
+            requireFinalReview = false,
+            offeredServiceKeys = new[] { "oil.engine", "car.body_work", "moto.engine" },
+        });
+
+        var (caseId, _) = await OpenCase(owner, []);
+        var oil = await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services",
+            new { catalogKey = "oil.engine", agreedPriceRials = 1_000_000 }));
+        var body = await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services",
+            new { catalogKey = "car.body_work", agreedPriceRials = 2_000_000 }));
+        var oilId = oil.GetProperty("id").GetGuid();
+        var bodyId = body.GetProperty("id").GetGuid();
+
+        Assert.Equal("service_execution", oil.GetProperty("workflowTemplateKey").GetString());
+        Assert.Equal("service_execution", body.GetProperty("workflowTemplateKey").GetString());
+        Assert.NotEqual("motorcycle_repair", oil.GetProperty("workflowTemplateKey").GetString());
+        Assert.NotEqual("motorcycle_repair", body.GetProperty("workflowTemplateKey").GetString());
+
+        await SetServiceStatus(owner, caseId, oilId, "in_progress");
+        var invalid = await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{oilId}/status", new { status = "approved" });
+        Assert.Equal(HttpStatusCode.Forbidden, invalid.StatusCode);
+
+        await SetServiceStatus(owner, caseId, oilId, "awaiting_review");
+        await SetServiceStatus(owner, caseId, oilId, "approved");
+
+        var list = await Json(await owner.GetAsync($"/api/v1/cases/{caseId}/services"));
+        Assert.Equal("approved", list.EnumerateArray().First(s => s.GetProperty("id").GetGuid() == oilId).GetProperty("status").GetString());
+        Assert.Equal("registered", list.EnumerateArray().First(s => s.GetProperty("id").GetGuid() == bodyId).GetProperty("status").GetString());
+
+        // Legacy rows keep null template and historical status — migration must not rewrite them.
+        await using var scope = api.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<Arte.Core.Tenancy.TenantContext>().Set(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+        var legacy = new CaseService
+        {
+            TenantId = tenantId, CaseId = caseId, Title = "خدمت قدیمی",
+            Status = CaseServiceStatuses.WaitingPart, SortOrder = 99,
+            CreatedAt = DateTimeOffset.UtcNow, CreatedBy = Guid.CreateVersion7(),
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        db.CaseServices.Add(legacy);
+        await db.SaveChangesAsync();
+        Assert.Null(await db.CaseServices.Where(s => s.Id == legacy.Id).Select(s => s.WorkflowTemplateKey).SingleAsync());
+        Assert.Equal(CaseServiceStatuses.WaitingPart, await db.CaseServices.Where(s => s.Id == legacy.Id).Select(s => s.Status).SingleAsync());
+    }
+
+    [Fact]
     public async Task Assignment_and_performer_are_separate()
     {
         var (owner, _) = await api.NewBusinessAsync();

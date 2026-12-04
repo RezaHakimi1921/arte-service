@@ -5,6 +5,7 @@ using Arte.Core.Cases;
 using Arte.Core.Common;
 using Arte.Core.Data;
 using Arte.Core.Identity;
+using Arte.Core.Workflows;
 using Microsoft.EntityFrameworkCore;
 
 namespace Arte.Api.Cases;
@@ -22,12 +23,6 @@ public static class CaseServiceEndpoints
     public sealed record VoidPerformer(string? Reason);
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-
-    private static readonly HashSet<string> WorkerTargets = new(StringComparer.Ordinal)
-    {
-        CaseServiceStatuses.Ready, CaseServiceStatuses.InProgress, CaseServiceStatuses.AwaitingReview,
-        CaseServiceStatuses.WaitingPart, CaseServiceStatuses.WaitingCustomer, CaseServiceStatuses.Paused,
-    };
 
     public static void MapCaseServices(this IEndpointRouteBuilder app)
     {
@@ -106,6 +101,7 @@ public static class CaseServiceEndpoints
             CaseId = caseId,
             Title = title,
             CatalogKey = catalogKey,
+            WorkflowTemplateKey = ServiceWorkflowTemplates.ResolveForCatalogKey(catalogKey),
             Description = NullIfEmpty(req.Description),
             AgreedPriceRials = req.AgreedPriceRials,
             SortOrder = sort,
@@ -336,27 +332,21 @@ public static class CaseServiceEndpoints
         if (to == CaseServiceStatuses.Approved)
         {
             if (!supervisor) return Deny("تأیید خدمت فقط برای مسئول است.", out deny);
-            return from == CaseServiceStatuses.AwaitingReview ? true : Deny("فقط از «منتظر بررسی» می‌توان تأیید کرد.", out deny);
+            return ServiceWorkflowTemplates.AllowsStatusEdge(svc.WorkflowTemplateKey, from, to)
+                ? true : Deny("فقط از «منتظر بررسی» می‌توان تأیید کرد.", out deny);
         }
 
         if (to == CaseServiceStatuses.ReturnedForFix)
         {
             if (!supervisor) return Deny("برگشت برای اصلاح فقط برای مسئول است.", out deny);
-            return from == CaseServiceStatuses.Approved ? true : Deny("فقط خدمت تأییدشده را می‌توان برگرداند.", out deny);
+            return ServiceWorkflowTemplates.AllowsStatusEdge(svc.WorkflowTemplateKey, from, to)
+                ? true : Deny("فقط خدمت تأییدشده را می‌توان برگرداند.", out deny);
         }
 
         if (!worker) return Deny("اجازه تغییر وضعیت این خدمت را ندارید.", out deny);
 
-        if (from == CaseServiceStatuses.ReturnedForFix && to == CaseServiceStatuses.InProgress) return true;
-        if (from == CaseServiceStatuses.Registered && to is CaseServiceStatuses.Ready or CaseServiceStatuses.InProgress) return true;
-        if (from == CaseServiceStatuses.Ready && to == CaseServiceStatuses.InProgress) return true;
-        if (from == CaseServiceStatuses.InProgress && to == CaseServiceStatuses.AwaitingReview) return true;
-        if (WorkerTargets.Contains(to) && from is CaseServiceStatuses.InProgress or CaseServiceStatuses.Ready
-            or CaseServiceStatuses.Registered or CaseServiceStatuses.WaitingPart or CaseServiceStatuses.WaitingCustomer
-            or CaseServiceStatuses.Paused)
-            return true;
-
-        return Deny("این تغییر وضعیت در جریان کار مجاز نیست.", out deny);
+        return ServiceWorkflowTemplates.AllowsStatusEdge(svc.WorkflowTemplateKey, from, to)
+            ? true : Deny("این تغییر وضعیت در جریان کار مجاز نیست.", out deny);
     }
 
     private static bool Deny(string msg, out string? deny) { deny = msg; return false; }
@@ -486,7 +476,7 @@ public static class CaseServiceEndpoints
 
     private static object MapSummary(CaseService s, Membership m, Case c) => new
     {
-        s.Id, s.Title, s.CatalogKey, s.Status, s.SortOrder, s.ProgressPercent, SummaryOnly = true,
+        s.Id, s.Title, s.CatalogKey, s.WorkflowTemplateKey, s.Status, s.SortOrder, s.ProgressPercent, SummaryOnly = true,
         Access = ServiceAccessFlags(m, c, s, hasAssign: false, summaryOnly: true),
     };
 
@@ -521,7 +511,7 @@ public static class CaseServiceEndpoints
 
         return new
         {
-            svc.Id, svc.Title, svc.CatalogKey, svc.Description,
+            svc.Id, svc.Title, svc.CatalogKey, svc.WorkflowTemplateKey, svc.Description,
             svc.AgreedPriceRials,
             svc.Status, svc.ProgressPercent, svc.SortOrder, svc.ChecklistEnabled,
             Checklist = svc.Checklist?.RootElement,
@@ -570,7 +560,7 @@ public static class CaseServiceEndpoints
     private static object MapFull(CaseService s, Dictionary<Guid, List<object>> assignees, Dictionary<Guid, List<object>> performers,
         Membership m, Case c, bool hasAssign) => new
     {
-        s.Id, s.Title, s.CatalogKey, s.Description,
+        s.Id, s.Title, s.CatalogKey, s.WorkflowTemplateKey, s.Description,
         s.AgreedPriceRials,
         s.Status, s.ProgressPercent, s.SortOrder, s.Version,
         ActiveAssignees = assignees.GetValueOrDefault(s.Id) ?? [],

@@ -1,5 +1,6 @@
 using Arte.Core.Cases;
 using Arte.Core.Data;
+using Arte.Core.Workflows;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 
@@ -37,6 +38,7 @@ public static class CaseServiceSync
                 CaseId = c.Id,
                 Title = title,
                 CatalogKey = catalogKey,
+                WorkflowTemplateKey = ServiceWorkflowTemplates.ResolveForCatalogKey(catalogKey),
                 Status = CaseServiceStatuses.Registered,
                 SortOrder = sortBase,
                 CreatedAt = now,
