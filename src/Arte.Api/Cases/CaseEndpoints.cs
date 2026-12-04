@@ -65,7 +65,7 @@ public static class CaseEndpoints
             Arte.Api.Tracking.CustomerNotifier notifier, CancellationToken ct) =>
         {
             var c = await db.Cases.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
-            if (c is null || !CaseAccess.CanSee(me.RequiredMembership, c)) return Results.NotFound();
+            if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, me.RequiredMembership, c, ct)) return Results.NotFound();
             var problem = await notifier.SendLinkAsync(c, ct);
             return problem is null ? Results.NoContent() : Results.Problem(statusCode: 409, title: problem);
         }).RequirePermission(Permissions.CasesCreate);
@@ -94,8 +94,7 @@ public static class CaseEndpoints
         RequestUser me, ArteDbContext db, CancellationToken ct)
     {
         var m = me.RequiredMembership;
-        var cases = db.Cases.AsNoTracking();
-        if (!CaseAccess.CanSeeAll(m) || mine == true) cases = cases.Where(c => c.AssigneeId == m.Id);
+        var cases = CaseServiceAccess.ApplyCaseListVisibility(db.Cases.AsNoTracking(), db, m, mine);
 
         // IgnoreQueryFilters on a joined set switches the soft-delete filter off for the whole query,
         // so deleted cases are excluded by hand (the customer join must still show deleted customers' names).
@@ -191,12 +190,15 @@ public static class CaseEndpoints
     private static async Task<IResult> DetailAsync(Guid id, RequestUser me, ArteDbContext db, CancellationToken ct)
     {
         var c = await db.Cases.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
-        if (c is null || !CaseAccess.CanSee(me.RequiredMembership, c)) return Results.NotFound();
+        if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, me.RequiredMembership, c, ct)) return Results.NotFound();
         return Results.Ok(await BuildDetail(c, me.RequiredMembership, db, ct));
     }
 
     private static async Task<object> BuildDetail(Case c, Membership me, ArteDbContext db, CancellationToken ct, string? smsNotice = null)
     {
+        var fullDetail = CaseServiceAccess.CanSeeFullCaseDetail(me, c);
+        var seeMoney = CaseServiceAccess.CanSeeCaseMoney(me, c);
+
         var customer = await db.Customers.IgnoreQueryFilters([ArteDbContext.SoftDeleteFilter]).AsNoTracking()
             .Where(x => x.Id == c.CustomerId).Select(x => new { x.Id, x.FullName, x.Mobile }).SingleAsync(ct);
         var asset = c.AssetId is null ? null : await db.Assets.IgnoreQueryFilters([ArteDbContext.SoftDeleteFilter]).AsNoTracking()
@@ -230,45 +232,62 @@ public static class CaseEndpoints
         var parent = c.ParentCaseId is null ? null : await db.Cases.IgnoreQueryFilters([ArteDbContext.SoftDeleteFilter]).AsNoTracking()
             .Where(x => x.Id == c.ParentCaseId).Select(x => new { x.Id, x.Number }).SingleOrDefaultAsync(ct);
 
-        var timeline = await (
-            from e in db.CaseEvents.AsNoTracking()
-            where e.CaseId == c.Id
-            join u in db.Users on e.ActorUserId equals u.Id into uj
-            from u in uj.DefaultIfEmpty()
-            // The name shown is the one this branch gave the person; the shared user name is only for people with no membership here (platform staff).
-            join mm in db.Memberships on e.ActorUserId equals mm.UserId into mmj
-            from mm in mmj.DefaultIfEmpty()
-            orderby e.Id descending
-            select new { e.Id, e.Type, e.OccurredAt, e.Data, Actor = mm != null ? mm.DisplayName ?? u!.Mobile : u == null ? null : u.DisplayName ?? u.Mobile })
-            .Take(200).ToListAsync(ct);
+        // Limited viewers (service-assigned tech / view-all apprentice) must not receive payment events, notes, or full history.
+        var timeline = fullDetail
+            ? await (
+                from e in db.CaseEvents.AsNoTracking()
+                where e.CaseId == c.Id
+                join u in db.Users on e.ActorUserId equals u.Id into uj
+                from u in uj.DefaultIfEmpty()
+                join mm in db.Memberships on e.ActorUserId equals mm.UserId into mmj
+                from mm in mmj.DefaultIfEmpty()
+                orderby e.Id descending
+                select new { e.Id, e.Type, e.OccurredAt, e.Data, Actor = mm != null ? mm.DisplayName ?? u!.Mobile : u == null ? null : u.DisplayName ?? u.Mobile })
+                .Take(200).ToListAsync(ct)
+            : [];
 
         return new
         {
             c.Id, c.Number, c.TrackingCode, c.IsSample, c.Request, c.RequestedServices, c.ReportedProblems,
             RequestTypes = CaseRequestTypes.Effective(c.RequestTypes),
             c.FuelLevel, c.BodyStatus, c.BodyNotes,
-            c.Diagnosis, c.OdometerKm, c.EstimatedAmountRials, c.PromisedAt,
-            c.CustodyStatus, Intake = c.IntakeChecklist?.RootElement, c.Relation, c.WaitReason,
+            Diagnosis = fullDetail ? c.Diagnosis : null,
+            c.OdometerKm,
+            EstimatedAmountRials = seeMoney ? c.EstimatedAmountRials : null,
+            c.PromisedAt,
+            c.CustodyStatus, Intake = fullDetail ? c.IntakeChecklist?.RootElement : null, c.Relation, c.WaitReason,
             c.MotorType,
-            Checklist = await WorkshopEndpoints.ChecklistViewAsync(db, c.Id, ct),
-            Findings = await WorkshopEndpoints.FindingsViewAsync(db, c.Id, ct),
+            Checklist = fullDetail ? await WorkshopEndpoints.ChecklistViewAsync(db, c.Id, ct) : Array.Empty<object>(),
+            Findings = fullDetail ? await WorkshopEndpoints.FindingsViewAsync(db, c.Id, ct) : Array.Empty<object>(),
             c.OpenedAt, c.StageEnteredAt, c.ClosedAt,
             Stage = new { stage.Id, stage.Key, stage.Name, stage.Category, stage.Color, stage.IsTerminal },
             Customer = customer,
             Asset = asset is null ? null : new { asset.Id, asset.Title, asset.Identifier, asset.Kind, Attributes = asset.Attributes?.RootElement },
             Assignee = assignee, ParentCase = parent,
-            c.WarrantyUntil, c.CreditDueAt,
-            c.ReturnMarkedAt, c.ReturnReason,
-            Billing = await BillingEndpoints.MoneyView(db, c.Id, me, ct),
-            PendingReceipts = await db.CustomerReceipts.AsNoTracking()
-                .CountAsync(r => r.CaseId == c.Id && r.Status == ReceiptStatuses.Pending, ct),
+            c.WarrantyUntil, CreditDueAt = seeMoney ? c.CreditDueAt : null,
+            c.ReturnMarkedAt, ReturnReason = fullDetail ? c.ReturnReason : null,
+            Billing = seeMoney
+                ? await BillingEndpoints.MoneyView(db, c.Id, me, ct)
+                : MinimalBillingView(),
+            Services = await CaseServiceEndpoints.BuildServicesForCaseDetail(db, c, me, ct),
+            ServiceAccess = new
+            {
+                CanManageServices = CaseServiceAccess.CanManageOnCase(me, c),
+                CanAddService = CaseServiceAccess.CanAddService(me, c),
+                IsCoordinator = CaseServiceAccess.IsCaseCoordinator(me, c),
+                LimitedDetail = !fullDetail,
+            },
+            PendingReceipts = seeMoney
+                ? await db.CustomerReceipts.AsNoTracking()
+                    .CountAsync(r => r.CaseId == c.Id && r.Status == ReceiptStatuses.Pending, ct)
+                : 0,
             PhotosVisibleByDefault = await db.Tenants.Where(t => t.Id == c.TenantId).Select(t => t.PhotosVisibleByDefault).SingleAsync(ct),
             Photos = await db.CaseAttachments.AsNoTracking()
                 .Where(a => a.CaseId == c.Id && a.Purpose == AttachmentPurposes.Photo && a.DamageReportId == null)
                 .OrderBy(a => a.CreatedAt)
                 .Select(a => new { a.Id, a.StageKey, a.Caption, a.CreatedAt, a.VisibleToCustomer, IsVideo = a.ContentType.StartsWith("video/") }).ToListAsync(ct),
-            Survey = await Arte.Api.Surveys.SurveyEndpoints.CaseViewAsync(db, c, ct),
-            CanFollowUp = CaseAccess.CanSeeAll(me),
+            Survey = fullDetail ? await Arte.Api.Surveys.SurveyEndpoints.CaseViewAsync(db, c, ct) : null,
+            CanFollowUp = CaseServiceAccess.CanManageOnCase(me, c),
             Transitions = allowed,
             CanEdit = CaseAccess.CanWorkOn(me, c) || me.Has(Permissions.CasesCreate),
             CanManage = me.Has(Permissions.CasesCreate),
@@ -281,8 +300,7 @@ public static class CaseEndpoints
     private static async Task<IResult> DashboardAsync(RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct)
     {
         var m = me.RequiredMembership;
-        var cases = db.Cases.AsNoTracking();
-        if (!CaseAccess.CanSeeAll(m)) cases = cases.Where(c => c.AssigneeId == m.Id);
+        var cases = CaseServiceAccess.ApplyCaseListVisibility(db.Cases.AsNoTracking(), db, m, mine: null);
         var now = clock.UtcNow;
         var stuckBefore = now.AddDays(-StuckAfterDays);
         var tehran = TimeSpan.FromHours(3.5); // Iran has no DST since 2022.
@@ -490,6 +508,8 @@ public static class CaseEndpoints
         });
         if (c.AssigneeId is not null) AddEvent(db, c, CaseEventTypes.Assigned, userId, now, new { To = await MemberName(db, c.AssigneeId.Value, ct) });
 
+        await CaseServiceSync.EnsureFromRequestedServicesAsync(db, c, c.RequestedServices, userId, clock, ct);
+
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         // Intake checkbox: omit or true → keep current behaviour; false skips CaseOpened SMS for this create.
@@ -503,7 +523,7 @@ public static class CaseEndpoints
     {
         var m = me.RequiredMembership;
         var c = await db.Cases.SingleOrDefaultAsync(x => x.Id == id, ct);
-        if (c is null || !CaseAccess.CanSee(m, c)) return Results.NotFound();
+        if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, m, c, ct)) return Results.NotFound();
 
         var managerFields = req.EstimatedAmountRials is not null || req.PromisedAt is not null || req.CustodyStatus is not null || req.Intake is not null
                             || req.FuelLevel is not null || req.BodyStatus is not null || req.BodyNotes is not null;
@@ -552,6 +572,9 @@ public static class CaseEndpoints
             AddEvent(db, c, CaseEventTypes.CustodyChanged, me.RequiredUserId, now, new { c.CustodyStatus });
         }
         if (changed.Count > 0) AddEvent(db, c, CaseEventTypes.Updated, me.RequiredUserId, now, changed);
+        // New requested-service titles become CaseService rows; existing rows are never rewritten/deleted here.
+        if (changed.ContainsKey("requestedServices"))
+            await CaseServiceSync.EnsureFromRequestedServicesAsync(db, c, c.RequestedServices, me.RequiredUserId, clock, ct);
 
         return await SaveOr409(db, ct, async () => Results.Ok(await BuildDetail(c, m, db, ct)));
     }
@@ -562,7 +585,7 @@ public static class CaseEndpoints
     {
         var m = me.RequiredMembership;
         var c = await db.Cases.SingleOrDefaultAsync(x => x.Id == id, ct);
-        if (c is null || !CaseAccess.CanSee(m, c)) return Results.NotFound();
+        if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, m, c, ct)) return Results.NotFound();
 
         var t = await db.Transitions.AsNoTracking().SingleOrDefaultAsync(x => x.Id == transitionId && x.WorkflowId == c.WorkflowId, ct);
         if (t is null) return Results.NotFound();
@@ -636,6 +659,11 @@ public static class CaseEndpoints
         List<CaseItem> deliveryItems = [];
         if (to.Key == "delivered")
         {
+            if (await db.CaseServices.AnyAsync(s => s.CaseId == c.Id, ct)
+                && await CaseServiceEndpoints.AnyServiceBlocksDeliveryAsync(db, c.Id, ct))
+                return Results.Problem(statusCode: 409, title: "همهٔ خدمات لازم هنوز تأیید نشده‌اند.",
+                    extensions: new Dictionary<string, object?> { ["code"] = "services_incomplete" });
+
             deliveryItems = await db.CaseItems.AsNoTracking().Where(i => i.CaseId == c.Id).ToListAsync(ct);
             var payments = await db.Payments.AsNoTracking().Where(p => p.CaseId == c.Id).ToListAsync(ct);
             creditRials = CaseMoney.Of(deliveryItems, payments).BalanceRials;
@@ -675,7 +703,15 @@ public static class CaseEndpoints
             await surveys.ScheduleOnDeliveryAsync(c, ct);
         }
         if (to.Category == StageCategories.Cancelled) AddEvent(db, c, CaseEventTypes.Cancelled, userId, now, new { Reason = reason });
-        if (to.Key == "delivered") await GrantCommissionOnce(db, c, deliveryItems, now, ct);
+        if (to.Key == "delivered")
+        {
+            // Cases with services pay each recorded performer from THEIR service (idempotent per performer);
+            // cases without any service keep the legacy case-level grant on the assignee.
+            if (await CaseServiceWages.CaseHasServicesAsync(db, c.Id, ct))
+                await CaseServiceWages.GrantAtDeliveryAsync(db, c, userId, now, ct);
+            else
+                await GrantCommissionOnce(db, c, deliveryItems, now, ct);
+        }
 
         return await SaveOr409(db, ct, async () =>
         {
@@ -717,7 +753,7 @@ public static class CaseEndpoints
     private static async Task<IResult> NoteAsync(Guid id, Note req, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct)
     {
         var c = await db.Cases.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
-        if (c is null || !CaseAccess.CanSee(me.RequiredMembership, c)) return Results.NotFound();
+        if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, me.RequiredMembership, c, ct)) return Results.NotFound();
         if (!CaseAccess.CanWorkOn(me.RequiredMembership, c) && !me.RequiredMembership.Has(Permissions.CasesCreate))
             return Results.Problem(statusCode: 403, title: "دسترسی لازم را ندارید.");
         var text = req.Text?.Trim();
@@ -760,7 +796,7 @@ public static class CaseEndpoints
     {
         var m = me.RequiredMembership;
         var c = await db.Cases.SingleOrDefaultAsync(x => x.Id == id, ct);
-        if (c is null || !CaseAccess.CanSee(m, c)) return Results.NotFound();
+        if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, m, c, ct)) return Results.NotFound();
         if (!CaseAccess.CanWorkOn(m, c) && !m.Has(Permissions.CasesCreate)) return Results.Problem(statusCode: 403, title: "دسترسی لازم را ندارید.");
         if (req.WaitReason is not null && !WaitReasons.All.Contains(req.WaitReason))
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["waitReason"] = ["علت انتظار نامعتبر است."] });
@@ -781,7 +817,7 @@ public static class CaseEndpoints
         var now = clock.UtcNow;
         var cases = db.Cases.AsNoTracking();
         var seeAll = CaseAccess.CanSeeAll(m);
-        if (!seeAll) cases = cases.Where(c => c.AssigneeId == m.Id);
+        cases = CaseServiceAccess.ApplyCaseListVisibility(cases, db, m, mine: seeAll ? null : false);
 
         // Deleted cases excluded by hand: the IgnoreQueryFilters on the joins applies to the whole query.
         var open = await (
@@ -862,7 +898,11 @@ public static class CaseEndpoints
 
     // ───────── helpers ─────────
 
-    /// <summary>First delivery only. A later reopen and redelivery must not add a second grant or delete the first.</summary>
+    /// <summary>
+    /// First delivery only. A later reopen and redelivery must not add a second grant or delete the first.
+    /// ARTE-21: legacy path for cases WITHOUT any <see cref="CaseService"/> row. Cases with services are paid per
+    /// performer by <see cref="CaseServiceWages.GrantAtDeliveryAsync"/> instead (doc 39 §7 / §10.1-9).
+    /// </summary>
     private static async Task GrantCommissionOnce(ArteDbContext db, Case c, IReadOnlyList<CaseItem> items, DateTimeOffset now, CancellationToken ct)
     {
         if (c.AssigneeId is not { } assigneeId) return;
@@ -883,6 +923,23 @@ public static class CaseEndpoints
             GrantedAt = now,
         });
     }
+
+    private static object MinimalBillingView() => new
+    {
+        Items = Array.Empty<object>(),
+        Payments = Array.Empty<object>(),
+        Money = new
+        {
+            TotalRials = 0L, PaidRials = 0L, BalanceRials = 0L, PartsRials = 0L, LaborRials = 0L, ServicesRials = 0L,
+            DiscountRials = 0L, SubtotalRials = 0L, CostRials = (long?)null, ProfitRials = (long?)null, PendingProfitRials = (long?)null,
+        },
+        CanEditItems = false,
+        CanRecordPayments = false,
+        CanSeeCost = false,
+        RequireTransferReceipt = false,
+        Terminals = (object?)null,
+        Cards = (object?)null,
+    };
 
     private static void AddEvent(ArteDbContext db, Case c, string type, Guid actor, DateTimeOffset at, object data) =>
         db.CaseEvents.Add(new CaseEvent
@@ -906,7 +963,7 @@ public static class CaseEndpoints
         return await ok();
     }
 
-    private static Task<bool> IsAssignable(ArteDbContext db, Guid membershipId, CancellationToken ct) =>
+    internal static Task<bool> IsAssignable(ArteDbContext db, Guid membershipId, CancellationToken ct) =>
         db.Memberships.AnyAsync(m => m.Id == membershipId && m.IsActive
                                      && (m.Role == Roles.Owner || m.Permissions.Contains(Permissions.CasesWork)), ct);
 

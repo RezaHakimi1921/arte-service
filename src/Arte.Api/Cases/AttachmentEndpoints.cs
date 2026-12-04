@@ -51,14 +51,27 @@ public static class AttachmentEndpoints
     internal static string Root(IConfiguration config, IHostEnvironment env) =>
         Path.GetFullPath(config["Storage:Root"] ?? Path.Combine(env.ContentRootPath, "uploads"));
 
+    private static async Task<bool> MayUploadWorkPhotoAsync(ArteDbContext db, Arte.Core.Identity.Membership m, Case c, CancellationToken ct) =>
+        CaseAccess.CanWorkOn(m, c)
+        || CaseServiceAccess.CanManageOnCase(m, c)
+        || m.Has(Arte.Core.Identity.Permissions.CasesCreate)
+        || await CaseServiceAccess.HasAnyActiveAssignmentOnCaseAsync(db, m.Id, c.Id, ct);
+
+    private static async Task<bool> MayMutateAttachmentAsync(ArteDbContext db, Arte.Core.Identity.Membership m, Case c, CaseAttachment a, CancellationToken ct)
+    {
+        if (CaseServiceAccess.IsSensitiveAttachmentPurpose(a.Purpose))
+            return CaseServiceAccess.CanAccessSensitiveAttachment(m, c)
+                && (a.CreatedBy == m.UserId || m.Has(Arte.Core.Identity.Permissions.CasesCreate) || CaseServiceAccess.CanManageOnCase(m, c));
+        if (a.CreatedBy == m.UserId) return await MayUploadWorkPhotoAsync(db, m, c, ct);
+        return m.Has(Arte.Core.Identity.Permissions.CasesCreate) || CaseServiceAccess.CanManageOnCase(m, c);
+    }
+
     private static async Task<IResult> UploadAsync(Guid caseId, HttpRequest request, RequestUser me, ArteDbContext db,
         IClock clock, IConfiguration config, IHostEnvironment env, CancellationToken ct)
     {
         var m = me.RequiredMembership;
         var c = await db.Cases.AsNoTracking().SingleOrDefaultAsync(x => x.Id == caseId, ct);
-        if (c is null || !CaseAccess.CanSee(m, c)) return Results.NotFound();
-        if (!CaseAccess.CanWorkOn(m, c) && !m.Has(Arte.Core.Identity.Permissions.CasesCreate))
-            return Results.Problem(statusCode: 403, title: "دسترسی لازم را ندارید.");
+        if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, m, c, ct)) return Results.NotFound();
 
         // This endpoint alone accepts bodies larger than the global 1 MB limit.
         var sizeFeature = request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
@@ -73,8 +86,13 @@ public static class AttachmentEndpoints
         if (caption.Length > 200) caption = caption[..200];
         // A receipt belongs to a payment: never in the gallery, never shown to the customer.
         var receipt = form["purpose"].ToString() == AttachmentPurposes.Receipt;
-        if (receipt && !m.Has(Arte.Core.Identity.Permissions.PaymentsRecord))
-            return Results.Problem(statusCode: 403, title: "ثبت پرداخت و رسید برای شما فعال نیست.");
+        if (receipt)
+        {
+            if (!CaseServiceAccess.CanAccessSensitiveAttachment(m, c) || !m.Has(Arte.Core.Identity.Permissions.PaymentsRecord))
+                return Results.Problem(statusCode: 403, title: "ثبت پرداخت و رسید برای شما فعال نیست.");
+        }
+        else if (!await MayUploadWorkPhotoAsync(db, m, c, ct))
+            return Results.Problem(statusCode: 403, title: "دسترسی لازم را ندارید.");
         // Visible to the customer: as chosen at upload, otherwise the business default.
         var visible = !receipt && (bool.TryParse(form["visibleToCustomer"].ToString(), out var v) ? v
             : await db.Tenants.Where(t => t.Id == c.TenantId).Select(t => t.PhotosVisibleByDefault).SingleAsync(ct));
@@ -119,7 +137,11 @@ public static class AttachmentEndpoints
         var a = await db.CaseAttachments.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
         if (a is null) return Results.NotFound();
         var c = await db.Cases.AsNoTracking().SingleOrDefaultAsync(x => x.Id == a.CaseId, ct);
-        if (c is null || !CaseAccess.CanSee(me.RequiredMembership, c)) return Results.NotFound();
+        var m = me.RequiredMembership;
+        if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, m, c, ct)) return Results.NotFound();
+        // Seeing the case via a service assignment must not open payment receipts by id.
+        if (CaseServiceAccess.IsSensitiveAttachmentPurpose(a.Purpose) && !CaseServiceAccess.CanAccessSensitiveAttachment(m, c))
+            return Results.NotFound();
 
         var root = Root(config, env);
         var full = Path.GetFullPath(Path.Combine(root, a.StoragePath));
@@ -137,8 +159,10 @@ public static class AttachmentEndpoints
         if (a is null) return Results.NotFound();
         var c = await db.Cases.AsNoTracking().SingleOrDefaultAsync(x => x.Id == a.CaseId, ct);
         var m = me.RequiredMembership;
-        if (c is null || !CaseAccess.CanSee(m, c)) return Results.NotFound();
-        if (a.CreatedBy != me.RequiredUserId && !m.Has(Arte.Core.Identity.Permissions.CasesCreate))
+        if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, m, c, ct)) return Results.NotFound();
+        if (CaseServiceAccess.IsSensitiveAttachmentPurpose(a.Purpose) && !CaseServiceAccess.CanAccessSensitiveAttachment(m, c))
+            return Results.NotFound();
+        if (!await MayMutateAttachmentAsync(db, m, c, a, ct))
             return Results.Problem(statusCode: 403, title: "فقط فرستنده عکس یا مدیر می‌تواند آن را تغییر دهد.");
         if (req.Caption is { Length: > 200 }) return Results.ValidationProblem(new Dictionary<string, string[]> { ["caption"] = ["حداکثر ۲۰۰ حرف."] });
         if (req.VisibleToCustomer is { } vis) a.VisibleToCustomer = vis;
@@ -153,9 +177,11 @@ public static class AttachmentEndpoints
         if (a is null) return Results.NotFound();
         var c = await db.Cases.AsNoTracking().SingleOrDefaultAsync(x => x.Id == a.CaseId, ct);
         var m = me.RequiredMembership;
-        if (c is null || !CaseAccess.CanSee(m, c)) return Results.NotFound();
+        if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, m, c, ct)) return Results.NotFound();
+        if (CaseServiceAccess.IsSensitiveAttachmentPurpose(a.Purpose) && !CaseServiceAccess.CanAccessSensitiveAttachment(m, c))
+            return Results.NotFound();
         // A wrongly uploaded video can be deleted by hand (soft delete). Nothing is ever deleted automatically.
-        if (a.CreatedBy != me.RequiredUserId && !m.Has(Arte.Core.Identity.Permissions.CasesCreate))
+        if (!await MayMutateAttachmentAsync(db, m, c, a, ct))
             return Results.Problem(statusCode: 403, title: "فقط فرستنده عکس یا مدیر می‌تواند آن را حذف کند.");
         a.DeletedAt = clock.UtcNow;
         a.DeletedBy = me.RequiredUserId;

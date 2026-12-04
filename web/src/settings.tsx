@@ -12,7 +12,7 @@ export { ROLE_NAMES } from "./labels";
 import { ROLE_NAMES } from "./labels";
 import { PushToggle } from "./push";
 import { OfferedServicesPicker } from "./services";
-import { profileSummary } from "./serviceCatalog";
+import { CATALOG_SERVICES, profileSummary } from "./serviceCatalog";
 
 const APP_VERSION = "۰٫۵";
 
@@ -755,8 +755,15 @@ const COMMISSION_BASES: { value: string; label: string; hint: string }[] = [
 ];
 const tomanDigits = (rials: number | null | undefined) => (rials ? String(Math.round(rials / 10)) : "");
 
+type WorkTypePayRow = {
+  catalogKey: string; titleFa: string; commissionType: string; commissionPercent: number | null;
+  commissionFixedRials: number | null; commissionBase: string;
+};
+
 /** Pay settings for one staff member: fixed monthly salary and/or a commission per delivered case. */
-function StaffSheet({ row, surveyEnabled, onClose, onSaved }: { row: StaffRow | null; surveyEnabled: boolean; onClose: () => void; onSaved: () => void }) {
+function StaffSheet({ row, surveyEnabled, offeredServiceKeys, onClose, onSaved }: {
+  row: StaffRow | null; surveyEnabled: boolean; offeredServiceKeys?: string[] | null; onClose: () => void; onSaved: () => void;
+}) {
   const { notify } = useFeedback();
   const [name, setName] = useState("");
   const [role, setRole] = useState("technician");
@@ -775,6 +782,16 @@ function StaffSheet({ row, surveyEnabled, onClose, onSaved }: { row: StaffRow | 
   const [repeat, setRepeat] = useState("");
   const [credErrors, setCredErrors] = useState<Record<string, string>>({});
   const [credBusy, setCredBusy] = useState(false);
+  const [workPays, setWorkPays] = useState<WorkTypePayRow[] | null>(null);
+  const [editKey, setEditKey] = useState<string | null>(null);
+  const [wtType, setWtType] = useState("none");
+  const [wtPercent, setWtPercent] = useState("");
+  const [wtFixed, setWtFixed] = useState("");
+  const [wtBase, setWtBase] = useState("case_total");
+  const [wtBusy, setWtBusy] = useState(false);
+  const [wtError, setWtError] = useState<string | null>(null);
+
+  const offered = (offeredServiceKeys ?? []).filter((k) => CATALOG_SERVICES.some((s) => s.key === k));
 
   useEffect(() => {
     if (!row) return;
@@ -793,6 +810,11 @@ function StaffSheet({ row, surveyEnabled, onClose, onSaved }: { row: StaffRow | 
     setBase(row.commissionBase || "case_total");
     setSurveyNotify(row.surveyNotify);
     setError(null);
+    setEditKey(null);
+    setWorkPays(null);
+    api<WorkTypePayRow[]>(`/api/v1/staff/${row.id}/work-type-pays`)
+      .then(setWorkPays)
+      .catch(() => setWorkPays([]));
   }, [row]);
 
   const pct = Number(percent || 0);
@@ -922,6 +944,115 @@ function StaffSheet({ row, surveyEnabled, onClose, onSaved }: { row: StaffRow | 
               ← سهم این همکار <strong className="font-num">{formatNumber(example)}</strong> تومان.
             </p>
           )}
+          {offered.length > 0 && (
+            <fieldset className="cred-box">
+              <legend>توافق جدا برای هر نوع کار</legend>
+              <p className="hint">اگر برای یک خدمت کاتالوگ تنظیم نشود، همان پورسانت پیش‌فرض بالا اعمال می‌شود. تغییر اینجا سوابق قبلی را عوض نمی‌کند.</p>
+              {!workPays ? <div className="splash" aria-busy="true" /> : (
+                <div className="settings-list">
+                  {offered.map((key) => {
+                    const meta = CATALOG_SERVICES.find((s) => s.key === key)!;
+                    const override = workPays.find((w) => w.catalogKey === key);
+                    const summary = override
+                      ? (override.commissionType === "percent"
+                        ? `${formatNumber(override.commissionPercent ?? 0)}٪`
+                        : override.commissionType === "fixed_per_case"
+                          ? `${formatNumber(Math.round((override.commissionFixedRials ?? 0) / 10))} تومان`
+                          : "بدون پورسانت")
+                      : "پیش‌فرض همکار";
+                    return (
+                      <button type="button" key={key} className="settings-row" onClick={() => {
+                        setEditKey(key);
+                        setWtType(override?.commissionType ?? "none");
+                        setWtPercent(override?.commissionPercent != null ? String(override.commissionPercent) : "");
+                        setWtFixed(tomanDigits(override?.commissionFixedRials ?? null));
+                        setWtBase(override?.commissionBase ?? "case_total");
+                        setWtError(null);
+                      }}>
+                        <span className="settings-row-text">
+                          <span>{meta.titleFa}</span>
+                          <span className="muted small">{summary}</span>
+                        </span>
+                        <span className="muted" aria-hidden="true">‹</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {editKey && (
+                <div className="plain-form" style={{ marginTop: 12 }}>
+                  <p className="muted small">{CATALOG_SERVICES.find((s) => s.key === editKey)?.titleFa}</p>
+                  <div className="segmented wide" role="radiogroup" aria-label="نوع پورسانت این خدمت">
+                    {[["none", "ندارد"], ["percent", "درصدی"], ["fixed_per_case", "مبلغ ثابت"]].map(([v, l]) => (
+                      <button type="button" key={v} role="radio" aria-checked={wtType === v} className={wtType === v ? "on" : ""} onClick={() => setWtType(v)}>{l}</button>
+                    ))}
+                  </div>
+                  {wtType === "percent" && (
+                    <>
+                      <Field label="درصد">
+                        <input inputMode="decimal" dir="ltr" className="font-num" value={wtPercent}
+                          onChange={(e) => setWtPercent(toLatinDigits(e.target.value).replace(/[٫،,]/g, ".").replace(/[^\d.]/g, "").slice(0, 5))} />
+                      </Field>
+                      <span className="label">مبنای محاسبه</span>
+                      <div className="choice-list" role="radiogroup" aria-label="مبنای این خدمت">
+                        {COMMISSION_BASES.map((b) => (
+                          <button type="button" key={b.value} role="radio" aria-checked={wtBase === b.value} className={`choice${wtBase === b.value ? " on" : ""}`} onClick={() => setWtBase(b.value)}>
+                            <span>{b.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                  {wtType === "fixed_per_case" && (
+                    <Field label="مبلغ ثابت این خدمت"><NumberInput value={wtFixed} onChange={setWtFixed} max={11} suffix="تومان" /></Field>
+                  )}
+                  {wtError && <span className="error" role="alert">{wtError}</span>}
+                  <div className="row-actions">
+                    <button type="button" className="primary" disabled={wtBusy} aria-busy={wtBusy} onClick={async () => {
+                      if (!row || !editKey || wtBusy) return;
+                      const pctN = Number(wtPercent || 0);
+                      if (wtType === "percent" && !(pctN > 0 && pctN <= 100)) { setWtError("درصد باید بین ۱ تا ۱۰۰ باشد."); return; }
+                      if (wtType === "fixed_per_case" && !wtFixed) { setWtError("مبلغ ثابت را بنویسید."); return; }
+                      setWtBusy(true);
+                      try {
+                        const body: Record<string, unknown> = { commissionType: wtType, commissionBase: wtBase };
+                        if (wtType === "percent") body.commissionPercent = pctN;
+                        if (wtType === "fixed_per_case") body.commissionFixedRials = Number(wtFixed || 0) * 10;
+                        const saved = await api<WorkTypePayRow>(`/api/v1/staff/${row.id}/work-type-pays/${encodeURIComponent(editKey)}`, { method: "PUT", body });
+                        setWorkPays((prev) => {
+                          const list = [...(prev ?? []).filter((w) => w.catalogKey !== editKey), saved];
+                          return list.sort((a, b) => a.catalogKey.localeCompare(b.catalogKey));
+                        });
+                        setEditKey(null);
+                        notify("توافق خدمت ذخیره شد");
+                      } catch (err) {
+                        setWtError(err instanceof ApiError ? err.message : "خطا");
+                      } finally {
+                        setWtBusy(false);
+                      }
+                    }}>{wtBusy ? "در حال ذخیره…" : "ذخیرهٔ این خدمت"}</button>
+                    {workPays?.some((w) => w.catalogKey === editKey) && (
+                      <button type="button" disabled={wtBusy} onClick={async () => {
+                        if (!row || !editKey || wtBusy) return;
+                        setWtBusy(true);
+                        try {
+                          await api(`/api/v1/staff/${row.id}/work-type-pays/${encodeURIComponent(editKey)}`, { method: "DELETE" });
+                          setWorkPays((prev) => (prev ?? []).filter((w) => w.catalogKey !== editKey));
+                          setEditKey(null);
+                          notify("به پیش‌فرض برگشت");
+                        } catch (err) {
+                          setWtError(err instanceof ApiError ? err.message : "خطا");
+                        } finally {
+                          setWtBusy(false);
+                        }
+                      }}>حذف توافق (برگشت به پیش‌فرض)</button>
+                    )}
+                    <button type="button" disabled={wtBusy} onClick={() => setEditKey(null)}>انصراف</button>
+                  </div>
+                </div>
+              )}
+            </fieldset>
+          )}
           {surveyEnabled && (
             <div className="settings-list">
               <Switch title="اعلان نظر مشتری" disabled={false} checked={surveyNotify} onChange={setSurveyNotify}
@@ -967,7 +1098,7 @@ function payText(s: StaffRow) {
   return parts.join(" · ");
 }
 
-export function StaffPage({ onBack, surveyEnabled = false }: { onBack: () => void; surveyEnabled?: boolean }) {
+export function StaffPage({ onBack, surveyEnabled = false, offeredServiceKeys = null }: { onBack: () => void; surveyEnabled?: boolean; offeredServiceKeys?: string[] | null }) {
   const { notify } = useFeedback();
   const [rows, setRows] = useState<StaffRow[] | null>(null);
   const [mobile, setMobile] = useState("");
@@ -1025,7 +1156,7 @@ export function StaffPage({ onBack, surveyEnabled = false }: { onBack: () => voi
           ))}
         </div>
       )}
-      <StaffSheet row={editing} surveyEnabled={surveyEnabled} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />
+      <StaffSheet row={editing} surveyEnabled={surveyEnabled} offeredServiceKeys={offeredServiceKeys} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />
       <h3>افزودن همکار</h3>
       <form className="plain-form" onSubmit={add}>
         <Field label="شماره موبایل" error={fieldErrors.mobile ?? (Object.keys(fieldErrors).length === 0 ? error : null)}><MobileInput value={mobile} onChange={setMobile} /></Field>

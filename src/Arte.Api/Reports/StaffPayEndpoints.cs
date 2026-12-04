@@ -214,9 +214,7 @@ public static class StaffPayEndpoints
         var start = Jalali.MonthStartUtc(req.JalaliYear, req.JalaliMonth);
         var end = Jalali.MonthEndUtc(req.JalaliYear, req.JalaliMonth);
         var fixedSalary = Jalali.ProrateFixedMonthly(member.FixedMonthlyRials ?? 0, member.EmploymentStartedOn, member.EmploymentEndedOn, start, end);
-        var commission = await db.CaseCommissionGrants.AsNoTracking()
-            .Where(g => g.MembershipId == member.Id && g.GrantedAt >= start && g.GrantedAt < end)
-            .SumAsync(g => (long?)g.CommissionRials, ct) ?? 0;
+        var commission = await StaffPayCalculator.CommissionInRangeAsync(db, member.Id, start, end, ct);
         var bonus = await db.StaffBonuses.AsNoTracking()
             .Where(b => b.MembershipId == member.Id && b.JalaliYear == req.JalaliYear && b.JalaliMonth == req.JalaliMonth && b.VoidedAt == null)
             .SumAsync(b => (long?)b.AmountRials, ct) ?? 0;
@@ -276,7 +274,7 @@ public static class StaffPayEndpoints
         return string.IsNullOrEmpty(text) ? null : text;
     }
 
-    private static void Audit(ArteDbContext db, string entityType, Guid entityId, string action, object? before, object? after, string? reason, Guid userId, DateTimeOffset at) =>
+    internal static void Audit(ArteDbContext db, string entityType, Guid entityId, string action, object? before, object? after, string? reason, Guid userId, DateTimeOffset at) =>
         db.StaffPayAuditLogs.Add(new StaffPayAuditLog
         {
             EntityType = entityType, EntityId = entityId, Action = action,
@@ -285,9 +283,9 @@ public static class StaffPayEndpoints
             Reason = reason, UserId = userId, At = at,
         });
 
-    private static object BonusSnap(StaffBonus b) => new
+    internal static object BonusSnap(StaffBonus b) => new
     {
-        b.Id, b.MembershipId, b.AmountRials, b.Title, b.JalaliYear, b.JalaliMonth, b.VoidedAt, b.VoidReason,
+        b.Id, b.MembershipId, b.AmountRials, b.Kind, b.CaseId, b.Title, b.JalaliYear, b.JalaliMonth, b.VoidedAt, b.VoidReason,
     };
 
     private static object DeductionSnap(StaffDeduction d) => new

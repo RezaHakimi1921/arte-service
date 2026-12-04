@@ -68,7 +68,7 @@ public static class BillingEndpoints
     {
         var m = me.RequiredMembership;
         var c = await db.Cases.SingleOrDefaultAsync(x => x.Id == caseId, ct);
-        if (c is null || !CaseAccess.CanSee(m, c)) return Results.NotFound();
+        if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, m, c, ct)) return Results.NotFound();
         if (!CanEditMoney(m, c) || await IsClosed(db, c, ct) && !m.Has(Permissions.CasesCreate))
             return Results.Problem(statusCode: 403, title: "دسترسی لازم را ندارید.");
         if (lines.Any(l => l.CustomerDamageId is not null) && !m.Has(Permissions.CasesCreate))
@@ -157,7 +157,7 @@ public static class BillingEndpoints
     {
         var m = me.RequiredMembership;
         var c = await db.Cases.SingleOrDefaultAsync(x => x.Id == caseId, ct);
-        if (c is null || !CaseAccess.CanSee(m, c)) return Results.NotFound();
+        if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, m, c, ct)) return Results.NotFound();
         var item = await db.CaseItems.SingleOrDefaultAsync(x => x.Id == itemId && x.CaseId == caseId, ct);
         if (item is null) return Results.NotFound();
         if (!CanEditMoney(m, c) || await IsClosed(db, c, ct) && !m.Has(Permissions.CasesCreate))
@@ -211,7 +211,7 @@ public static class BillingEndpoints
     {
         var m = me.RequiredMembership;
         var c = await db.Cases.SingleOrDefaultAsync(x => x.Id == caseId, ct);
-        if (c is null || !CaseAccess.CanSee(m, c)) return Results.NotFound();
+        if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, m, c, ct)) return Results.NotFound();
         var item = await db.CaseItems.SingleOrDefaultAsync(x => x.Id == itemId && x.CaseId == caseId, ct);
         if (item is null) return Results.NotFound();
         if (!CanEditMoney(m, c) || await IsClosed(db, c, ct) && !m.Has(Permissions.CasesCreate))
@@ -228,7 +228,7 @@ public static class BillingEndpoints
     {
         var m = me.RequiredMembership;
         var c = await db.Cases.SingleOrDefaultAsync(x => x.Id == caseId, ct);
-        if (c is null || !CaseAccess.CanSee(m, c)) return Results.NotFound();
+        if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, m, c, ct)) return Results.NotFound();
         if (!CanEditMoney(m, c)) return Results.Problem(statusCode: 403, title: "دسترسی لازم را ندارید.");
         var item = await db.CaseItems.IgnoreQueryFilters([ArteDbContext.SoftDeleteFilter])
             .SingleOrDefaultAsync(x => x.Id == itemId && x.CaseId == caseId && x.DeletedAt != null, ct);
@@ -246,7 +246,7 @@ public static class BillingEndpoints
     {
         var m = me.RequiredMembership;
         var c = await db.Cases.SingleOrDefaultAsync(x => x.Id == caseId, ct);
-        if (c is null || !CaseAccess.CanSee(m, c)) return Results.NotFound();
+        if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, m, c, ct)) return Results.NotFound();
 
         var errors = new Dictionary<string, string[]>();
         if (req.ReceiptId is { } rid && !await db.CaseAttachments.AnyAsync(a => a.Id == rid && a.CaseId == c.Id && a.Purpose == AttachmentPurposes.Receipt, ct))
@@ -299,7 +299,7 @@ public static class BillingEndpoints
     {
         var c = await db.Cases.SingleOrDefaultAsync(x => x.Id == caseId, ct);
         // Same visibility rule as recording a payment: a member who cannot see the case cannot void its payments.
-        if (c is null || !CaseAccess.CanSee(me.RequiredMembership, c)) return Results.NotFound();
+        if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, me.RequiredMembership, c, ct)) return Results.NotFound();
         var p = await db.Payments.SingleOrDefaultAsync(x => x.Id == paymentId && x.CaseId == caseId, ct);
         if (p is null) return Results.NotFound();
         p.DeletedAt = clock.UtcNow;

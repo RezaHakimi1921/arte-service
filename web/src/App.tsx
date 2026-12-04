@@ -422,7 +422,7 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
     else if (morePage === "checklistBindings") page = <ChecklistBindingsPage onBack={back} />;
     else if (morePage === "videotrash") page = <VideoTrashPage onBack={back} />;
     else if (morePage === "customer") page = <CustomerPage onBack={back} onSaved={onSettingsChanged} />;
-    else if (morePage === "staff") page = <StaffPage onBack={back} surveyEnabled={me.business!.surveyEnabled} />;
+    else if (morePage === "staff") page = <StaffPage onBack={back} surveyEnabled={me.business!.surveyEnabled} offeredServiceKeys={me.business!.offeredServiceKeys} />;
     else if (morePage === "reports") page = <ReportsPage onBack={back} onReceivables={() => setMorePage("receivables")}
       canManageStaff={can("staff.manage")}
       onOpenCase={(id) => { setTab("cases"); setMorePage(null); setCaseId(id); setSurveyCase(id); }} />;

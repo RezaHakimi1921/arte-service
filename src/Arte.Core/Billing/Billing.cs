@@ -56,6 +56,8 @@ public sealed class CaseItem : ITenantOwned, ISoftDeletable
     public Guid? PerformedBy { get; set; }
     public int? WarrantyDays { get; set; }
     public Guid? CatalogItemId { get; set; }
+    /// <summary>Optional link to a <see cref="Arte.Core.Cases.CaseService"/> line (ARTE-21).</summary>
+    public Guid? CaseServiceId { get; set; }
     /// <summary>Compensation for customer damage credit; only applied when Status is used.</summary>
     public Guid? CustomerDamageId { get; set; }
     /// <summary>When sale price exceeds remaining credit: customer_purchase or shop_loss.</summary>

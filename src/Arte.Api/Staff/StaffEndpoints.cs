@@ -1,9 +1,11 @@
 using Arte.Api.Auth;
+using Arte.Api.Cases;
 using Arte.Api.Security;
 using Arte.Core.Billing;
 using Arte.Core.Common;
 using Arte.Core.Data;
 using Arte.Core.Identity;
+using Arte.Core.Tenancy;
 using Microsoft.EntityFrameworkCore;
 
 namespace Arte.Api.Staff;
@@ -21,6 +23,8 @@ public static class StaffEndpoints
         string? PayModel, decimal? CommissionPercent, long? FixedMonthlyRials,
         string? DisplayName, string? CommissionType, long? CommissionFixedRials, string? CommissionBase, bool? SurveyNotify = null,
         DateOnly? EmploymentStartedOn = null, DateOnly? EmploymentEndedOn = null, bool ClearEmploymentEndedOn = false);
+
+    public sealed record UpsertWorkTypePay(string? CommissionType, decimal? CommissionPercent, long? CommissionFixedRials, string? CommissionBase);
 
     public static void MapStaff(this IEndpointRouteBuilder app)
     {
@@ -40,6 +44,7 @@ public static class StaffEndpoints
                 .ToListAsync(ct)));
 
         MapCredentials(g);
+        MapWorkTypePays(g);
 
         g.MapPost("/", async (AddStaff req, RequestUser me, ArteDbContext db, Audit audit, IClock clock, CancellationToken ct) =>
         {
@@ -185,6 +190,86 @@ public static class StaffEndpoints
             if (securityChanged && !target.IsActive)
                 await tokens.RevokeForTenantAsync(target.UserId, target.TenantId, ct);
 
+            return Results.NoContent();
+        });
+    }
+
+    private static void MapWorkTypePays(RouteGroupBuilder g)
+    {
+        g.MapGet("/{id:guid}/work-type-pays", async (Guid id, ArteDbContext db, CancellationToken ct) =>
+        {
+            if (!await db.Memberships.AsNoTracking().AnyAsync(m => m.Id == id, ct)) return Results.NotFound();
+            var rows = await db.MembershipWorkTypePays.AsNoTracking()
+                .Where(x => x.MembershipId == id)
+                .OrderBy(x => x.CatalogKey)
+                .ToListAsync(ct);
+            return Results.Ok(rows.Select(x => new
+            {
+                x.CatalogKey,
+                TitleFa = ServiceCatalog.ByKey.TryGetValue(x.CatalogKey, out var s) ? s.TitleFa : x.CatalogKey,
+                x.CommissionType, x.CommissionPercent, x.CommissionFixedRials, x.CommissionBase, x.UpdatedAt,
+            }));
+        });
+
+        g.MapPut("/{id:guid}/work-type-pays/{catalogKey}", async (Guid id, string catalogKey, UpsertWorkTypePay req,
+            RequestUser me, ArteDbContext db, Audit audit, IClock clock, CancellationToken ct) =>
+        {
+            var member = await db.Memberships.AsNoTracking().SingleOrDefaultAsync(m => m.Id == id, ct);
+            if (member is null) return Results.NotFound();
+            var key = CaseServicePay.NormalizeCatalogKey(catalogKey, out var keyErr);
+            if (key is null)
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["catalogKey"] = [keyErr ?? "نوع کار معتبر نیست."] });
+
+            var offered = await db.Tenants.AsNoTracking()
+                .Where(t => t.Id == me.RequiredMembership.TenantId)
+                .Select(t => t.OfferedServiceKeys)
+                .SingleAsync(ct);
+            if (offered is { Length: > 0 } && !offered.Contains(key, StringComparer.Ordinal))
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["catalogKey"] = ["این خدمت در پروفایل کاری مجموعه نیست."] });
+
+            var type = req.CommissionType?.Trim() ?? CommissionTypes.None;
+            if (!CaseServicePay.TryValidateTerms(type, req.CommissionPercent, req.CommissionFixedRials, req.CommissionBase,
+                    out var terms, out var errors))
+                return Results.ValidationProblem(errors);
+
+            var now = clock.UtcNow;
+            var row = await db.MembershipWorkTypePays.SingleOrDefaultAsync(x => x.MembershipId == id && x.CatalogKey == key, ct);
+            if (row is null)
+            {
+                row = new MembershipWorkTypePay
+                {
+                    TenantId = me.RequiredMembership.TenantId,
+                    MembershipId = id,
+                    CatalogKey = key,
+                };
+                db.MembershipWorkTypePays.Add(row);
+            }
+            row.CommissionType = terms.Type;
+            row.CommissionPercent = terms.Percent;
+            row.CommissionFixedRials = terms.FixedRials;
+            row.CommissionBase = terms.Base;
+            row.UpdatedAt = now;
+            audit.Record("staff.work_type_pay_upsert", me.RequiredMembership.TenantId, me.RequiredUserId, $"{id} {key} {terms.Type}");
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(new
+            {
+                row.CatalogKey,
+                TitleFa = ServiceCatalog.ByKey[key].TitleFa,
+                row.CommissionType, row.CommissionPercent, row.CommissionFixedRials, row.CommissionBase, row.UpdatedAt,
+            });
+        });
+
+        g.MapDelete("/{id:guid}/work-type-pays/{catalogKey}", async (Guid id, string catalogKey, RequestUser me,
+            ArteDbContext db, Audit audit, CancellationToken ct) =>
+        {
+            var key = CaseServicePay.NormalizeCatalogKey(catalogKey, out var keyErr);
+            if (key is null)
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["catalogKey"] = [keyErr ?? "نوع کار معتبر نیست."] });
+            var row = await db.MembershipWorkTypePays.SingleOrDefaultAsync(x => x.MembershipId == id && x.CatalogKey == key, ct);
+            if (row is null) return Results.NotFound();
+            db.MembershipWorkTypePays.Remove(row);
+            audit.Record("staff.work_type_pay_delete", me.RequiredMembership.TenantId, me.RequiredUserId, $"{id} {key}");
+            await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });
     }
