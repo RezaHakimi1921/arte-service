@@ -11,10 +11,12 @@ export type Item = {
   id: string; kind: string; title: string; quantity: number; unitPriceRials: number; unitCostRials: number | null;
   discountRials: number; supplier: string; status: string; performedBy: string | null; performedByName: string | null;
   warrantyDays: number | null; lineTotalRials: number; profitRials: number | null;
+  caseServiceId?: string | null;
   customerDamageId?: string | null; compensationExcessMode?: string | null; compensationCreditRials?: number;
   /** True while the line is only waited for: the profit is what it will make once fitted, not zero. */
   profitIsExpected?: boolean; expectedTotalRials?: number | null;
 };
+export type ServiceLinkOption = { id: string; title: string };
 type DamageOption = { id: string; amountRials: number; remainingRials: number; internalNote: string | null };
 export type PaymentRow = {
   id: string; amountRials: number; method: string; paidAt: string; note: string | null; receiptId: string | null;
@@ -99,17 +101,18 @@ export function MoneyBar({ money, onDetails, embedded = false }: {
 }
 
 const kindLetter = (kind: string) => (kind === "part" ? "ک" : kind === "labor" ? "آ" : "خ");
-const kindMeta = (i: Item) => {
-  if (i.kind === "part") return `کالا ${formatNumber(i.quantity)} عدد`;
-  return `اجرت و خدمات${i.performedByName ? `، ${i.performedByName}` : ""}`;
+const kindMeta = (i: Item, serviceTitle?: string | null) => {
+  const link = serviceTitle ? ` · کار: ${serviceTitle}` : "";
+  if (i.kind === "part") return `کالا ${formatNumber(i.quantity)} عدد${link}`;
+  return `اجرت و خدمات${i.performedByName ? `، ${i.performedByName}` : ""}${link}`;
 };
 const purchaseTotal = (i: Item) => (i.unitCostRials == null ? null : i.unitCostRials * i.quantity);
 
 /* ───────── items + payments section ───────── */
 
-export function BillingSection({ caseId, billing, onChange, canAssignLabor, paySignal, vehicleKind, caseAssigneeId, canCompensate }: {
+export function BillingSection({ caseId, billing, onChange, canAssignLabor, paySignal, vehicleKind, caseAssigneeId, canCompensate, services = [] }: {
   caseId: string; billing: Billing; onChange: (b: Billing) => void; canAssignLabor: boolean; paySignal: number; vehicleKind: string | null;
-  caseAssigneeId?: string | null; canCompensate?: boolean;
+  caseAssigneeId?: string | null; canCompensate?: boolean; services?: ServiceLinkOption[];
 }) {
   const [standard, setStandard] = useState<Standard | null>(null);
   const [packages, setPackages] = useState(false);
@@ -189,7 +192,7 @@ export function BillingSection({ caseId, billing, onChange, canAssignLabor, payS
                   <span className="inv-item-copy">
                     <strong className="inv-item-title">{i.title}</strong>
                     <span className="muted small">
-                      {kindMeta(i)}
+                      {kindMeta(i, services.find((s) => s.id === i.caseServiceId)?.title)}
                       {i.kind === "part" && showMoney && i.customerDamageId ? `، قیمت ${toman(i.unitPriceRials)}` : ""}
                       {i.status === "needed" && " · هنوز نصب نشده"}
                       {i.supplier === "customer" && " · کالای مشتری"}
@@ -302,6 +305,7 @@ export function BillingSection({ caseId, billing, onChange, canAssignLabor, payS
         open={!!editing} kind={editing?.kind ?? "part"} item={editing?.item} canSeeCost={billing.canSeeCost} canAssignLabor={canAssignLabor}
         caseId={caseId} canCompensate={!!canCompensate}
         caseAssigneeId={caseAssigneeId}
+        services={services}
         standard={standard?.items ?? []}
         busy={busy} onClose={() => setEditing(null)}
         onSave={(body, saveToCatalog) => run(async () => {
@@ -635,9 +639,9 @@ function MultiCatalogSheet({ open, canSeeCost, busy, onClose, onAdd, onFreePart 
   );
 }
 
-function ItemSheet({ open, kind: initialKind, item, canSeeCost, canAssignLabor, caseId, canCompensate, caseAssigneeId, standard, busy, onClose, onSave, onDelete }: {
+function ItemSheet({ open, kind: initialKind, item, canSeeCost, canAssignLabor, caseId, canCompensate, caseAssigneeId, services = [], standard, busy, onClose, onSave, onDelete }: {
   open: boolean; kind: string; item?: Item; canSeeCost: boolean; canAssignLabor: boolean; caseId: string; canCompensate: boolean;
-  caseAssigneeId?: string | null; standard: StdItem[]; busy: boolean;
+  caseAssigneeId?: string | null; services?: ServiceLinkOption[]; standard: StdItem[]; busy: boolean;
   onClose: () => void; onSave: (body: Record<string, unknown>, saveToCatalog: boolean) => void; onDelete?: () => void;
 }) {
   const [kind, setKind] = useState(initialKind);
@@ -650,6 +654,7 @@ function ItemSheet({ open, kind: initialKind, item, canSeeCost, canAssignLabor, 
   const [status, setStatus] = useState("used");
   const [warranty, setWarranty] = useState(0);
   const [performedBy, setPerformedBy] = useState("");
+  const [caseServiceId, setCaseServiceId] = useState("");
   const [catalogId, setCatalogId] = useState<string | null>(null);
   const [standardId, setStandardId] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -675,6 +680,7 @@ function ItemSheet({ open, kind: initialKind, item, canSeeCost, canAssignLabor, 
     setWarranty(item?.warrantyDays ?? 0);
     // New labor/service: prefer case assignee; edit keeps the saved performer.
     setPerformedBy(item?.performedBy ?? caseAssigneeId ?? "");
+    setCaseServiceId(item?.caseServiceId ?? (services.length === 1 ? services[0]!.id : ""));
     setCatalogId(null);
     setStandardId(null);
     setShowAll(false);
@@ -689,7 +695,7 @@ function ItemSheet({ open, kind: initialKind, item, canSeeCost, canAssignLabor, 
         .then((rows) => setDamages(rows.filter((r) => r.remainingRials > 0 || r.id === item?.customerDamageId)))
         .catch(() => setDamages([]));
     } else setDamages([]);
-  }, [open, item, initialKind, canAssignLabor, caseAssigneeId, canCompensate, caseId]);
+  }, [open, item, initialKind, canAssignLabor, caseAssigneeId, canCompensate, caseId, services]);
 
   useEffect(() => {
     if (!open || item || title.trim().length < 2 || catalogId) { setSuggestions([]); return; }
@@ -738,6 +744,8 @@ function ItemSheet({ open, kind: initialKind, item, canSeeCost, canAssignLabor, 
     if (kind !== "part" && performedBy) body.performedBy = performedBy;
     if (catalogId) body.catalogItemId = catalogId;
     else if (standardId) body.standardItemId = standardId;
+    if (caseServiceId) body.caseServiceId = caseServiceId;
+    else if (item?.caseServiceId) body.clearCaseServiceId = true;
 
     const wantComp = goods && supplier === "shop" && asCompensation && !!damageId;
     if (wantComp) {
@@ -897,6 +905,15 @@ function ItemSheet({ open, kind: initialKind, item, canSeeCost, canAssignLabor, 
               </>
             )}
           </div>
+        )}
+
+        {services.length > 0 && (
+          <Field label="کار مرتبط در پرونده">
+            <select value={caseServiceId} onChange={(e) => setCaseServiceId(e.target.value)}>
+              <option value="">بدون پیوند</option>
+              {services.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
+            </select>
+          </Field>
         )}
 
         {kind !== "part" && canAssignLabor && staff.length > 0 && (

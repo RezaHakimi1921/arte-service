@@ -52,6 +52,10 @@ type CaseDetailView = {
   returnMarkedAt?: string | null; returnReason?: string | null;
   survey: CaseSurvey | null; canFollowUp: boolean;
   services?: CaseServiceView[];
+  /** Equal mean of non-cancelled service progress (ARTE-22); 0 when none. */
+  servicesProgressPercent?: number;
+  /** Display-only summary from service statuses — not Case.Stage. */
+  servicesSummary?: { key: string; labelFa: string } | null;
   serviceAccess?: { canManageServices: boolean; isCoordinator: boolean };
 };
 type CaseServiceAccessFlags = {
@@ -72,6 +76,8 @@ type CaseServiceView = {
 type CaseServiceDetail = CaseServiceView & {
   checklistEnabled?: boolean;
   checklist?: unknown;
+  saleRials?: number | null;
+  linkedItemCount?: number;
   events?: { id: number; type: string; occurredAt: string; data?: unknown }[];
   assignments?: { id: string; membershipId: string; name: string; assignedAt: string; unassignedAt?: string | null; isActive: boolean }[];
   performers?: {
@@ -535,6 +541,15 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
           </div>
         )}
         <Progress stage={c.stage} />
+        {(c.services?.length ?? 0) > 0 && (
+          <p className="muted small case-services-summary" aria-label="خلاصه وضعیت خدمات">
+            خلاصهٔ خدمات (جدا از مرحلهٔ پرونده):{" "}
+            <strong>{c.servicesSummary?.labelFa ?? "—"}</strong>
+            {" · "}
+            پیشرفت{" "}
+            <span className="font-num">{formatNumber(Math.round(c.servicesProgressPercent ?? 0))}٪</span>
+          </p>
+        )}
         <div className="head-facts">
           <button type="button" className="fact" onClick={() => c.canAssign && setSheet("assign")} disabled={!c.canAssign}>
             <span className="muted small">مسئول</span>
@@ -805,6 +820,7 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
           {/* مانده فقط در هیرو است — اینجا تکرار نشود (arte-no-duplicate-ui). */}
           <BillingSection caseId={c.id} billing={c.billing} canAssignLabor={c.canAssign} paySignal={paySignal} vehicleKind={c.asset?.kind ?? null}
             caseAssigneeId={c.assignee?.id} canCompensate={c.canManage}
+            services={(c.services ?? []).filter((s) => !s.summaryOnly).map((s) => ({ id: s.id, title: s.title }))}
             onChange={(b) => { setC({ ...c, billing: b }); load(); }} />
           {c.billing.canRecordPayments && (
             <CustomerReceipts
@@ -1322,13 +1338,18 @@ function CaseServicesBlock({
                         {d.description && <p className="small">{d.description}</p>}
                         {d.access.canSeePrice && (
                           <div className="case-service-price">
+                            {d.saleRials != null && (
+                              <p className="small">فروش این کار (فاکتور): {tomanFmt(d.saleRials)}
+                                {d.linkedItemCount ? ` · ${formatNumber(d.linkedItemCount)} ردیف` : ""}
+                              </p>
+                            )}
                             {d.access.canEditPrice ? (
-                              <Field label="مبلغ فروش خدمت (تومان)">
+                              <Field label="برآورد توافقی (تومان)">
                                 <NumberInput value={priceDigits} onChange={setPriceDigits} suffix="تومان" />
-                                <button type="button" className="secondary" disabled={busy} aria-busy={busy} onClick={() => savePrice(s)}>ذخیره مبلغ</button>
+                                <button type="button" className="secondary" disabled={busy} aria-busy={busy} onClick={() => savePrice(s)}>ذخیره برآورد</button>
                               </Field>
                             ) : d.agreedPriceRials != null ? (
-                              <p className="small">قیمت توافقی: {tomanFmt(d.agreedPriceRials)}</p>
+                              <p className="small muted">برآورد توافقی: {tomanFmt(d.agreedPriceRials)}</p>
                             ) : null}
                           </div>
                         )}

@@ -246,6 +246,9 @@ public static class CaseEndpoints
                 .Take(200).ToListAsync(ct)
             : [];
 
+        // Derived from services only — independent of Stage (ARTE-22).
+        var servicesAgg = await CaseServiceEndpoints.CaseServicesAggregateAsync(db, c.Id, ct);
+
         return new
         {
             c.Id, c.Number, c.TrackingCode, c.IsSample, c.Request, c.RequestedServices, c.ReportedProblems,
@@ -270,6 +273,8 @@ public static class CaseEndpoints
                 ? await BillingEndpoints.MoneyView(db, c.Id, me, ct)
                 : MinimalBillingView(),
             Services = await CaseServiceEndpoints.BuildServicesForCaseDetail(db, c, me, ct),
+            ServicesProgressPercent = servicesAgg.ProgressPercent,
+            ServicesSummary = new { Key = servicesAgg.SummaryKey, LabelFa = servicesAgg.SummaryLabelFa },
             ServiceAccess = new
             {
                 CanManageServices = CaseServiceAccess.CanManageOnCase(me, c),

@@ -7,8 +7,8 @@ namespace Arte.Core.Workflows;
 /// Service-line workflow templates (ARTE-22 / doc 39 §5.3). Separate from case-level
 /// <see cref="WorkflowTemplates"/> — never assign <see cref="WorkflowTemplates.MotorcycleRepair"/> to a CaseService.
 /// <para>
-/// Honest scope: until <c>docs/40-*.md</c> (approved product text for per-type graphs) is in the repository,
-/// every known catalog key maps to the same shared template. That is <em>not</em> “distinct workflows per service type”.
+/// Honest scope: <c>docs/40-*.md</c> is approved, but per-domain stage lists are not chosen yet —
+/// every known catalog key still maps to the same shared template. That is <em>not</em> “distinct workflows per service type”.
 /// </para>
 /// </summary>
 public static class ServiceWorkflowTemplates

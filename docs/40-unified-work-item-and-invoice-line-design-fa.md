@@ -96,3 +96,22 @@
 ## ۸. مرز اجرا
 
 این سند، تصمیم‌های محصولی مصوب و مبنای دستور Cursor است؛ پیاده‌سازی در `main` هنوز کامل نیست. Cursor مجاز است دامنهٔ همین تغییر را در مخزن بررسی و پیاده‌سازی کند، اما حق merge کردن PR، deploy، بازنویسی دادهٔ تاریخی، تغییر قواعد مالی ARTE-21، افزودن قفل ترتیب یا تأیید مشتری را ندارد. نتیجه باید فایل‌های تغییرکرده، migration/سازگاری، دسترسی‌ها، دستور و نتیجهٔ دقیق build/test، تست‌های اجرا‌نشده و هر ابهامِ مانع را گزارش کند.
+
+## ۹. خلاصهٔ وضعیت خدمات (جدا از Stage) — مصوب ARTE-22
+
+مالک تأیید کرد که **خلاصهٔ مشتق‌شده از وضعیت خدمات** در نمای پرونده نشان داده شود و **Stage عملیاتی پرونده فعلاً تغییر نکند**. تحویل نهایی فقط با transition صریح است.
+
+نگاشت وضعیت خدمت → دستهٔ خلاصه (`CaseServiceSummary` در کد):
+
+| وضعیت خدمت | دستهٔ خلاصه | یادداشت |
+|---|---|---|
+| `cancelled` | — (حذف از مخرج) | |
+| `registered` | `not_started` | |
+| `ready` | `ready_to_start` | |
+| `in_progress` | `in_progress` | |
+| `waiting_part` / `waiting_customer` / `paused` | `waiting` | موفق نیست |
+| `awaiting_review` | `awaiting_review` | |
+| `returned_for_fix` | `needs_fix` | موفق نیست |
+| `approved` | فقط برای «همه تأیید» | |
+
+تجمیع پرونده: بدون خدمت فعال → `none`؛ همهٔ فعال‌ها `approved` → `ready_for_delivery` (نه `delivered`)؛ وگرنه اولویت میان ناقص‌ها: `needs_fix` > `waiting` > `awaiting_review` > `in_progress` > `ready_to_start` > `not_started`.

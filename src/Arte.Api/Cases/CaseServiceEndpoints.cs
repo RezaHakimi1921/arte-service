@@ -186,11 +186,14 @@ public static class CaseServiceEndpoints
 
         if (req.AgreedPriceRials is { } newPrice && newPrice != svc.AgreedPriceRials)
         {
-            // Never silently shrink a wage: a price lower than the wages already recorded is refused.
+            // Never silently shrink a wage: the resulting sale ceiling must still cover recorded wages.
+            var linked = await db.CaseItems.AsNoTracking().Where(i => i.CaseServiceId == svc.Id).ToListAsync(ct);
+            var preview = new CaseService { Title = svc.Title, AgreedPriceRials = newPrice };
+            var cap = CaseServiceWages.CapRials(preview, linked);
             var wages = await CaseServiceWages.ActiveWageSumAsync(db, svc.Id, null, ct);
-            if (newPrice < wages)
+            if (cap < wages)
                 return Results.Problem(statusCode: 409,
-                    title: "مبلغ توافقی نمی‌تواند از جمع دستمزد انجام‌دهندگان ثبت‌شده کمتر باشد.",
+                    title: "مبلغ فروش خدمت نمی‌تواند از جمع دستمزد انجام‌دهندگان ثبت‌شده کمتر باشد.",
                     extensions: CaseServiceAccess.CanSeeAllWages(m)
                         ? new Dictionary<string, object?> { ["code"] = "wage_cap_exceeded", ["minPriceRials"] = wages }
                         : new Dictionary<string, object?> { ["code"] = "wage_cap_exceeded" });
@@ -309,6 +312,8 @@ public static class CaseServiceEndpoints
         var from = svc.Status;
         var now = clock.UtcNow;
         svc.Status = status;
+        // Approved work is complete: progress is 100. Other statuses keep the stored percent (manual / prior).
+        if (status == CaseServiceStatuses.Approved) svc.ProgressPercent = 100;
         svc.UpdatedAt = now;
         var type = status == CaseServiceStatuses.Cancelled ? CaseServiceEventTypes.Cancelled : CaseServiceEventTypes.StatusChanged;
         AddServiceEvent(db, c, svc, type, me.RequiredUserId, now, new { From = from, To = status, Reason = reason });
@@ -393,8 +398,9 @@ public static class CaseServiceEndpoints
         var pay = Commission.ForService(items, svc.AgreedPriceRials, terms);
 
         var allocated = await CaseServiceWages.ActiveWageSumAsync(db, serviceId, null, ct);
-        if (allocated + pay.CommissionRials > CaseServiceWages.CapRials(svc))
-            return WageCapProblem(m, CaseServiceWages.CapRials(svc) - allocated);
+        var cap = CaseServiceWages.CapRials(svc, items);
+        if (allocated + pay.CommissionRials > cap)
+            return WageCapProblem(m, cap - allocated);
 
         var now = clock.UtcNow;
         var row = new CaseServicePerformer
@@ -450,6 +456,28 @@ public static class CaseServiceEndpoints
     }
 
     // ───────── views ─────────
+
+    /// <summary>Equal mean of non-cancelled service progress (doc 39 §13); 0 when none.</summary>
+    internal static async Task<decimal> CaseServicesProgressPercentAsync(ArteDbContext db, Guid caseId, CancellationToken ct)
+    {
+        var snap = await CaseServicesAggregateAsync(db, caseId, ct);
+        return snap.ProgressPercent;
+    }
+
+    /// <summary>
+    /// Derived services progress + display summary (ARTE-22). Does not touch <see cref="Case.StageId"/>.
+    /// </summary>
+    internal static async Task<(decimal ProgressPercent, string SummaryKey, string SummaryLabelFa)> CaseServicesAggregateAsync(
+        ArteDbContext db, Guid caseId, CancellationToken ct)
+    {
+        var rows = await db.CaseServices.AsNoTracking()
+            .Where(s => s.CaseId == caseId)
+            .Select(s => new { s.Status, s.ProgressPercent })
+            .ToListAsync(ct);
+        var progress = CaseProgress.AveragePercent(rows.Select(r => (r.Status, r.ProgressPercent)));
+        var key = CaseServiceSummary.Aggregate(rows.Select(r => r.Status));
+        return (progress, key, CaseServiceSummary.LabelFa(key));
+    }
 
     /// <summary>
     /// Every service of the case, in order. Full detail for supervisors / the coordinator, and for the services a
@@ -508,11 +536,16 @@ public static class CaseServiceEndpoints
             .Concat(allPerformers.Select(p => p.MembershipId)).Distinct().ToList();
         var names = await MemberNames(db, memIds, ct);
         var seeAll = CaseServiceAccess.CanSeeAllWages(m);
+        var linkedItems = await db.CaseItems.AsNoTracking().Where(i => i.CaseServiceId == svc.Id).ToListAsync(ct);
+        var seePrice = CaseServiceAccess.CanSeeServicePrice(m, c, hasAssign);
+        var saleRials = seePrice ? CaseServiceWages.CapRials(svc, linkedItems) : (long?)null;
 
         return new
         {
             svc.Id, svc.Title, svc.CatalogKey, svc.WorkflowTemplateKey, svc.Description,
             svc.AgreedPriceRials,
+            SaleRials = saleRials,
+            LinkedItemCount = linkedItems.Count,
             svc.Status, svc.ProgressPercent, svc.SortOrder, svc.ChecklistEnabled,
             Checklist = svc.Checklist?.RootElement,
             svc.Version, svc.CreatedAt, svc.UpdatedAt,
