@@ -808,7 +808,7 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
           </Collapsible>
 
           {c.canManage && (
-            <button type="button" className="secondary danger block delete-case" onClick={() => setConfirmDelete(true)}>
+            <button type="button" className="block delete-case" onClick={() => setConfirmDelete(true)}>
               حذف پرونده
             </button>
           )}
