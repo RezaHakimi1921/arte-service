@@ -390,6 +390,7 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [diagnosingEdit, setDiagnosingEdit] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [note, setNote] = useState("");
   const [staff, setStaff] = useState<Assignable[]>([]);
   const [balanceDue, setBalanceDue] = useState(0);
@@ -543,10 +544,8 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
         <Progress stage={c.stage} />
         {(c.services?.length ?? 0) > 0 && (
           <p className="muted small case-services-summary" aria-label="خلاصه وضعیت خدمات">
-            خلاصهٔ خدمات (جدا از مرحلهٔ پرونده):{" "}
-            <strong>{c.servicesSummary?.labelFa ?? "—"}</strong>
+            {c.servicesSummary?.labelFa ?? "خدمات"}
             {" · "}
-            پیشرفت{" "}
             <span className="font-num">{formatNumber(Math.round(c.servicesProgressPercent ?? 0))}٪</span>
           </p>
         )}
@@ -695,6 +694,7 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
               title="بررسی و عیب‌یابی"
               badge={diagnosisBadge}
               badgeTone={diagnosisBadgeTone}
+              defaultOpen={step2 === "current" && !hasDiagnosis}
               action={c.canEdit ? (
                 <button type="button" className="link case-step-link" onClick={() => setDiagnosingEdit(true)}>
                   <IconPencil size={14} />{hasDiagnosis ? "ویرایش عیب‌یابی" : "ثبت عیب‌یابی"}
@@ -808,7 +808,7 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
           </Collapsible>
 
           {c.canManage && (
-            <button className="link danger delete-case" onClick={() => act(() => api(`/api/v1/cases/${id}`, { method: "DELETE" }), "پرونده حذف شد", () => onDeleted(c.number))}>
+            <button type="button" className="secondary danger block delete-case" onClick={() => setConfirmDelete(true)}>
               حذف پرونده
             </button>
           )}
@@ -926,6 +926,21 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
 
       <BottomSheet open={editing} title="ویرایش درخواست مشتری" onClose={() => setEditing(false)}>
         {editing && <CaseEditForm c={c} offeredServiceKeys={offeredServiceKeys} onDone={(updated) => { setEditing(false); if (updated) { setC(updated); notify("ذخیره شد"); } }} />}
+      </BottomSheet>
+
+      <BottomSheet open={confirmDelete} title="حذف پرونده" onClose={() => !busy && setConfirmDelete(false)}>
+        <p className="muted small">پرونده از لیست فعال‌ها برداشته می‌شود؛ در صورت نیاز از سطل زباله قابل بازگردانی است.</p>
+        <SheetOption
+          label={busy ? "در حال حذف…" : "بله، حذف شود"}
+          tone="danger"
+          disabled={busy}
+          onClick={() => act(
+            () => api(`/api/v1/cases/${id}`, { method: "DELETE" }),
+            "پرونده حذف شد",
+            () => { setConfirmDelete(false); onDeleted(c.number); },
+          )}
+        />
+        <SheetOption label="انصراف" disabled={busy} onClick={() => setConfirmDelete(false)} />
       </BottomSheet>
 
       <BottomSheet open={diagnosingEdit} title={hasDiagnosis ? "ویرایش عیب‌یابی" : "ثبت عیب‌یابی"} onClose={() => setDiagnosingEdit(false)}>
@@ -1091,10 +1106,10 @@ const STAFF_SMS_KIND: Record<string, string> = {
 };
 
 /** One vertical process card: icon rail + framed collapsible body.
- *  Current and done stay open so diagnosis/checklist are not hidden after save.
+ *  Default: open for current/done; pass defaultOpen to override (e.g. diagnosis closes once filled).
  *  Colours follow Arte state (done / current / todo), not a rainbow per step. */
 function ProcessStep({
-  state, icon, kicker, title, badge, badgeTone, action, children,
+  state, icon, kicker, title, badge, badgeTone, action, children, defaultOpen,
 }: {
   state: "done" | "current" | "todo";
   icon: ReactNode;
@@ -1104,7 +1119,10 @@ function ProcessStep({
   badgeTone: "good" | "warn" | "subtle";
   action?: ReactNode;
   children: ReactNode;
+  /** When set, overrides the default open={state !== "todo"} rule. */
+  defaultOpen?: boolean;
 }) {
+  const open = defaultOpen ?? state !== "todo";
   return (
     <li className={`case-process-item is-${state}`}>
       <div className="case-process-rail" aria-hidden="true">
@@ -1112,7 +1130,7 @@ function ProcessStep({
           {state === "done" ? <IconCheck size={14} /> : icon}
         </span>
       </div>
-      <details className="card case-step-card" open={state !== "todo"}>
+      <details className="card case-step-card" open={open}>
         <summary className="case-step-head">
           <span className="case-step-icon">{icon}</span>
           <div className="case-step-titles">
@@ -1338,18 +1356,15 @@ function CaseServicesBlock({
                         {d.description && <p className="small">{d.description}</p>}
                         {d.access.canSeePrice && (
                           <div className="case-service-price">
-                            {d.saleRials != null && (
-                              <p className="small">فروش این کار (فاکتور): {tomanFmt(d.saleRials)}
-                                {d.linkedItemCount ? ` · ${formatNumber(d.linkedItemCount)} ردیف` : ""}
-                              </p>
-                            )}
                             {d.access.canEditPrice ? (
-                              <Field label="برآورد توافقی (تومان)">
+                              <Field label="مبلغ فروش خدمت (تومان)">
                                 <NumberInput value={priceDigits} onChange={setPriceDigits} suffix="تومان" />
-                                <button type="button" className="secondary" disabled={busy} aria-busy={busy} onClick={() => savePrice(s)}>ذخیره برآورد</button>
+                                <button type="button" className="secondary" disabled={busy} aria-busy={busy} onClick={() => savePrice(s)}>ذخیره مبلغ</button>
                               </Field>
+                            ) : d.saleRials != null ? (
+                              <p className="small">مبلغ فروش: {tomanFmt(d.saleRials)}</p>
                             ) : d.agreedPriceRials != null ? (
-                              <p className="small muted">برآورد توافقی: {tomanFmt(d.agreedPriceRials)}</p>
+                              <p className="small">مبلغ فروش: {tomanFmt(d.agreedPriceRials)}</p>
                             ) : null}
                           </div>
                         )}

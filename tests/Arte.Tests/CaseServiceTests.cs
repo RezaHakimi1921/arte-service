@@ -807,6 +807,37 @@ public sealed class CaseServiceTests(ArteApiFactory api)
     }
 
     [Fact]
+    public async Task Service_price_syncs_to_invoice_labor_line_once()
+    {
+        var (owner, _) = await api.NewBusinessAsync();
+        var (caseId, detail) = await OpenCase(owner, ["روغن"]);
+        var svc = ServiceId(detail, "روغن");
+
+        (await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{svc}", new { agreedPriceRials = 1_000_000 })).EnsureSuccessStatusCode();
+        var afterPrice = await Json(await owner.GetAsync($"/api/v1/cases/{caseId}"));
+        Assert.Equal(1_000_000, afterPrice.GetProperty("billing").GetProperty("money").GetProperty("totalRials").GetInt64());
+        var labor = afterPrice.GetProperty("billing").GetProperty("items").EnumerateArray()
+            .Single(i => i.GetProperty("kind").GetString() == "labor");
+        Assert.Equal(svc, labor.GetProperty("caseServiceId").GetGuid());
+        Assert.Equal(1_000_000, labor.GetProperty("lineTotalRials").GetInt64());
+
+        // Same price again must not create a second labor row.
+        var ver = afterPrice.GetProperty("services").EnumerateArray()
+            .Single(s => s.GetProperty("id").GetGuid() == svc).GetProperty("version").GetUInt32();
+        (await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{svc}", new { agreedPriceRials = 1_000_000, version = ver }))
+            .EnsureSuccessStatusCode();
+        var still = await Json(await owner.GetAsync($"/api/v1/cases/{caseId}"));
+        Assert.Equal(1, still.GetProperty("billing").GetProperty("items").GetArrayLength());
+        Assert.Equal(1_000_000, still.GetProperty("billing").GetProperty("money").GetProperty("totalRials").GetInt64());
+
+        // Parts add on top; labor stays the synced service price (no double AgreedPrice).
+        var billing = await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/items",
+            new { kind = "part", title = "فیلتر", unitPriceRials = 500_000, quantity = 2, caseServiceId = svc }));
+        Assert.Equal(2_000_000, billing.GetProperty("money").GetProperty("totalRials").GetInt64());
+        Assert.Equal(2, billing.GetProperty("items").GetArrayLength());
+    }
+
+    [Fact]
     public async Task Linked_labor_and_parts_bill_once_and_drive_wage_cap()
     {
         var (owner, _) = await api.NewBusinessAsync();
@@ -814,12 +845,9 @@ public sealed class CaseServiceTests(ArteApiFactory api)
 
         var (caseId, detail) = await OpenCase(owner, ["روغن"]);
         var svc = ServiceId(detail, "روغن");
-        // Reference estimate only — must not double-count in CaseMoney when items are linked.
-        (await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{svc}", new { agreedPriceRials = 9_999_000 })).EnsureSuccessStatusCode();
-
+        // Service price → synced labor; then parts — invoice total is items only (no second AgreedPrice).
+        (await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{svc}", new { agreedPriceRials = 1_000_000 })).EnsureSuccessStatusCode();
         var billing = await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/items",
-            new { kind = "labor", title = "اجرت روغن", unitPriceRials = 1_000_000, caseServiceId = svc }));
-        billing = await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/items",
             new { kind = "part", title = "فیلتر", unitPriceRials = 500_000, quantity = 2, caseServiceId = svc }));
 
         Assert.Equal(2_000_000, billing.GetProperty("money").GetProperty("totalRials").GetInt64());
@@ -833,11 +861,24 @@ public sealed class CaseServiceTests(ArteApiFactory api)
         Assert.Equal(200_000, svcDetail.GetProperty("performers").EnumerateArray()
             .Single(p => p.GetProperty("isActive").GetBoolean()).GetProperty("expectedWageRials").GetInt64());
 
-        // AgreedPrice alone would allow a huge fixed wage; linked sale must still cap it.
         var (rich, _) = await AddTechWithPay(owner, new { commissionType = "fixed_per_case", commissionFixedRials = 2_500_000 });
         var over = await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{svc}/performers", new { membershipId = rich });
         Assert.Equal(HttpStatusCode.Conflict, over.StatusCode);
         Assert.Contains("wage_cap_exceeded", await over.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Service_price_shows_on_customer_tracking_when_amounts_enabled()
+    {
+        var (owner, _) = await api.NewBusinessAsync();
+        var (caseId, detail) = await OpenCase(owner, ["روغن"]);
+        var svc = ServiceId(detail, "روغن");
+        var code = detail.GetProperty("trackingCode").GetString()!;
+        (await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{svc}", new { agreedPriceRials = 2_500_000 })).EnsureSuccessStatusCode();
+
+        var track = await Json(await api.Client().GetAsync($"/api/v1/track/{code}"));
+        Assert.Equal(2_500_000, track.GetProperty("money").GetProperty("totalRials").GetInt64());
+        Assert.Equal("روغن", track.GetProperty("items").EnumerateArray().Single().GetProperty("title").GetString());
     }
 
     [Fact]
