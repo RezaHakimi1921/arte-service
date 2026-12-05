@@ -56,11 +56,21 @@ public sealed class CaseServiceTests(ArteApiFactory api)
         return (id, mobile);
     }
 
+    /// <summary>
+    /// AgreedPrice now syncs a labor CaseItem, so delivery needs the balance settled first.
+    /// </summary>
     private static async Task<JsonElement> WalkToDelivered(HttpClient owner, Guid caseId)
     {
         var c = await Json(await owner.GetAsync($"/api/v1/cases/{caseId}"));
         while (c.GetProperty("stage").GetProperty("key").GetString() != "delivered")
         {
+            var balance = c.GetProperty("billing").GetProperty("money").GetProperty("balanceRials").GetInt64();
+            if (balance > 0)
+            {
+                await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/payments",
+                    new { amountRials = balance, method = "cash" }));
+            }
+
             var tid = c.GetProperty("transitions").EnumerateArray().First(t => t.GetProperty("isPrimary").GetBoolean()).GetProperty("id").GetGuid();
             var res = await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/transitions/{tid}", new { });
             if (res.StatusCode == HttpStatusCode.Conflict)
