@@ -759,6 +759,7 @@ public sealed class CaseServiceTests(ArteApiFactory api)
         var battery = ServiceId(detail, "باتری");
 
         Assert.Equal(0, detail.GetProperty("servicesProgressPercent").GetDecimal());
+        Assert.Equal("not_started", detail.GetProperty("servicesSummary").GetProperty("key").GetString());
 
         (await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}", new { progressPercent = 0 })).EnsureSuccessStatusCode();
         (await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{brakes}", new { progressPercent = 50 })).EnsureSuccessStatusCode();
@@ -770,12 +771,39 @@ public sealed class CaseServiceTests(ArteApiFactory api)
         await SetServiceStatus(owner, caseId, battery, "cancelled", reason: "انصراف");
         var afterCancel = await Json(await owner.GetAsync($"/api/v1/cases/{caseId}"));
         Assert.Equal(25m, afterCancel.GetProperty("servicesProgressPercent").GetDecimal());
+        // Cancelled out of summary; remaining still registered → not_started
+        Assert.Equal("not_started", afterCancel.GetProperty("servicesSummary").GetProperty("key").GetString());
 
         await ApproveService(owner, caseId, oil);
         var afterApprove = await Json(await owner.GetAsync($"/api/v1/cases/{caseId}"));
         // oil → 100 on approve; brakes still 50; battery cancelled → (100+50)/2 = 75
         Assert.Equal(75m, afterApprove.GetProperty("servicesProgressPercent").GetDecimal());
+        Assert.Equal("not_started", afterApprove.GetProperty("servicesSummary").GetProperty("key").GetString());
         Assert.NotEqual("delivered", afterApprove.GetProperty("stage").GetProperty("key").GetString());
+    }
+
+    [Fact]
+    public async Task Services_summary_updates_with_status_and_ignores_cancelled()
+    {
+        var (owner, _) = await api.NewBusinessAsync();
+        var (caseId, detail) = await OpenCase(owner, ["روغن", "ترمز"]);
+        var oil = ServiceId(detail, "روغن");
+        var brakes = ServiceId(detail, "ترمز");
+        var stageBefore = detail.GetProperty("stage").GetProperty("key").GetString();
+
+        await SetServiceStatus(owner, caseId, oil, "in_progress");
+        var mid = await Json(await owner.GetAsync($"/api/v1/cases/{caseId}"));
+        Assert.Equal("in_progress", mid.GetProperty("servicesSummary").GetProperty("key").GetString());
+        Assert.Equal(stageBefore, mid.GetProperty("stage").GetProperty("key").GetString());
+
+        await SetServiceStatus(owner, caseId, oil, "waiting_part");
+        var waiting = await Json(await owner.GetAsync($"/api/v1/cases/{caseId}"));
+        Assert.Equal("waiting", waiting.GetProperty("servicesSummary").GetProperty("key").GetString());
+
+        await SetServiceStatus(owner, caseId, brakes, "cancelled", reason: "انصراف");
+        var afterCancel = await Json(await owner.GetAsync($"/api/v1/cases/{caseId}"));
+        Assert.Equal("waiting", afterCancel.GetProperty("servicesSummary").GetProperty("key").GetString());
+        Assert.Equal(stageBefore, afterCancel.GetProperty("stage").GetProperty("key").GetString());
     }
 
     [Fact]
@@ -818,11 +846,16 @@ public sealed class CaseServiceTests(ArteApiFactory api)
         var (owner, _) = await api.NewBusinessAsync();
         await owner.PutAsJsonAsync("/api/v1/settings/business", new { requireFinalReview = false });
         var (caseId, detail) = await OpenCase(owner, ["روغن"]);
+        var stageBefore = detail.GetProperty("stage").GetProperty("key").GetString();
         var svc = ServiceId(detail, "روغن");
         await ApproveService(owner, caseId, svc);
 
         var after = await Json(await owner.GetAsync($"/api/v1/cases/{caseId}"));
         Assert.Equal("approved", after.GetProperty("services").EnumerateArray().Single().GetProperty("status").GetString());
+        Assert.Equal("ready_for_delivery", after.GetProperty("servicesSummary").GetProperty("key").GetString());
+        Assert.Contains("آمادهٔ تحویل", after.GetProperty("servicesSummary").GetProperty("labelFa").GetString());
+        // Stage unchanged; not delivered without an explicit transition.
+        Assert.Equal(stageBefore, after.GetProperty("stage").GetProperty("key").GetString());
         Assert.NotEqual("delivered", after.GetProperty("stage").GetProperty("key").GetString());
     }
 

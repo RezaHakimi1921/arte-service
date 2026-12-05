@@ -460,11 +460,23 @@ public static class CaseServiceEndpoints
     /// <summary>Equal mean of non-cancelled service progress (doc 39 §13); 0 when none.</summary>
     internal static async Task<decimal> CaseServicesProgressPercentAsync(ArteDbContext db, Guid caseId, CancellationToken ct)
     {
+        var snap = await CaseServicesAggregateAsync(db, caseId, ct);
+        return snap.ProgressPercent;
+    }
+
+    /// <summary>
+    /// Derived services progress + display summary (ARTE-22). Does not touch <see cref="Case.StageId"/>.
+    /// </summary>
+    internal static async Task<(decimal ProgressPercent, string SummaryKey, string SummaryLabelFa)> CaseServicesAggregateAsync(
+        ArteDbContext db, Guid caseId, CancellationToken ct)
+    {
         var rows = await db.CaseServices.AsNoTracking()
             .Where(s => s.CaseId == caseId)
             .Select(s => new { s.Status, s.ProgressPercent })
             .ToListAsync(ct);
-        return CaseProgress.AveragePercent(rows.Select(r => (r.Status, r.ProgressPercent)));
+        var progress = CaseProgress.AveragePercent(rows.Select(r => (r.Status, r.ProgressPercent)));
+        var key = CaseServiceSummary.Aggregate(rows.Select(r => r.Status));
+        return (progress, key, CaseServiceSummary.LabelFa(key));
     }
 
     /// <summary>

@@ -54,6 +54,8 @@ type CaseDetailView = {
   services?: CaseServiceView[];
   /** Equal mean of non-cancelled service progress (ARTE-22); 0 when none. */
   servicesProgressPercent?: number;
+  /** Display-only summary from service statuses — not Case.Stage. */
+  servicesSummary?: { key: string; labelFa: string } | null;
   serviceAccess?: { canManageServices: boolean; isCoordinator: boolean };
 };
 type CaseServiceAccessFlags = {
@@ -540,8 +542,11 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
         )}
         <Progress stage={c.stage} />
         {(c.services?.length ?? 0) > 0 && (
-          <p className="muted small" aria-label="میانگین پیشرفت خدمات">
-            پیشرفت خدمات{" "}
+          <p className="muted small case-services-summary" aria-label="خلاصه وضعیت خدمات">
+            خلاصهٔ خدمات (جدا از مرحلهٔ پرونده):{" "}
+            <strong>{c.servicesSummary?.labelFa ?? "—"}</strong>
+            {" · "}
+            پیشرفت{" "}
             <span className="font-num">{formatNumber(Math.round(c.servicesProgressPercent ?? 0))}٪</span>
           </p>
         )}
