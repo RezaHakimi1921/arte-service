@@ -116,6 +116,8 @@ public static class CaseServiceEndpoints
             TenantId = c.TenantId, CaseId = c.Id, Type = CaseEventTypes.Updated, ActorUserId = userId, OccurredAt = now,
             Data = JsonSerializer.SerializeToDocument(new { serviceCreated = svc.Title }, JsonOptions),
         });
+        if (svc.AgreedPriceRials is > 0)
+            await CaseServiceInvoiceSync.SyncPrimaryLaborAsync(db, c, svc, userId, now, ct);
 
         return await SaveServiceOr409(db, ct, async () =>
         {
@@ -186,10 +188,11 @@ public static class CaseServiceEndpoints
 
         if (req.AgreedPriceRials is { } newPrice && newPrice != svc.AgreedPriceRials)
         {
-            // Never silently shrink a wage: the resulting sale ceiling must still cover recorded wages.
+            // Cap after labor sync must still cover recorded wages (preview includes the synced labor amount).
             var linked = await db.CaseItems.AsNoTracking().Where(i => i.CaseServiceId == svc.Id).ToListAsync(ct);
-            var preview = new CaseService { Title = svc.Title, AgreedPriceRials = newPrice };
-            var cap = CaseServiceWages.CapRials(preview, linked);
+            var titleForCap = req.Title?.Trim() is { Length: > 0 } t ? t : svc.Title;
+            var cap = CaseServiceInvoiceSync.CapPreviewRials(
+                new CaseService { Id = svc.Id, Title = titleForCap }, linked, newPrice);
             var wages = await CaseServiceWages.ActiveWageSumAsync(db, svc.Id, null, ct);
             if (cap < wages)
                 return Results.Problem(statusCode: 409,
@@ -217,6 +220,8 @@ public static class CaseServiceEndpoints
         var now = clock.UtcNow;
         svc.UpdatedAt = now;
         AddServiceEvent(db, c, svc, CaseServiceEventTypes.Updated, me.RequiredUserId, now, changed);
+        if (changed.ContainsKey("agreedPriceRials") || (changed.ContainsKey("title") && svc.AgreedPriceRials is > 0))
+            await CaseServiceInvoiceSync.SyncPrimaryLaborAsync(db, c, svc, me.RequiredUserId, now, ct);
 
         return await SaveServiceOr409(db, ct, async () =>
         {
