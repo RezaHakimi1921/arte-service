@@ -728,6 +728,104 @@ public sealed class CaseServiceTests(ArteApiFactory api)
         Assert.True(active.Sum(p => p.ExpectedWageRials) <= 1_000_000);
     }
 
+    [Fact]
+    public async Task Second_service_may_start_before_first_finishes_no_order_lock()
+    {
+        var (owner, _) = await api.NewBusinessAsync();
+        var (caseId, detail) = await OpenCase(owner, ["روغن", "ترمز"]);
+        var oil = ServiceId(detail, "روغن");
+        var brakes = ServiceId(detail, "ترمز");
+
+        await SetServiceStatus(owner, caseId, oil, "in_progress");
+        // No server-side lock: second service can start while the first is unfinished.
+        var second = await SetServiceStatus(owner, caseId, brakes, "in_progress");
+        Assert.Equal("in_progress", second.GetProperty("status").GetString());
+
+        var list = await Json(await owner.GetAsync($"/api/v1/cases/{caseId}/services"));
+        var ordered = list.EnumerateArray().OrderBy(s => s.GetProperty("sortOrder").GetInt32()).ToArray();
+        Assert.Equal(oil, ordered[0].GetProperty("id").GetGuid());
+        Assert.Equal(brakes, ordered[1].GetProperty("id").GetGuid());
+        Assert.Equal("in_progress", ordered[0].GetProperty("status").GetString());
+        Assert.Equal("in_progress", ordered[1].GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Case_services_progress_is_equal_average_excluding_cancelled()
+    {
+        var (owner, _) = await api.NewBusinessAsync();
+        var (caseId, detail) = await OpenCase(owner, ["روغن", "ترمز", "باتری"]);
+        var oil = ServiceId(detail, "روغن");
+        var brakes = ServiceId(detail, "ترمز");
+        var battery = ServiceId(detail, "باتری");
+
+        Assert.Equal(0, detail.GetProperty("servicesProgressPercent").GetDecimal());
+
+        (await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}", new { progressPercent = 0 })).EnsureSuccessStatusCode();
+        (await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{brakes}", new { progressPercent = 50 })).EnsureSuccessStatusCode();
+        (await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{battery}", new { progressPercent = 100 })).EnsureSuccessStatusCode();
+
+        var mid = await Json(await owner.GetAsync($"/api/v1/cases/{caseId}"));
+        Assert.Equal(50m, mid.GetProperty("servicesProgressPercent").GetDecimal());
+
+        await SetServiceStatus(owner, caseId, battery, "cancelled", reason: "انصراف");
+        var afterCancel = await Json(await owner.GetAsync($"/api/v1/cases/{caseId}"));
+        Assert.Equal(25m, afterCancel.GetProperty("servicesProgressPercent").GetDecimal());
+
+        await ApproveService(owner, caseId, oil);
+        var afterApprove = await Json(await owner.GetAsync($"/api/v1/cases/{caseId}"));
+        // oil → 100 on approve; brakes still 50; battery cancelled → (100+50)/2 = 75
+        Assert.Equal(75m, afterApprove.GetProperty("servicesProgressPercent").GetDecimal());
+        Assert.NotEqual("delivered", afterApprove.GetProperty("stage").GetProperty("key").GetString());
+    }
+
+    [Fact]
+    public async Task Linked_labor_and_parts_bill_once_and_drive_wage_cap()
+    {
+        var (owner, _) = await api.NewBusinessAsync();
+        var (techId, _) = await AddTechWithPay(owner, new { commissionType = "percent", commissionPercent = 10, commissionBase = "case_total" });
+
+        var (caseId, detail) = await OpenCase(owner, ["روغن"]);
+        var svc = ServiceId(detail, "روغن");
+        // Reference estimate only — must not double-count in CaseMoney when items are linked.
+        (await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{svc}", new { agreedPriceRials = 9_999_000 })).EnsureSuccessStatusCode();
+
+        var billing = await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/items",
+            new { kind = "labor", title = "اجرت روغن", unitPriceRials = 1_000_000, caseServiceId = svc }));
+        billing = await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/items",
+            new { kind = "part", title = "فیلتر", unitPriceRials = 500_000, quantity = 2, caseServiceId = svc }));
+
+        Assert.Equal(2_000_000, billing.GetProperty("money").GetProperty("totalRials").GetInt64());
+        Assert.All(billing.GetProperty("items").EnumerateArray(),
+            i => Assert.Equal(svc, i.GetProperty("caseServiceId").GetGuid()));
+
+        // Cap = linked sale 2_000_000; 10% of that = 200_000 — under cap.
+        await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{svc}/performers", new { membershipId = techId }));
+        var svcDetail = await Json(await owner.GetAsync($"/api/v1/cases/{caseId}/services/{svc}"));
+        Assert.Equal(2_000_000, svcDetail.GetProperty("saleRials").GetInt64());
+        Assert.Equal(200_000, svcDetail.GetProperty("performers").EnumerateArray()
+            .Single(p => p.GetProperty("isActive").GetBoolean()).GetProperty("expectedWageRials").GetInt64());
+
+        // AgreedPrice alone would allow a huge fixed wage; linked sale must still cap it.
+        var (rich, _) = await AddTechWithPay(owner, new { commissionType = "fixed_per_case", commissionFixedRials = 2_500_000 });
+        var over = await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{svc}/performers", new { membershipId = rich });
+        Assert.Equal(HttpStatusCode.Conflict, over.StatusCode);
+        Assert.Contains("wage_cap_exceeded", await over.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Completing_all_services_does_not_auto_deliver_case()
+    {
+        var (owner, _) = await api.NewBusinessAsync();
+        await owner.PutAsJsonAsync("/api/v1/settings/business", new { requireFinalReview = false });
+        var (caseId, detail) = await OpenCase(owner, ["روغن"]);
+        var svc = ServiceId(detail, "روغن");
+        await ApproveService(owner, caseId, svc);
+
+        var after = await Json(await owner.GetAsync($"/api/v1/cases/{caseId}"));
+        Assert.Equal("approved", after.GetProperty("services").EnumerateArray().Single().GetProperty("status").GetString());
+        Assert.NotEqual("delivered", after.GetProperty("stage").GetProperty("key").GetString());
+    }
+
 }
 
 /// <summary>Pure commission helpers for case services (no API / Docker).</summary>
@@ -742,6 +840,25 @@ public sealed class CaseServiceCommissionTests
             CommissionType = CommissionTypes.Percent, CommissionPercent = 10, CommissionBase = CommissionBases.CaseTotal,
         };
         var pay = Commission.ForService([], 2_000_000, m);
+        Assert.Equal(2_000_000, pay.BaseRials);
+        Assert.Equal(200_000, pay.CommissionRials);
+    }
+
+    [Fact]
+    public void Cap_prefers_linked_item_sale_over_agreed_price()
+    {
+        var svc = new CaseService { Title = "t", AgreedPriceRials = 9_000_000 };
+        Assert.Equal(9_000_000, Arte.Api.Cases.CaseServiceWages.CapRials(svc));
+        Assert.Equal(9_000_000, Arte.Api.Cases.CaseServiceWages.CapRials(svc, []));
+
+        var items = new[]
+        {
+            new CaseItem { Kind = ItemKinds.Labor, Title = "اجرت", UnitPriceRials = 1_000_000, Status = ItemStatuses.Used, Supplier = Suppliers.Shop },
+            new CaseItem { Kind = ItemKinds.Part, Title = "قطعه", Quantity = 2, UnitPriceRials = 500_000, Status = ItemStatuses.Used, Supplier = Suppliers.Shop },
+        };
+        Assert.Equal(2_000_000, Arte.Api.Cases.CaseServiceWages.CapRials(svc, items));
+        var pay = Commission.ForService(items, svc.AgreedPriceRials,
+            new Commission.Terms(CommissionTypes.Percent, 10, null, CommissionBases.CaseTotal));
         Assert.Equal(2_000_000, pay.BaseRials);
         Assert.Equal(200_000, pay.CommissionRials);
     }

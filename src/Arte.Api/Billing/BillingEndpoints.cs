@@ -16,7 +16,8 @@ public static class BillingEndpoints
     public sealed record ItemInput(
         string? Kind, string? Title, decimal? Quantity, long? UnitPriceRials, long? UnitCostRials, long? DiscountRials,
         string? Supplier, string? Status, Guid? PerformedBy, int? WarrantyDays, Guid? CatalogItemId, Guid? StandardItemId = null,
-        Guid? CustomerDamageId = null, string? CompensationExcessMode = null, bool ClearCompensation = false);
+        Guid? CustomerDamageId = null, string? CompensationExcessMode = null, bool ClearCompensation = false,
+        Guid? CaseServiceId = null, bool ClearCaseServiceId = false);
 
     public sealed record BatchInput(List<ItemInput>? Lines, string? Package);
 
@@ -98,6 +99,8 @@ public static class BillingEndpoints
             }
 
             var kind = req.Kind ?? cat?.Kind ?? std?.Kind ?? ItemKinds.Part;
+            if (await ResolveCaseServiceLinkAsync(db, c.Id, req.CaseServiceId, req.ClearCaseServiceId, ct) is { } linkErr)
+                return linkErr;
             var item = new CaseItem
             {
                 CaseId = c.Id,
@@ -113,11 +116,13 @@ public static class BillingEndpoints
                 PerformedBy = req.PerformedBy ?? (kind != ItemKinds.Part ? c.AssigneeId ?? m.Id : null),
                 WarrantyDays = req.WarrantyDays ?? cat?.DefaultWarrantyDays,
                 CatalogItemId = cat?.Id,
+                CaseServiceId = req.ClearCaseServiceId ? null : req.CaseServiceId,
                 AddedBy = me.RequiredUserId,
                 AddedAt = now,
                 UpdatedAt = now,
             };
             if (PriceError(item) is { } priceError) return priceError;
+            if (await WageCapAfterItemChangeAsync(db, item, exceptItemId: null, ct) is { } wageProblem) return wageProblem;
             if (req.CustomerDamageId is not null && req.DiscountRials is not null)
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["discountRials"] = ["تخفیف جبران خودکار محاسبه می‌شود."] });
             db.CaseItems.Add(item);
@@ -129,7 +134,7 @@ public static class BillingEndpoints
             }
             added.Add((item, std, cat));
             AddEvent(db, c, CaseEventTypes.ItemAdded, me.RequiredUserId, now,
-                new { item.Kind, item.Title, item.Quantity, item.Supplier, item.Status, Total = item.LineTotalRials, Package = package });
+                new { item.Kind, item.Title, item.Quantity, item.Supplier, item.Status, item.CaseServiceId, Total = item.LineTotalRials, Package = package });
         }
 
         // Prices are remembered: the next time this item is picked, the last price used comes up.
@@ -167,8 +172,11 @@ public static class BillingEndpoints
 
         var errors = Validate(req, isNew: false, m);
         if (errors.Count > 0) return Results.ValidationProblem(errors);
+        if (await ResolveCaseServiceLinkAsync(db, c.Id, req.CaseServiceId, req.ClearCaseServiceId, ct) is { } linkErr)
+            return linkErr;
 
         var (oldPrice, oldCost) = (item.UnitPriceRials, item.UnitCostRials);
+        var oldCaseServiceId = item.CaseServiceId;
         if (req.Title is not null) item.Title = req.Title.Trim();
         if (req.Quantity is not null) item.Quantity = req.Quantity.Value;
         if (req.UnitPriceRials is not null) item.UnitPriceRials = req.UnitPriceRials.Value;
@@ -177,6 +185,8 @@ public static class BillingEndpoints
         if (req.Status is not null) item.Status = req.Status;
         if (req.PerformedBy is not null) item.PerformedBy = req.PerformedBy;
         if (req.WarrantyDays is not null) item.WarrantyDays = req.WarrantyDays == 0 ? null : req.WarrantyDays;
+        if (req.ClearCaseServiceId) item.CaseServiceId = null;
+        else if (req.CaseServiceId is not null) item.CaseServiceId = req.CaseServiceId;
 
         if (req.ClearCompensation)
         {
@@ -198,11 +208,23 @@ public static class BillingEndpoints
 
         item.UpdatedAt = clock.UtcNow;
         if (PriceError(item) is { } priceError) return priceError;
+        // Leaving a previous service: Cap there must still cover wages without this line.
+        if (oldCaseServiceId is { } leftSvc && leftSvc != item.CaseServiceId)
+        {
+            var leftGhost = new CaseItem
+            {
+                Id = item.Id, CaseId = item.CaseId, Kind = item.Kind, Title = item.Title,
+                Quantity = item.Quantity, UnitPriceRials = item.UnitPriceRials, DiscountRials = item.DiscountRials,
+                Supplier = item.Supplier, Status = item.Status, CaseServiceId = leftSvc, DeletedAt = clock.UtcNow,
+            };
+            if (await WageCapAfterItemChangeAsync(db, leftGhost, exceptItemId: item.Id, ct) is { } leftProblem) return leftProblem;
+        }
+        if (await WageCapAfterItemChangeAsync(db, item, exceptItemId: null, ct) is { } wageProblem) return wageProblem;
         if (item.CatalogItemId is { } logged && item.Supplier == Suppliers.Shop && (item.UnitPriceRials != oldPrice || item.UnitCostRials != oldCost))
             LogPrice(db, logged, "sale_edit", item, me.RequiredUserId, item.UpdatedAt);
 
         AddEvent(db, c, CaseEventTypes.ItemUpdated, me.RequiredUserId, item.UpdatedAt,
-            new { item.Title, item.Quantity, item.Status, item.Supplier, Total = item.LineTotalRials });
+            new { item.Title, item.Quantity, item.Status, item.Supplier, item.CaseServiceId, Total = item.LineTotalRials });
         await db.SaveChangesAsync(ct);
         return Results.Ok(await MoneyView(db, c.Id, m, ct));
     }
@@ -216,6 +238,19 @@ public static class BillingEndpoints
         if (item is null) return Results.NotFound();
         if (!CanEditMoney(m, c) || await IsClosed(db, c, ct) && !m.Has(Permissions.CasesCreate))
             return Results.Problem(statusCode: 403, title: "دسترسی لازم را ندارید.");
+
+        if (item.CaseServiceId is { } linkedSvc)
+        {
+            // Soft-delete preview: Cap must still cover wages without this line.
+            var ghost = new CaseItem
+            {
+                CaseId = item.CaseId, Kind = item.Kind, Title = item.Title, Quantity = item.Quantity,
+                UnitPriceRials = item.UnitPriceRials, DiscountRials = item.DiscountRials,
+                Supplier = item.Supplier, Status = item.Status, CaseServiceId = linkedSvc,
+                DeletedAt = clock.UtcNow,
+            };
+            if (await WageCapAfterItemChangeAsync(db, ghost, exceptItemId: item.Id, ct) is { } wageProblem) return wageProblem;
+        }
 
         item.DeletedAt = clock.UtcNow;
         item.DeletedBy = me.RequiredUserId;
@@ -443,7 +478,7 @@ public static class BillingEndpoints
                 UnitCostRials = showCost ? i.UnitCostRials : null,
                 i.DiscountRials, i.Supplier, i.Status, i.PerformedBy,
                 PerformedByName = i.PerformedBy is { } pb ? names.GetValueOrDefault(pb) : null,
-                i.WarrantyDays, i.LineTotalRials,
+                i.WarrantyDays, i.LineTotalRials, i.CaseServiceId,
                 i.CustomerDamageId, i.CompensationExcessMode, i.CompensationCreditRials,
                 // A line that is only waited for is not billed yet, but its profit is known: show it as expected, never as zero.
                 ProfitRials = showCost && i.UnitCostRials != null
@@ -501,6 +536,45 @@ public static class BillingEndpoints
         item.Supplier == Suppliers.Shop && item.UnitCostRials is { } cost && cost > item.UnitPriceRials
             ? Results.ValidationProblem(new Dictionary<string, string[]> { ["unitCostRials"] = ["قیمت خرید نمی‌تواند از قیمت فروش بیشتر باشد."] })
             : null;
+
+    /// <summary>Null when ok; validation problem when the service id is not on this case.</summary>
+    private static async Task<IResult?> ResolveCaseServiceLinkAsync(
+        ArteDbContext db, Guid caseId, Guid? caseServiceId, bool clear, CancellationToken ct)
+    {
+        if (clear || caseServiceId is null) return null;
+        var ok = await db.CaseServices.AsNoTracking()
+            .AnyAsync(s => s.Id == caseServiceId && s.CaseId == caseId, ct);
+        return ok ? null : Results.ValidationProblem(new Dictionary<string, string[]>
+        {
+            ["caseServiceId"] = ["خدمت انتخاب‌شده متعلق به این پرونده نیست."],
+        });
+    }
+
+    /// <summary>
+    /// After an item create/update/soft-delete, linked-service sale ceiling must still cover recorded wages.
+    /// <paramref name="item"/> is the post-change row (may already be soft-deleted for remove preview);
+    /// <paramref name="exceptItemId"/> excludes that id from the sibling set (for remove).
+    /// </summary>
+    private static async Task<IResult?> WageCapAfterItemChangeAsync(
+        ArteDbContext db, CaseItem item, Guid? exceptItemId, CancellationToken ct)
+    {
+        if (item.CaseServiceId is not { } svcId) return null;
+        var svc = await db.CaseServices.AsNoTracking().SingleOrDefaultAsync(s => s.Id == svcId, ct);
+        if (svc is null) return null;
+
+        // Always rebuild Cap from siblings + the in-memory post-change row (exclude DB copy of same id).
+        var siblings = await db.CaseItems.AsNoTracking()
+            .Where(i => i.CaseServiceId == svcId && i.Id != item.Id && i.Id != exceptItemId)
+            .ToListAsync(ct);
+        if (item.DeletedAt is null) siblings.Add(item);
+
+        var cap = CaseServiceWages.CapRials(svc, siblings);
+        var wages = await CaseServiceWages.ActiveWageSumAsync(db, svcId, null, ct);
+        if (cap >= wages) return null;
+        return Results.Problem(statusCode: 409,
+            title: "با این تغییر، فروش خدمت از جمع دستمزد انجام‌دهندگان کمتر می‌شود.",
+            extensions: new Dictionary<string, object?> { ["code"] = "wage_cap_exceeded", ["minSaleRials"] = wages });
+    }
 
     private static bool CanEditMoney(Membership m, Case c) => CaseAccess.CanWorkOn(m, c) || m.Has(Permissions.CasesCreate);
 

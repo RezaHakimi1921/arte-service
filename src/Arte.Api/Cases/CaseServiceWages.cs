@@ -7,15 +7,25 @@ using Microsoft.EntityFrameworkCore;
 namespace Arte.Api.Cases;
 
 /// <summary>
-/// Per-service wages (ARTE-21): the cap (sum of active performers' expected wage ≤ the service's agreed price) and the
-/// once-per-performer grant written at delivery. Wages come from each performer's own commission settings; there is no equal split.
+/// Per-service wages (ARTE-21): the cap (sum of active performers' expected wage ≤ the service's customer sale)
+/// and the once-per-performer grant written at delivery. Wages come from each performer's own commission settings;
+/// there is no equal split. Sale SSOT is linked <see cref="CaseItem"/> lines when any exist; otherwise the reference
+/// <see cref="CaseService.AgreedPriceRials"/> (estimate) — never both at once (ARTE-22 / doc 40).
 /// </summary>
 public static class CaseServiceWages
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    /// <summary>The most the active performers of a service may earn together: its agreed price (none set = 0).</summary>
-    public static long CapRials(CaseService svc) => svc.AgreedPriceRials ?? 0;
+    /// <summary>
+    /// Ceiling for active performers on one service: billable sale of linked items when present,
+    /// else agreed customer price (0 if unset). Matches <see cref="Commission.ForService"/> sale base for case_total.
+    /// </summary>
+    public static long CapRials(CaseService svc, IEnumerable<CaseItem>? linkedItems = null)
+    {
+        var linked = linkedItems?.Where(i => i.DeletedAt == null).ToList() ?? [];
+        if (linked.Count > 0) return Commission.Base(linked, CommissionBases.CaseTotal);
+        return svc.AgreedPriceRials ?? 0;
+    }
 
     public static async Task<long> ActiveWageSumAsync(ArteDbContext db, Guid serviceId, Guid? exceptPerformerId, CancellationToken ct) =>
         await db.CaseServicePerformers.AsNoTracking()

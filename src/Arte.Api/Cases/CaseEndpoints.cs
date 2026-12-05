@@ -270,6 +270,7 @@ public static class CaseEndpoints
                 ? await BillingEndpoints.MoneyView(db, c.Id, me, ct)
                 : MinimalBillingView(),
             Services = await CaseServiceEndpoints.BuildServicesForCaseDetail(db, c, me, ct),
+            ServicesProgressPercent = await CaseServiceEndpoints.CaseServicesProgressPercentAsync(db, c.Id, ct),
             ServiceAccess = new
             {
                 CanManageServices = CaseServiceAccess.CanManageOnCase(me, c),
