@@ -817,6 +817,30 @@ public sealed class CaseServiceTests(ArteApiFactory api)
     }
 
     [Fact]
+    public async Task Service_price_claims_unlinked_same_title_labor_instead_of_duplicating()
+    {
+        var (owner, _) = await api.NewBusinessAsync();
+        var (caseId, detail) = await OpenCase(owner, ["روغن"]);
+        var svc = ServiceId(detail, "روغن");
+        var title = detail.GetProperty("services").EnumerateArray()
+            .Single(s => s.GetProperty("id").GetGuid() == svc).GetProperty("title").GetString()!;
+
+        // Orphan labor like package intake (CaseServiceId null, zero price).
+        await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/items",
+            new { kind = "labor", title, unitPriceRials = 0 }));
+        (await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{svc}", new { agreedPriceRials = 5_000_000 }))
+            .EnsureSuccessStatusCode();
+
+        var after = await Json(await owner.GetAsync($"/api/v1/cases/{caseId}"));
+        var labors = after.GetProperty("billing").GetProperty("items").EnumerateArray()
+            .Where(i => i.GetProperty("kind").GetString() == "labor").ToList();
+        Assert.Single(labors);
+        Assert.Equal(svc, labors[0].GetProperty("caseServiceId").GetGuid());
+        Assert.Equal(5_000_000, labors[0].GetProperty("lineTotalRials").GetInt64());
+        Assert.Equal(5_000_000, after.GetProperty("billing").GetProperty("money").GetProperty("totalRials").GetInt64());
+    }
+
+    [Fact]
     public async Task Service_price_syncs_to_invoice_labor_line_once()
     {
         var (owner, _) = await api.NewBusinessAsync();

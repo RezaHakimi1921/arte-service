@@ -274,6 +274,28 @@ if (config.GetValue("Database:MigrateOnStartup", false))
     }
 }
 
+// Service prices saved before invoice sync: create/claim primary labor CaseItems (CASE-38 / ARTE-22).
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+    if (await db.Database.ExecuteSqlRawAsync("INSERT INTO \"DataFixes\" (\"Key\") VALUES ('service-invoice-sync-v1') ON CONFLICT DO NOTHING") > 0)
+    {
+        var clock = scope.ServiceProvider.GetRequiredService<Arte.Core.Common.IClock>();
+        var now = clock.UtcNow;
+        var tenantIds = await db.Tenants.Select(t => t.Id).ToListAsync();
+        var synced = 0;
+        foreach (var tenantId in tenantIds)
+        {
+            await using var tenantScope = app.Services.CreateAsyncScope();
+            tenantScope.ServiceProvider.GetRequiredService<TenantContext>().Set(tenantId);
+            var tdb = tenantScope.ServiceProvider.GetRequiredService<ArteDbContext>();
+            synced += await Arte.Api.Cases.CaseServiceInvoiceSync.BackfillMissingPrimaryLaborAsync(tdb, now, CancellationToken.None);
+            await tdb.SaveChangesAsync();
+        }
+        app.Logger.LogInformation("Applied data fix service-invoice-sync-v1 for {Count} service prices", synced);
+    }
+}
+
 // Keep every business on the current workflow template (idempotent).
 {
     await using var scope = app.Services.CreateAsyncScope();

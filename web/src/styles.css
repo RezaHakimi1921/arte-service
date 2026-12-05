@@ -1425,7 +1425,13 @@ details.inv-section > summary.inv-section-head::-webkit-details-marker { display
 }
 .collapsible-body { padding: 0 1rem 1rem; display: flex; flex-direction: column; gap: 0.6rem; }
 .edit-form { display: flex; flex-direction: column; gap: 0.75rem; }
-.delete-case { margin: 0.5rem 0 1rem; }
+.delete-case {
+  margin: 0.5rem 0 1rem;
+  background: var(--danger);
+  color: #fff;
+  border-color: transparent;
+  font-weight: 700;
+}
 .notice { font-size: 0.88rem; padding: 0.6rem 0.75rem; border-radius: 10px; display: flex; flex-direction: column; gap: 0.2rem; }
 .notice.warn { background: var(--warn-bg); color: var(--stage-orange); }
 .notice.good { background: var(--good-bg); color: var(--stage-green); }

@@ -41,6 +41,7 @@ public static class CaseServiceInvoiceSync
             .ToListAsync(ct);
         var primary = FindPrimaryLabor(linked, svc);
         var price = svc.AgreedPriceRials;
+        var claimedOrphan = false;
 
         if (price is null or <= 0)
         {
@@ -55,6 +56,21 @@ public static class CaseServiceInvoiceSync
                 Data = JsonSerializer.SerializeToDocument(new { primary.Id, primary.Title, primary.Kind, Source = "service_price_sync" }, Json),
             });
             return null;
+        }
+
+        // Package / older UI may have left an unlinked labor with the same title — claim it
+        // instead of creating a second line (CASE-38 style orphans).
+        if (primary is null)
+        {
+            primary = await db.CaseItems
+                .Where(i => i.CaseId == c.Id && i.CaseServiceId == null && i.Kind == ItemKinds.Labor && i.Title == svc.Title)
+                .OrderBy(i => i.AddedAt)
+                .FirstOrDefaultAsync(ct);
+            if (primary is not null)
+            {
+                primary.CaseServiceId = svc.Id;
+                claimedOrphan = true;
+            }
         }
 
         if (primary is null)
@@ -89,12 +105,15 @@ public static class CaseServiceInvoiceSync
             return primary;
         }
 
-        var changed = primary.UnitPriceRials != price.Value
+        var changed = claimedOrphan
+                      || primary.UnitPriceRials != price.Value
                       || !string.Equals(primary.Title, svc.Title, StringComparison.Ordinal)
                       || primary.Quantity != 1
-                      || primary.Status != ItemStatuses.Used;
+                      || primary.Status != ItemStatuses.Used
+                      || primary.CaseServiceId != svc.Id;
         if (!changed) return primary;
 
+        primary.CaseServiceId = svc.Id;
         primary.UnitPriceRials = price.Value;
         primary.Title = svc.Title;
         primary.Quantity = 1;
@@ -117,6 +136,32 @@ public static class CaseServiceInvoiceSync
             }, Json),
         });
         return primary;
+    }
+
+    /// <summary>
+    /// One-shot: services that already have AgreedPrice but no synced labor (saved before invoice sync shipped).
+    /// </summary>
+    public static async Task<int> BackfillMissingPrimaryLaborAsync(
+        ArteDbContext db, DateTimeOffset now, CancellationToken ct)
+    {
+        var priced = await db.CaseServices
+            .Where(s => s.AgreedPriceRials != null && s.AgreedPriceRials > 0)
+            .Join(db.Cases, s => s.CaseId, c => c.Id, (s, c) => new { Service = s, Case = c })
+            .ToListAsync(ct);
+        var n = 0;
+        foreach (var row in priced)
+        {
+            var before = await db.CaseItems
+                .Where(i => i.CaseServiceId == row.Service.Id && i.Kind == ItemKinds.Labor)
+                .Select(i => new { i.Id, i.UnitPriceRials, i.DeletedAt })
+                .ToListAsync(ct);
+            var result = await SyncPrimaryLaborAsync(db, row.Case, row.Service, Guid.Empty, now, ct);
+            if (result is null) continue;
+            var wasMissing = before.All(i => i.DeletedAt != null)
+                             || before.All(i => i.UnitPriceRials != row.Service.AgreedPriceRials);
+            if (wasMissing || before.Count == 0) n++;
+        }
+        return n;
     }
 
     /// <summary>Cap preview as if primary labor already matched <paramref name="agreedPriceRials"/>.</summary>
