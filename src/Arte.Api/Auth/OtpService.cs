@@ -150,7 +150,11 @@ public sealed class OtpService(
     }
 
     /// <summary>An existing user with an active membership in any business, or a platform admin.</summary>
-    private Task<bool> IsKnownStaffAsync(string mobile, CancellationToken ct) =>
-        db.Users.AsNoTracking().AnyAsync(u => u.Mobile == mobile && (u.IsPlatformAdmin
-            || db.Memberships.IgnoreQueryFilters([ArteDbContext.TenantFilter]).Any(m => m.UserId == u.Id && m.IsActive)), ct);
+    private Task<bool> IsKnownStaffAsync(string mobile, CancellationToken ct)
+    {
+        // No tenant is selected while signing in, so look across businesses (tenant filter only; nothing else ignored).
+        var activeMembers = db.Memberships.IgnoreQueryFilters([ArteDbContext.TenantFilter]).Where(m => m.IsActive);
+        return db.Users.AsNoTracking().AnyAsync(u => u.Mobile == mobile
+            && (u.IsPlatformAdmin || activeMembers.Any(m => m.UserId == u.Id)), ct);
+    }
 }
