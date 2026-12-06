@@ -24,6 +24,10 @@ public sealed class OtpOptions
     public int ResendCooldownSeconds { get; set; } = 60;
     public int MaxPerMobilePerHour { get; set; } = 5;
     public int MaxPerIpPerHour { get; set; } = 20;
+    /// <summary>Across all mobiles: max OTP challenges started in any rolling 24h window.</summary>
+    public int MaxPerDayGlobal { get; set; } = 300;
+    /// <summary>Log a warning when the global 24h count reaches this (default: half of <see cref="MaxPerDayGlobal"/>).</summary>
+    public int WarnGlobalDailyAt { get; set; } = 150;
 }
 
 public sealed class SignupOptions

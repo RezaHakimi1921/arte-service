@@ -43,6 +43,16 @@ public sealed class OtpService(
             if (fromIp >= _otp.MaxPerIpPerHour) return OtpRequestResult.TooMany;
         }
 
+        var dayAgo = now.AddHours(-24);
+        var globalDay = await db.OtpChallenges.CountAsync(c => c.CreatedAt > dayAgo, ct);
+        if (globalDay >= _otp.MaxPerDayGlobal) return OtpRequestResult.TooMany;
+        if (globalDay >= _otp.WarnGlobalDailyAt)
+        {
+            logger.LogWarning(
+                "OTP global daily quota high: {Count}/{Max} in the last 24h ({Remaining} remaining)",
+                globalDay, _otp.MaxPerDayGlobal, Math.Max(0, _otp.MaxPerDayGlobal - globalDay));
+        }
+
         // With the log-only provider in production, codes go only to the listed numbers.
         // Everyone else gets the same answer, so the endpoint does not reveal who is listed.
         if (env.IsProduction() && sms.Name == "fake" && !smsOptions.Value.FakeAllowedMobiles.Contains(mobile))

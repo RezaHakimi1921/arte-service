@@ -54,6 +54,9 @@ public class ArteApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("RateLimits:SessionPerMinute", "100000");
         builder.UseSetting("RateLimits:GlobalPerMinute", "100000");
         builder.UseSetting("Otp:MaxPerIpPerHour", "100000");
+        // Shared factory runs hundreds of OTP logins; the production global cap has its own fixture.
+        builder.UseSetting("Otp:MaxPerDayGlobal", "100000");
+        builder.UseSetting("Otp:WarnGlobalDailyAt", "100000");
         // The survey sender runs on a timer in production; tests run it by hand with a chosen time.
         builder.UseSetting("Surveys:SenderEnabled", "false");
         builder.UseSetting("Storage:VideoTrashEnabled", "false");
