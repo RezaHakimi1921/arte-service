@@ -18,7 +18,10 @@ try {
 } catch {
   /* storage may be blocked */
 }
-applyTheme(saved === "dark" ? "dark" : "light", false);
+// The customer link (/t, /s) follows the customer's phone: they have no settings page (doc 44).
+const customerPage = /^\/[ts]\/[a-z0-9]{6,16}\/?$/.test(location.pathname);
+const phoneDark = typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
+applyTheme(customerPage ? (phoneDark ? "dark" : "light") : saved === "dark" ? "dark" : "light", false);
 
 // React 19 hands render errors here instead of to window.onerror.
 createRoot(document.getElementById("root")!, {

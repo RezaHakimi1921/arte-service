@@ -5,6 +5,7 @@ import { SubPage } from "./settings";
 import { StaffPayBlock } from "./staffPay";
 import { StarRow, scoreText } from "./survey";
 import { formatNumber } from "./ui";
+import { Skeleton } from "./design";
 
 type SurveyReport = {
   sent: number; responses: number; responseRatePercent: number | null; average: number | null; satisfiedPercent: number | null;
@@ -109,7 +110,7 @@ export function ReportsPage({ onBack, onReceivables, onOpenCase, canManageStaff 
       )}
       {subtitle && <p className="muted small">{subtitle}</p>}
       {error && <p className="error" role="alert">{error}</p>}
-      {!data && !error && <div className="splash" aria-busy="true" />}
+      {!data && !error && <Skeleton />}
       {data && (
         <>
           <div className="report-grid">

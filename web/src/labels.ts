@@ -79,7 +79,11 @@ const EVENT_TEXT: Record<string, (d: Record<string, unknown>) => string> = {
     ? `ردیف «${d.title}» بازگردانی شد`
     : `${ITEM_KIND[d.kind as string] ?? "ردیف"} ثبت شد: ${d.title}${d.quantity && Number(d.quantity) !== 1 ? ` × ${new Intl.NumberFormat("fa-IR").format(Number(d.quantity))}` : ""}${d.supplier === "customer" ? " (قطعه مشتری)" : ""}${d.status === "needed" ? " (هنوز نصب نشده)" : ""}`,
   "case.item_updated": (d) => `ردیف «${d.title}» ویرایش شد`,
-  "case.item_removed": (d) => `ردیف «${d.title}» حذف شد`,
+  "case.item_removed": (d) => `ردیف «${d.title}» حذف شد${d.source === "service_cancelled" ? " (با لغو خدمت)" : ""}`,
+  "case.service_added": (d) => `خدمت «${d.title}» اضافه شد`,
+  "case.service_removed": (d) =>
+    `خدمت «${d.title}» حذف شد${d.source === "requested_services" ? " (از درخواست مشتری)" : ""}${d.reason ? ` — دلیل: ${d.reason}` : ""}`,
+  "case.service_restored": (d) => `خدمت «${d.title}» بازگردانی شد`,
   "payment.recorded": (d) => `پرداخت ${tomanText(d.amountRials)} (${METHOD[d.method as string] ?? ""})${d.note ? ` — ${d.note}` : ""}`,
   "payment.voided": (d) => `پرداخت ${tomanText(d.amountRials)} باطل شد`,
   "survey.answered": (d) =>

@@ -7,6 +7,7 @@ import { ROLE_NAMES } from "./labels";
 import { BottomSheet, SelectField, SelectSheet, SheetOption } from "./sheet";
 import { AdminSmsPage, BranchSms } from "./smsAdmin";
 import { Field, MobileInput, NumberInput, formatNumber, toLatinDigits } from "./ui";
+import { Skeleton } from "./design";
 
 type Plan = { id: string; name: string; months: number; priceRials: number; isActive: boolean; sortOrder: number };
 type BusinessRow = {
@@ -136,7 +137,7 @@ function AdminList({ onBack, onOpen, onPlans, onSurvey, onCatalog, onSms, onBran
         ))}
       </div>
       {error && <p className="error" role="alert">{error}</p>}
-      {!rows && !error && <div className="splash" aria-busy="true" />}
+      {!rows && !error && <Skeleton />}
       {rows && shown.length === 0 && <p className="muted">کسب‌وکاری با این شرایط نیست.</p>}
       <div className="settings-list">
         {shown.map((b) => (
@@ -202,7 +203,7 @@ function AdminBusiness({ id, onBack }: { id: string; onBack: () => void }) {
   }
 
   if (error) return <AdminPage title="کسب‌وکار" back="فهرست" onBack={onBack}><p className="error" role="alert">{error}</p></AdminPage>;
-  if (!b) return <div className="splash" aria-busy="true" />;
+  if (!b) return <Skeleton />;
   const owner = b.members.find((m) => m.role === "owner");
   return (
     <AdminPage title={b.name} back="فهرست" onBack={onBack}>
@@ -333,7 +334,7 @@ function BusinessActivity({ id }: { id: string }) {
     api<Activity>(`/api/v1/admin/businesses/${id}/activity`).then(setA).catch((e) => setError(errorText(e)));
   }, [id]);
   if (error) return <p className="error" role="alert">{error}</p>;
-  if (!a) return <div className="splash" aria-busy="true" />;
+  if (!a) return <Skeleton />;
   const tiles: [string, string][] = [
     ["مشتری", formatNumber(a.customers)], ["پرونده", formatNumber(a.cases)], ["باز", formatNumber(a.openCases)],
     ["تحویل‌شده", formatNumber(a.delivered)], ["پذیرش ۳۰ روز اخیر", formatNumber(a.casesLast30Days)],
@@ -476,7 +477,7 @@ function AdminPlans({ onBack }: { onBack: () => void }) {
 
   return (
     <AdminPage title="پلن‌ها و قیمت‌ها" back="فهرست" onBack={onBack}>
-      {!plans ? <div className="splash" aria-busy="true" /> : (
+      {!plans ? <Skeleton /> : (
         <div className="settings-list">
           {plans.map((p) => (
             <button type="button" key={p.id} className={`settings-row${p.isActive ? "" : " inactive"}`} onClick={() => open(p)}>
@@ -547,7 +548,7 @@ function SurveyQuestions({ tenantId }: { tenantId?: string }) {
     }
   }
 
-  if (!rows) return <div className="splash small" aria-busy="true" />;
+  if (!rows) return <Skeleton variant="lines" count={3} />;
   return (
     <>
       {rows.length === 0 && <p className="muted small">سؤالی ثبت نشده است.</p>}
@@ -672,7 +673,7 @@ function AdminStandardCatalog({ onBack }: { onBack: () => void }) {
           <button type="button" key={g.key} role="radio" aria-checked={group === g.key} className={group === g.key ? "on" : ""} onClick={() => setGroup(g.key)}>{g.label}</button>
         ))}
       </div>
-      {!data ? <div className="splash" aria-busy="true" /> : (
+      {!data ? <Skeleton /> : (
         <>
           <h3>بسته‌های آماده</h3>
           <div className="settings-list">
@@ -865,7 +866,7 @@ function AdminBrands({ onBack, onOpen }: { onBack: () => void; onOpen: (id: stri
         <button className="primary" onClick={() => newBranch()}>+ شعبه‌ی جدید</button>
         <button onClick={() => { setBrandName(""); setErrors({}); setSheet("brand"); }}>+ برند</button>
       </div>
-      {!brands ? <div className="splash" aria-busy="true" /> : brands.length === 0 ? (
+      {!brands ? <Skeleton /> : brands.length === 0 ? (
         <p className="muted">هنوز برندی نیست. برای کسب‌وکاری که بیش از یک شعبه دارد، یک برند بسازید.</p>
       ) : brands.map((b) => (
         <section key={b.id}>

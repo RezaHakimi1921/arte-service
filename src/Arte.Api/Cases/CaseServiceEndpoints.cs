@@ -14,11 +14,13 @@ public static class CaseServiceEndpoints
 {
     private const long MaxRials = 100_000_000_000;
 
-    public sealed record CreateService(string? Title, string? Description, long? AgreedPriceRials, string? CatalogKey = null);
+    public sealed record CreateService(string? Title, string? Description, long? AgreedPriceRials, string? CatalogKey = null, Guid? CatalogItemId = null);
+    public sealed record CreateServices(List<CreateService>? Services);
     public sealed record PatchService(string? Title, string? Description, long? AgreedPriceRials, short? ProgressPercent, bool? ChecklistEnabled, JsonElement? Checklist, uint? Version, string? CatalogKey = null, bool ClearCatalogKey = false);
     public sealed record AssignServices(Guid[]? MembershipIds);
     public sealed record UnassignService(Guid MembershipId);
-    public sealed record ServiceStatus(string? Status, string? Reason, uint? Version);
+    public sealed record ServiceStatus(string? Status, string? Reason, uint? Version, string? ItemsAction = null);
+    public sealed record RestoreService(uint? Version);
     public sealed record RecordPerformer(Guid MembershipId, string? WorkNote);
     public sealed record VoidPerformer(string? Reason);
 
@@ -30,12 +32,14 @@ public static class CaseServiceEndpoints
 
         g.MapGet("/", ListAsync);
         g.MapPost("/", CreateAsync);
+        g.MapPost("/batch", CreateBatchAsync);
         g.MapGet("/assignable", AssignableAsync);
         g.MapGet("/{serviceId:guid}", DetailAsync);
         g.MapPatch("/{serviceId:guid}", PatchAsync);
         g.MapPost("/{serviceId:guid}/assign", AssignAsync);
         g.MapPost("/{serviceId:guid}/unassign", UnassignAsync);
         g.MapPost("/{serviceId:guid}/status", SetStatusAsync);
+        g.MapPost("/{serviceId:guid}/restore", RestoreAsync);
         g.MapPost("/{serviceId:guid}/performers", RecordPerformerAsync);
         g.MapPost("/{serviceId:guid}/performers/{performerId:guid}/void", VoidPerformerAsync);
 
@@ -78,46 +82,9 @@ public static class CaseServiceEndpoints
         if (!CaseServiceAccess.CanAddService(m, c))
             return Results.Problem(statusCode: 403, title: "اجازه ثبت خدمت را ندارید.");
 
-        var catalogKey = CaseServicePay.NormalizeCatalogKey(req.CatalogKey, out var catalogErr);
-        if (catalogErr is not null)
-            return Results.ValidationProblem(new Dictionary<string, string[]> { ["catalogKey"] = [catalogErr] });
-        var title = req.Title?.Trim() ?? "";
-        if (title.Length == 0 && catalogKey is not null)
-            title = Arte.Core.Tenancy.ServiceCatalog.ByKey[catalogKey].TitleFa;
-        if (title.Length is 0 or > 120)
-            return Results.ValidationProblem(new Dictionary<string, string[]> { ["title"] = ["عنوان خدمت لازم است (حداکثر ۱۲۰ حرف)."] });
-        if (req.Description is { Length: > 2000 })
-            return Results.ValidationProblem(new Dictionary<string, string[]> { ["description"] = ["حداکثر ۲۰۰۰ حرف."] });
-        if (req.AgreedPriceRials is < 0 or > MaxRials)
-            return Results.ValidationProblem(new Dictionary<string, string[]> { ["agreedPriceRials"] = ["مبلغ نامعتبر است."] });
-        catalogKey ??= CaseServicePay.TryResolveCatalogKeyFromTitle(title);
-
-        var now = clock.UtcNow;
-        var userId = me.RequiredUserId;
-        var sort = (await db.CaseServices.Where(s => s.CaseId == caseId).Select(s => (int?)s.SortOrder).MaxAsync(ct) ?? -1) + 1;
-        var svc = new CaseService
-        {
-            TenantId = c.TenantId,
-            CaseId = caseId,
-            Title = title,
-            CatalogKey = catalogKey,
-            WorkflowTemplateKey = ServiceWorkflowTemplates.ResolveForCatalogKey(catalogKey),
-            Description = NullIfEmpty(req.Description),
-            AgreedPriceRials = req.AgreedPriceRials,
-            SortOrder = sort,
-            CreatedAt = now,
-            CreatedBy = userId,
-            UpdatedAt = now,
-        };
-        db.CaseServices.Add(svc);
-        AddServiceEvent(db, c, svc, CaseServiceEventTypes.Created, userId, now, new { svc.Title, svc.CatalogKey, svc.AgreedPriceRials });
-        db.CaseEvents.Add(new CaseEvent
-        {
-            TenantId = c.TenantId, CaseId = c.Id, Type = CaseEventTypes.Updated, ActorUserId = userId, OccurredAt = now,
-            Data = JsonSerializer.SerializeToDocument(new { serviceCreated = svc.Title }, JsonOptions),
-        });
-        if (svc.AgreedPriceRials is > 0)
-            await CaseServiceInvoiceSync.SyncPrimaryLaborAsync(db, c, svc, userId, now, ct);
+        var (added, errors) = await AddServiceAsync(db, c, req, me.RequiredUserId, clock.UtcNow, ct);
+        if (errors is not null || added is null) return Results.ValidationProblem(errors ?? new Dictionary<string, string[]>());
+        var svc = added;
 
         return await SaveServiceOr409(db, ct, async () =>
         {
@@ -126,6 +93,108 @@ public static class CaseServiceEndpoints
             return Results.Created($"/api/v1/cases/{caseId}/services/{svc.Id}",
                 MapFull(svc, assignees, performers, m, c, hasAssign: false));
         });
+    }
+
+    /// <summary>Several services at once, typically picked from the shop's labor list (doc 45 §4). All or nothing.</summary>
+    private static async Task<IResult> CreateBatchAsync(Guid caseId, CreateServices req, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct)
+    {
+        var m = me.RequiredMembership;
+        var c = await FindCaseAsync(db, caseId, true, ct);
+        if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, m, c, ct)) return Results.NotFound();
+        if (!CaseServiceAccess.CanAddService(m, c))
+            return Results.Problem(statusCode: 403, title: "اجازه ثبت خدمت را ندارید.");
+        if (req.Services is not { Count: > 0 and <= 20 })
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["services"] = ["دست‌کم یک خدمت (حداکثر ۲۰)."] });
+
+        var now = clock.UtcNow;
+        var created = new List<CaseService>();
+        for (var i = 0; i < req.Services.Count; i++)
+        {
+            var (svc, errors) = await AddServiceAsync(db, c, req.Services[i], me.RequiredUserId, now, ct);
+            if (errors is not null || svc is null)
+                return Results.ValidationProblem((errors ?? new Dictionary<string, string[]>()).ToDictionary(e => $"services[{i}].{e.Key}", e => e.Value));
+            created.Add(svc);
+        }
+
+        return await SaveServiceOr409(db, ct, async () =>
+        {
+            var ids = created.Select(s => s.Id).ToList();
+            var assignees = await ActiveAssigneesByService(db, ids, ct);
+            var performers = await ActivePerformersByService(db, ids, m, ct);
+            return Results.Ok(created.Select(s => MapFull(s, assignees, performers, m, c, hasAssign: false)).ToList());
+        });
+    }
+
+    /// <summary>
+    /// Validates and adds one service (not saved). With <see cref="CreateService.CatalogItemId"/> the title and price come
+    /// from the shop's labor list and the invoice labor line keeps that catalog link. The title joins the requested list.
+    /// </summary>
+    private static async Task<(CaseService? Service, Dictionary<string, string[]>? Errors)> AddServiceAsync(
+        ArteDbContext db, Case c, CreateService req, Guid userId, DateTimeOffset now, CancellationToken ct)
+    {
+        static Dictionary<string, string[]> Err(string k, string v) => new() { [k] = [v] };
+
+        CatalogItem? catalogItem = null;
+        if (req.CatalogItemId is { } cid)
+        {
+            catalogItem = await db.CatalogItems.AsNoTracking().SingleOrDefaultAsync(x => x.Id == cid, ct);
+            if (catalogItem is null || !catalogItem.IsActive || catalogItem.Kind == ItemKinds.Part)
+                return (null, Err("catalogItemId", "اجرت انتخاب‌شده در فهرست قیمت پیدا نشد یا غیرفعال است."));
+        }
+
+        var catalogKey = CaseServicePay.NormalizeCatalogKey(req.CatalogKey, out var catalogErr);
+        if (catalogErr is not null) return (null, Err("catalogKey", catalogErr));
+        var title = req.Title?.Trim() ?? "";
+        if (title.Length == 0 && catalogItem is not null) title = catalogItem.Title.Trim();
+        if (title.Length == 0 && catalogKey is not null)
+            title = Arte.Core.Tenancy.ServiceCatalog.ByKey[catalogKey].TitleFa;
+        if (title.Length is 0 or > 120)
+            return (null, Err("title", "عنوان خدمت لازم است (حداکثر ۱۲۰ حرف)."));
+        if (req.Description is { Length: > 2000 }) return (null, Err("description", "حداکثر ۲۰۰۰ حرف."));
+        var price = req.AgreedPriceRials ?? (catalogItem is { DefaultPriceRials: > 0 } ? (long?)catalogItem.DefaultPriceRials : null);
+        if (price is < 0 or > MaxRials) return (null, Err("agreedPriceRials", "مبلغ نامعتبر است."));
+        catalogKey ??= CaseServicePay.TryResolveCatalogKeyFromTitle(title);
+
+        // A cancelled service with the same title comes back instead of a duplicate row.
+        var cancelled = await db.CaseServices
+            .Where(s => s.CaseId == c.Id && s.Title == title && s.Status == CaseServiceStatuses.Cancelled)
+            .OrderByDescending(s => s.UpdatedAt).FirstOrDefaultAsync(ct);
+        if (cancelled is not null)
+        {
+            if (req.AgreedPriceRials is not null || catalogItem is not null) cancelled.AgreedPriceRials = price;
+            await CaseServiceLifecycle.RestoreAsync(db, c, cancelled, "service_add", userId, now, ct);
+            return (cancelled, null);
+        }
+        if (db.CaseServices.Local.Any(s => s.CaseId == c.Id && s.Title == title && s.Status != CaseServiceStatuses.Cancelled)
+            || await db.CaseServices.AnyAsync(s => s.CaseId == c.Id && s.Title == title && s.Status != CaseServiceStatuses.Cancelled, ct))
+            return (null, Err("title", $"خدمت «{title}» قبلاً روی این پرونده ثبت شده است."));
+
+        var sortDb = await db.CaseServices.Where(s => s.CaseId == c.Id).Select(s => (int?)s.SortOrder).MaxAsync(ct) ?? -1;
+        var sortLocal = db.CaseServices.Local.Where(s => s.CaseId == c.Id).Select(s => (int?)s.SortOrder).Max() ?? -1;
+        var svc = new CaseService
+        {
+            TenantId = c.TenantId,
+            CaseId = c.Id,
+            Title = title,
+            CatalogKey = catalogKey,
+            WorkflowTemplateKey = ServiceWorkflowTemplates.ResolveForCatalogKey(catalogKey),
+            Description = NullIfEmpty(req.Description),
+            AgreedPriceRials = price,
+            SortOrder = Math.Max(sortDb, sortLocal) + 1,
+            CreatedAt = now,
+            CreatedBy = userId,
+            UpdatedAt = now,
+        };
+        db.CaseServices.Add(svc);
+        AddServiceEvent(db, c, svc, CaseServiceEventTypes.Created, userId, now, new { svc.Title, svc.CatalogKey, svc.AgreedPriceRials, CatalogItemId = catalogItem?.Id });
+        CaseServiceLifecycle.AddRequestedTitle(c, svc.Title);
+        CaseServiceLifecycle.AddCaseEvent(db, c, CaseEventTypes.ServiceAdded, userId, now, new { svc.Title, Source = catalogItem is null ? "manual" : "catalog" });
+        if (svc.AgreedPriceRials is > 0)
+        {
+            var labor = await CaseServiceInvoiceSync.SyncPrimaryLaborAsync(db, c, svc, userId, now, ct);
+            if (labor is not null && catalogItem is not null) labor.CatalogItemId = catalogItem.Id;
+        }
+        return (svc, null);
     }
 
     private static async Task<IResult> DetailAsync(Guid caseId, Guid serviceId, RequestUser me, ArteDbContext db, CancellationToken ct)
@@ -291,7 +360,8 @@ public static class CaseServiceEndpoints
     private static async Task<IResult> SetStatusAsync(Guid caseId, Guid serviceId, ServiceStatus req, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct)
     {
         var m = me.RequiredMembership;
-        var c = await FindCaseAsync(db, caseId, false, ct);
+        // Tracked: cancelling also removes the title from the case's requested list (doc 45).
+        var c = await FindCaseAsync(db, caseId, true, ct);
         if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, m, c, ct)) return Results.NotFound();
         var svc = await db.CaseServices.SingleOrDefaultAsync(s => s.Id == serviceId && s.CaseId == caseId, ct);
         if (svc is null) return Results.NotFound();
@@ -313,6 +383,16 @@ public static class CaseServiceEndpoints
             return Results.Problem(statusCode: 403, title: deny ?? "این تغییر وضعیت مجاز نیست.");
 
         if (status == svc.Status) return Results.Ok(await BuildServiceDetail(db, c, svc, m, hasAssign, ct));
+
+        if (status == CaseServiceStatuses.Cancelled)
+        {
+            if (!CaseServiceLifecycle.ItemsActions.IsValid(req.ItemsAction))
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["itemsAction"] = ["انتخاب کالاها نامعتبر است."] });
+            if (await CaseServiceLifecycle.CannotCancelAsync(db, svc, ct) is { } cannot)
+                return Results.Problem(statusCode: 409, title: cannot, extensions: new Dictionary<string, object?> { ["code"] = "service_wage_granted" });
+            await CaseServiceLifecycle.CancelAsync(db, c, svc, reason!, req.ItemsAction, "service", me.RequiredUserId, clock.UtcNow, ct);
+            return await SaveServiceOr409(db, ct, async () => Results.Ok(await BuildServiceDetail(db, c, svc, m, hasAssign, ct)));
+        }
 
         var from = svc.Status;
         var now = clock.UtcNow;
@@ -360,6 +440,25 @@ public static class CaseServiceEndpoints
     }
 
     private static bool Deny(string msg, out string? deny) { deny = msg; return false; }
+
+    /// <summary>Brings a cancelled service back (rule 1: soft delete always has a restore). Supervisors only.</summary>
+    private static async Task<IResult> RestoreAsync(Guid caseId, Guid serviceId, RestoreService req, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct)
+    {
+        var m = me.RequiredMembership;
+        var c = await FindCaseAsync(db, caseId, true, ct);
+        if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, m, c, ct)) return Results.NotFound();
+        var svc = await db.CaseServices.SingleOrDefaultAsync(s => s.Id == serviceId && s.CaseId == caseId, ct);
+        if (svc is null) return Results.NotFound();
+        if (!CaseServiceAccess.CanManageOnCase(m, c))
+            return Results.Problem(statusCode: 403, title: "فقط مسئول می‌تواند خدمت را بازگرداند.");
+        if (req.Version is { } ver && ver != svc.Version)
+            return Results.Problem(statusCode: 409, title: "خدمت هم‌زمان توسط شخص دیگری تغییر کرد. صفحه را تازه کنید.");
+        if (svc.Status != CaseServiceStatuses.Cancelled)
+            return Results.Problem(statusCode: 409, title: "این خدمت لغو نشده است.");
+        await CaseServiceLifecycle.RestoreAsync(db, c, svc, "service", me.RequiredUserId, clock.UtcNow, ct);
+        var hasAssign = await CaseServiceAccess.HasActiveAssignmentOnServiceAsync(db, m.Id, serviceId, ct);
+        return await SaveServiceOr409(db, ct, async () => Results.Ok(await BuildServiceDetail(db, c, svc, m, hasAssign, ct)));
+    }
 
     private static async Task<IResult> RecordPerformerAsync(Guid caseId, Guid serviceId, RecordPerformer req, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct)
     {
@@ -550,7 +649,14 @@ public static class CaseServiceEndpoints
             svc.Id, svc.Title, svc.CatalogKey, svc.WorkflowTemplateKey, svc.Description,
             svc.AgreedPriceRials,
             SaleRials = saleRials,
-            LinkedItemCount = linkedItems.Count,
+            LinkedItemCount = linkedItems.Count(i => i.DeletedAt == null),
+            // Parts and labor used in this service (doc 45 §7); amounts only for viewers who may see the price.
+            Items = linkedItems.Where(i => i.DeletedAt == null).OrderBy(i => i.AddedAt).Select(i => new
+            {
+                i.Id, i.Kind, i.Title, i.Quantity, i.Status, i.Supplier,
+                UnitPriceRials = seePrice ? (long?)i.UnitPriceRials : null,
+                LineTotalRials = seePrice ? (long?)i.LineTotalRials : null,
+            }),
             svc.Status, svc.ProgressPercent, svc.SortOrder, svc.ChecklistEnabled,
             Checklist = svc.Checklist?.RootElement,
             svc.Version, svc.CreatedAt, svc.UpdatedAt,

@@ -5,6 +5,8 @@ import { WAIT_REASONS, caseCode } from "./labels";
 import type { LicenseStatus } from "./license";
 import { StarRow, roundScore, scoreText } from "./survey";
 import { formatNumber } from "./ui";
+import { ServiceWork } from "./work";
+import { Skeleton } from "./design";
 
 const faScore = (n: number) => new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 1 }).format(roundScore(n));
 
@@ -73,7 +75,7 @@ export function HomeView({ name, license, canReports, canCreate, onOpen, onOpenS
     api<{ survey: Csat }>(`/api/v1/reports/summary?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`)
       .then((r) => setCsat(r.survey)).catch(() => {});
   }, [surveyEnabled, canReports]);
-  if (!inbox) return <div className="splash" aria-busy="true" />;
+  if (!inbox) return <Skeleton variant="cards" count={4} label="در حال بارگذاری خانه" />;
 
   const manager = inbox.role !== "technician";
   const st = inbox.stats;
@@ -173,6 +175,8 @@ export function HomeView({ name, license, canReports, canCreate, onOpen, onOpenS
               <div className="card-stack">{inbox.mine.map((c) => <CaseCard key={c.id} c={c} onOpen={onOpen} />)}</div>
             </section>
           )}
+
+          <ServiceWork manager={manager} onOpen={onOpen} />
 
           {manager && inbox.needsAction.length > 0 && (
             <section>

@@ -31,7 +31,7 @@ public static class CaseEndpoints
         string? Request, string? Diagnosis, int? OdometerKm, long? EstimatedAmountRials,
         DateTimeOffset? PromisedAt, string? CustodyStatus, Dictionary<string, string>? Intake,
         string[]? RequestedServices, short? FuelLevel, string? BodyStatus, string? BodyNotes, string[]? ReportedProblems,
-        string[]? RequestTypes = null);
+        string[]? RequestTypes = null, string? RemovedServicesItemsAction = null);
 
     public sealed record RunTransition(string? Reason, string? WaitReason, bool? AllowCredit, DateTimeOffset? CreditDueAt);
     public sealed record SetWait(string? WaitReason);
@@ -554,11 +554,36 @@ public static class CaseEndpoints
             else
                 requestTypes = normalized;
         }
+        if (!CaseServiceLifecycle.ItemsActions.IsValid(req.RemovedServicesItemsAction))
+            errors["removedServicesItemsAction"] = ["انتخاب کالاها نامعتبر است."];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
+
+        // Two-way list (doc 45): a title taken off the customer's request cancels its service on the case.
+        var removedServices = new List<CaseService>();
+        if (req.RequestedServices is not null)
+        {
+            var keep = new HashSet<string>(CleanServices(req.RequestedServices) ?? [], StringComparer.Ordinal);
+            var removedTitles = c.RequestedServices.Where(t => !keep.Contains(t)).Distinct(StringComparer.Ordinal).ToList();
+            if (removedTitles.Count > 0)
+            {
+                removedServices = await db.CaseServices
+                    .Where(s => s.CaseId == c.Id && s.Status != CaseServiceStatuses.Cancelled && removedTitles.Contains(s.Title))
+                    .ToListAsync(ct);
+                if (removedServices.Count > 0 && !CaseServiceAccess.CanManageOnCase(m, c))
+                    return Results.Problem(statusCode: 403, title: "حذف خدمت از درخواست فقط برای مسئول پرونده است.");
+                foreach (var svc in removedServices)
+                    if (await CaseServiceLifecycle.CannotCancelAsync(db, svc, ct) is { } cannot)
+                        return Results.Problem(statusCode: 409, title: cannot, extensions: new Dictionary<string, object?> { ["code"] = "service_wage_granted" });
+            }
+        }
 
         var changed = new Dictionary<string, object?>();
         if (req.Request is not null && req.Request.Trim() != c.Request) { c.Request = req.Request.Trim(); changed["request"] = c.Request; }
-        if (req.RequestedServices is not null) { c.RequestedServices = CleanServices(req.RequestedServices) ?? []; changed["requestedServices"] = c.RequestedServices; }
+        if (req.RequestedServices is not null)
+        {
+            var next = CleanServices(req.RequestedServices) ?? [];
+            if (!next.SequenceEqual(c.RequestedServices)) { c.RequestedServices = next; changed["requestedServices"] = c.RequestedServices; }
+        }
         if (req.ReportedProblems is not null) { c.ReportedProblems = CleanServices(req.ReportedProblems) ?? []; changed["reportedProblems"] = c.ReportedProblems; }
         if (requestTypes is not null && !requestTypes.SequenceEqual(c.RequestTypes)) { c.RequestTypes = requestTypes; changed["requestTypes"] = c.RequestTypes; }
         if (req.FuelLevel is not null && req.FuelLevel != c.FuelLevel) { c.FuelLevel = req.FuelLevel; changed["fuelLevel"] = c.FuelLevel; }
@@ -577,6 +602,9 @@ public static class CaseEndpoints
             AddEvent(db, c, CaseEventTypes.CustodyChanged, me.RequiredUserId, now, new { c.CustodyStatus });
         }
         if (changed.Count > 0) AddEvent(db, c, CaseEventTypes.Updated, me.RequiredUserId, now, changed);
+        foreach (var svc in removedServices)
+            await CaseServiceLifecycle.CancelAsync(db, c, svc, CaseServiceLifecycle.RemovedFromRequestReason,
+                req.RemovedServicesItemsAction, "requested_services", me.RequiredUserId, now, ct);
         // New requested-service titles become CaseService rows; existing rows are never rewritten/deleted here.
         if (changed.ContainsKey("requestedServices"))
             await CaseServiceSync.EnsureFromRequestedServicesAsync(db, c, c.RequestedServices, me.RequiredUserId, clock, ct);

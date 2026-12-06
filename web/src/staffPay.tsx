@@ -4,6 +4,7 @@ import { ROLE_NAMES, caseCode } from "./labels";
 import { useFeedback } from "./feedback";
 import { BottomSheet } from "./sheet";
 import { Field, NumberInput, formatNumber } from "./ui";
+import { Skeleton } from "./design";
 
 export type StaffPayRow = {
   membershipId: string; name: string; role: string;
@@ -64,7 +65,7 @@ export function StaffPayBlock({ from, to, canManage, onOpenCase }: {
       </>
     );
   }
-  if (!data) return <div className="splash" aria-busy="true" />;
+  if (!data) return <Skeleton />;
 
   const rows = data.staff.filter((s) =>
     s.cases > 0 || s.fixedSalaryRials > 0 || s.bonusRials > 0 || s.deductionRials > 0

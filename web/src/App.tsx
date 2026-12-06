@@ -22,6 +22,7 @@ import { FinancePage } from "./finance";
 import { AccountPage, AppearancePage, BusinessPage, ChecklistBindingsPage, CustomerPage, IntakeRulesPage, ROLE_NAMES, ServicesProfilePage, SettingsHome, StaffPage, type SettingsPage } from "./settings";
 import { CatalogView, ReceivablesView } from "./billing";
 import { Customers } from "./customers";
+import { Skeleton } from "./design";
 
 type Me = {
   id: string;
@@ -97,7 +98,7 @@ function AdminRoot() {
     signIn(null);
   }
 
-  if (state === "boot") return <div className="splash" aria-busy="true" />;
+  if (state === "boot") return <Skeleton />;
   if (state === "login") return <Login onDone={signIn} />;
   if (state === "denied")
     return (
@@ -178,7 +179,7 @@ function ShopApp() {
       .finally(() => setBooting(false));
   }
 
-  if (booting) return <div className="splash" aria-busy="true" />;
+  if (booting) return <Skeleton />;
   if (bootDown) return <ServerUpgrading onBack={boot} />;
   if (bootError)
     return (

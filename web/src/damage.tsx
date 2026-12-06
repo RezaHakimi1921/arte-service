@@ -3,6 +3,7 @@ import { api, ApiError } from "./api";
 import { useFeedback } from "./feedback";
 import { BottomSheet, SelectField, SelectSheet, SheetOption } from "./sheet";
 import { Field, NumberInput, formatNumber, onlyDigits, toLatinDigits } from "./ui";
+import { Skeleton } from "./design";
 
 export type DamageMedia = { id: string; isVideo: boolean };
 export type CustomerDamage = {
@@ -258,7 +259,7 @@ export function CustomerDamageSection({ caseId, canManage, caseAssigneeId, onCha
   }
 
   if (customers === null || losses === null) {
-    return <p className="muted splash" aria-busy="true">در حال بارگذاری خسارت‌ها…</p>;
+    return <Skeleton variant="lines" count={4} label="در حال بارگذاری خسارت‌ها…" />;
   }
 
   const empty = customers.length === 0 && losses.length === 0;

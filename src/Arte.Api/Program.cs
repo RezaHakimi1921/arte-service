@@ -213,6 +213,7 @@ app.MapCustomers();
 app.MapWorkflows();
 app.MapCases();
 app.MapCaseServices();
+app.MapServiceWork();
 Arte.Api.Cases.DamageEndpoints.MapDamage(app);
 app.MapBilling();
 Arte.Api.Billing.StandardCatalogEndpoints.MapStandardCatalog(app);

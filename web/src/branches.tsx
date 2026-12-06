@@ -3,6 +3,7 @@ import { api, ApiError, type Session } from "./api";
 import { ROLE_NAMES } from "./labels";
 import type { LicenseStatus } from "./license";
 import { formatNumber } from "./ui";
+import { Skeleton } from "./design";
 
 type Branch = {
   id: string; name: string; brand: string | null; role: string; isActive: boolean; license: LicenseStatus;
@@ -51,7 +52,7 @@ export function BranchesHome({ name, currentId, onPick, onSignOut, onClose }: {
           : <button type="button" className="link" onClick={onSignOut}>خروج</button>}
       </header>
       {error && <p className="error" role="alert">{error}</p>}
-      {!rows && !error && <div className="splash" aria-busy="true" />}
+      {!rows && !error && <Skeleton />}
       {groups.map((g) => (
         <section key={g} className="branch-group">
           {g && <h2 className="branch-brand">{g}</h2>}
