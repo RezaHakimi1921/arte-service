@@ -24,6 +24,28 @@ public static class TenantEndpoints
         string? MapGoogleUrl = null, string? MapWazeUrl = null, string? MapBaladUrl = null, bool? SmsOnWaitingPart = null, bool? SmsToMasterOnFinished = null,
         string[]? OfferedServiceKeys = null);
 
+    /// <summary>Rejects obvious URL / long-digit patterns in a user-supplied shop name (SMS phishing).</summary>
+    internal static bool ShopNameLooksLikePhishing(string name)
+    {
+        if (name.Contains("http://", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("https://", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("www.", StringComparison.OrdinalIgnoreCase))
+            return true;
+        var lower = name.ToLowerInvariant();
+        if (lower.Contains(".com") || lower.Contains(".ir") || lower.Contains(".net"))
+            return true;
+        var run = 0;
+        foreach (var c in name)
+        {
+            if (c is (>= '0' and <= '9') or (>= '\u06f0' and <= '\u06f9') or (>= '\u0660' and <= '\u0669'))
+            {
+                if (++run >= 8) return true;
+            }
+            else run = 0;
+        }
+        return false;
+    }
+
     /// <summary>An https link on the app's own domain (or a subdomain), up to 300 characters: it is shown to customers, so nothing else is accepted.</summary>
     internal static bool ValidMapUrl(string url, string[] hosts) =>
         url.Length <= 300 && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps
@@ -256,6 +278,8 @@ public static class TenantEndpoints
 
             // The business name is optional at sign-up; it can be changed later in Settings.
             var name = req.Name?.Trim();
+            if (!string.IsNullOrEmpty(name) && ShopNameLooksLikePhishing(name))
+                errors["name"] = ["نام کسب‌وکار نباید لینک یا آدرس اینترنتی باشد."];
             // Empty → named from the offered-service domains + owner's family name; editable in Settings.
             if (string.IsNullOrEmpty(name) && !string.IsNullOrEmpty(ownerName) && offered is not null)
                 name = $"{ServiceCatalog.DefaultShopPrefix(offered)} {ownerName.Split(' ', StringSplitOptions.RemoveEmptyEntries)[^1]}";
@@ -287,7 +311,7 @@ public static class TenantEndpoints
             {
                 tenant.Id, tenant.Name,
                 TrialCaseLimit = Arte.Core.Licensing.LicensePolicy.TrialCaseLimit,
-                SignupSmsCreditToman = Arte.Core.Licensing.LicensePolicy.SignupSmsCreditToman,
+                SignupSmsCreditParts = Arte.Core.Licensing.LicensePolicy.SignupSmsCreditParts,
             });
         }).RequireAuthorization().RequireRateLimiting("auth");
     }
@@ -352,19 +376,15 @@ public static class TenantEndpoints
         sp.GetRequiredService<Audit>().Record("tenant.created", tenant.Id, ownerUserId, tenant.Name);
         await db.SaveChangesAsync(ct);
 
-        // Starter SMS credit so the free 15 cases can notify customers (about 30٬000 toman at the sale rate).
+        // Starter SMS parts so trial cases can notify customers (fixed gift, not a toman conversion).
         // Integration tests fund wallets themselves and assert exact balances — skip the gift there.
         if (!sp.GetRequiredService<IHostEnvironment>().IsEnvironment("Testing"))
         {
             try
             {
                 var wallet = sp.GetRequiredService<Arte.Api.Sms.SmsWalletService>();
-                var status = await wallet.StatusAsync(ct);
-                var parts = Arte.Api.Sms.SmsWalletService.PartsFor(
-                    Arte.Core.Licensing.LicensePolicy.SignupSmsCreditToman * 10, status.SalePricePerPartRial);
-                if (parts > 0)
-                    await wallet.CreditBranchAsync(tenant.Id, parts, Arte.Core.Licensing.LicensePolicy.SignupSmsCreditToman * 10,
-                        "شارژ شروع ثبت‌نام", null, ct);
+                await wallet.CreditBranchAsync(tenant.Id, Arte.Core.Licensing.LicensePolicy.SignupSmsCreditParts, null,
+                    "شارژ شروع ثبت‌نام", null, ct);
             }
             catch (Arte.Api.Sms.SmsWalletException ex)
             {

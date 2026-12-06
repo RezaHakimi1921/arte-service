@@ -64,7 +64,10 @@ public static class LicensePolicy
     public const int TrialDays = 14;
     /// <summary>Free cases a new shop may open before buying a licence (sample cases do not count).</summary>
     public const int TrialCaseLimit = 15;
-    /// <summary>SMS credit granted at sign-up, in toman (converted to parts at the sale price).</summary>
+    /// <summary>SMS parts granted at sign-up (fixed gift; not derived from toman).</summary>
+    public const long SignupSmsCreditParts = 100;
+    /// <summary>Legacy toman figure for docs; signup uses <see cref="SignupSmsCreditParts"/>.</summary>
+    [Obsolete("Signup grants parts via SignupSmsCreditParts, not a toman conversion.")]
     public const long SignupSmsCreditToman = 30_000;
     public const int ExpiringDays = 3;
 

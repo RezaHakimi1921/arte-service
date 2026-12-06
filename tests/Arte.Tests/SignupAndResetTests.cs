@@ -1,3 +1,4 @@
+using Arte.Core.Licensing;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -28,12 +29,40 @@ public sealed class SignupAndResetTests(ArteApiFactory api)
         Assert.Equal(HttpStatusCode.Created, res.StatusCode);
         var tenant = await res.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("موتورسازی رضایی", tenant.GetProperty("name").GetString());
+        Assert.Equal(LicensePolicy.TrialCaseLimit, tenant.GetProperty("trialCaseLimit").GetInt32());
+        Assert.Equal(LicensePolicy.SignupSmsCreditParts, tenant.GetProperty("signupSmsCreditParts").GetInt64());
 
         var session = await (await client.PostAsJsonAsync("/api/v1/auth/select-tenant", new { tenantId = tenant.GetProperty("id").GetGuid() }))
             .Content.ReadFromJsonAsync<JsonElement>();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.GetProperty("accessToken").GetString());
         var me = await client.GetFromJsonAsync<JsonElement>("/api/v1/me");
         Assert.Equal("علی رضایی", me.GetProperty("displayName").GetString());
+    }
+
+    [Fact]
+    public async Task Sign_up_rejects_a_phishing_business_name()
+    {
+        var (client, _) = await api.LoginAsync(ArteApiFactory.NewMobile());
+        var res = await client.PostAsJsonAsync("/api/v1/tenants", new
+        {
+            ownerName = "علی رضایی",
+            name = "فروشگاه https://evil.com",
+            serviceKeys = new[] { "moto.periodic" },
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        Assert.Contains("name", await res.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Otp_request_for_a_new_mobile_returns_accepted_without_enumeration_hints()
+    {
+        var client = api.Client();
+        var res = await client.PostAsJsonAsync("/api/v1/auth/otp/request", new { mobile = ArteApiFactory.NewMobile() });
+        Assert.Equal(HttpStatusCode.Accepted, res.StatusCode);
+        var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(body.TryGetProperty("expiresInSeconds", out _));
+        Assert.True(body.TryGetProperty("codeLength", out _));
+        Assert.True(body.TryGetProperty("resendInSeconds", out _));
     }
 
     private async Task<string> CodeFor(HttpClient client, string mobile)
