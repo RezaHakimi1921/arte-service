@@ -221,25 +221,52 @@ public static class FinanceEndpoints
         app.MapPost("/api/v1/customer-receipts/{id:guid}/approve", async (Guid id, ApproveInput req, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct) =>
         {
             var m = me.RequiredMembership;
-            var r = await db.CustomerReceipts.SingleOrDefaultAsync(x => x.Id == id, ct);
-            if (r is null) return Results.NotFound();
-            var c = await db.Cases.SingleOrDefaultAsync(x => x.Id == r.CaseId, ct);
-            if (c is null || !CaseAccess.CanSee(m, c)) return Results.NotFound();
-            if (!m.Has(Permissions.PaymentsRecord)) return Results.Problem(statusCode: 403, title: "ثبت پرداخت برای شما فعال نیست.");
-            if (r.Status != ReceiptStatuses.Pending) return Results.Problem(statusCode: 409, title: "این رسید قبلاً بررسی شده است.");
-            var amount = req.AmountRials ?? r.ClaimedRials;
-            if (amount is not > 0 || amount > 100_000_000_000)
+            var amountHint = req.AmountRials;
+            if (amountHint is <= 0 or > 100_000_000_000)
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["amountRials"] = ["مبلغ پرداخت را وارد کنید."] });
             if (req.Note is { Length: > 200 }) return Results.ValidationProblem(new Dictionary<string, string[]> { ["note"] = ["حداکثر ۲۰۰ حرف."] });
+
+            // Lock receipt then case so two concurrent approves cannot each create a Payment.
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await db.Database.ExecuteSqlAsync($"""SELECT 1 FROM "CustomerReceipts" WHERE "Id" = {id} FOR UPDATE""", ct);
+            var r = await db.CustomerReceipts.SingleOrDefaultAsync(x => x.Id == id, ct);
+            if (r is null) { await tx.RollbackAsync(ct); return Results.NotFound(); }
+            await db.Database.ExecuteSqlAsync($"""SELECT 1 FROM "Cases" WHERE "Id" = {r.CaseId} FOR UPDATE""", ct);
+            var c = await db.Cases.SingleOrDefaultAsync(x => x.Id == r.CaseId, ct);
+            // Same visibility leak-prevention as before: other tenants / outsiders see 404, not 403.
+            if (c is null || !CaseAccess.CanSee(m, c)) { await tx.RollbackAsync(ct); return Results.NotFound(); }
+            if (!m.Has(Permissions.PaymentsRecord))
+            {
+                await tx.RollbackAsync(ct);
+                return Results.Problem(statusCode: 403, title: "ثبت پرداخت برای شما فعال نیست.");
+            }
+            if (r.Status != ReceiptStatuses.Pending)
+            {
+                await tx.RollbackAsync(ct);
+                return Results.Problem(statusCode: 409, title: "این رسید قبلاً بررسی شده است.");
+            }
+
+            var amount = amountHint ?? r.ClaimedRials;
+            if (amount is not > 0 || amount > 100_000_000_000)
+            {
+                await tx.RollbackAsync(ct);
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["amountRials"] = ["مبلغ پرداخت را وارد کنید."] });
+            }
 
             var bill = CaseMoney.Of(
                 await db.CaseItems.AsNoTracking().Where(i => i.CaseId == c.Id).ToListAsync(ct),
                 await db.Payments.AsNoTracking().Where(p => p.CaseId == c.Id).ToListAsync(ct));
             if (bill.TotalRials > 0 && bill.BalanceRials <= 0)
+            {
+                await tx.RollbackAsync(ct);
                 return Results.Problem(statusCode: 409, title: "این صورت‌حساب تسویه شده؛ پرداخت تازه از رسید ثبت نمی‌شود.");
+            }
             if (bill.TotalRials > 0 && amount > bill.BalanceRials)
+            {
+                await tx.RollbackAsync(ct);
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["amountRials"] = ["مبلغ از مانده قابل پرداخت بیشتر است."] },
                     extensions: new Dictionary<string, object?> { ["code"] = "over_balance" });
+            }
 
             var now = clock.UtcNow;
             var attachment = await db.CaseAttachments.SingleAsync(a => a.Id == r.AttachmentId, ct);
@@ -262,6 +289,7 @@ public static class FinanceEndpoints
                 Data = JsonSerializer.SerializeToDocument(new { status = r.Status }, Json),
             });
             await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
             return Results.NoContent();
         }).RequireTenant();
 

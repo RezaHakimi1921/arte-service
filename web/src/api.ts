@@ -89,7 +89,7 @@ async function fetchOrOffline(input: string, init: RequestInit): Promise<Respons
 }
 
 /** Authenticated request; refreshes the access token once on a 401. A FormData body is sent as multipart. */
-async function authorized(path: string, init: { method?: string; body?: unknown }): Promise<Response> {
+async function authorized(path: string, init: { method?: string; body?: unknown; headers?: Record<string, string> }): Promise<Response> {
   const form = init.body instanceof FormData;
   const send = () =>
     fetchOrOffline(path, {
@@ -98,6 +98,7 @@ async function authorized(path: string, init: { method?: string; body?: unknown 
       headers: {
         ...(init.body === undefined || form ? {} : { "Content-Type": "application/json" }),
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        ...(init.headers ?? {}),
       },
       body: init.body === undefined ? undefined : form ? (init.body as FormData) : JSON.stringify(init.body),
     });
@@ -115,7 +116,7 @@ async function authorized(path: string, init: { method?: string; body?: unknown 
   return res;
 }
 
-export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<T> {
   return parse(await authorized(path, init)) as Promise<T>;
 }
 

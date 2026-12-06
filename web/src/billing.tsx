@@ -368,7 +368,11 @@ export function BillingSection({ caseId, billing, onChange, canAssignLabor, payS
       </BottomSheet>
 
       <PaymentSheet open={paying} caseId={caseId} requireReceipt={billing.requireTransferReceipt} terminals={billing.terminals ?? []} cards={billing.cards ?? []} suggested={Math.max(0, m.balanceRials)} busy={busy} onClose={() => setPaying(false)}
-        onSave={(body) => run(async () => { const b = await api<Billing>(`/api/v1/cases/${caseId}/payments`, { body }); setPaying(false); return b; }, "پرداخت ثبت شد")} />
+        onSave={(body, idempotencyKey) => run(async () => {
+          const b = await api<Billing>(`/api/v1/cases/${caseId}/payments`, { body, headers: { "Idempotency-Key": idempotencyKey } });
+          setPaying(false);
+          return b;
+        }, "پرداخت ثبت شد")} />
     </>
   );
 }
@@ -956,7 +960,7 @@ function ItemSheet({ open, kind: initialKind, item, canSeeCost, canAssignLabor, 
 function PaymentSheet({ open, caseId, requireReceipt, terminals, cards, suggested, busy, onClose, onSave }: {
   open: boolean; caseId: string; requireReceipt: boolean; suggested: number; busy: boolean; onClose: () => void;
   terminals: { id: string; name: string; bank: string | null }[]; cards: { id: string; cardNumber: string; holderName: string; bank: string | null }[];
-  onSave: (body: { amountRials: number; method: string; note?: string; receiptId?: string; terminalId?: string; cardId?: string }) => void;
+  onSave: (body: { amountRials: number; method: string; note?: string; receiptId?: string; terminalId?: string; cardId?: string }, idempotencyKey: string) => void;
 }) {
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState("card");
@@ -966,6 +970,7 @@ function PaymentSheet({ open, caseId, requireReceipt, terminals, cards, suggeste
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<{ id: string; url: string } | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
 
   useEffect(() => {
     if (!open) return;
@@ -976,6 +981,7 @@ function PaymentSheet({ open, caseId, requireReceipt, terminals, cards, suggeste
     setNote("");
     setError(null);
     setReceipt(null);
+    setIdempotencyKey(crypto.randomUUID());
   }, [open, suggested]);
 
   async function upload(files: FileList | null) {
@@ -1003,7 +1009,7 @@ function PaymentSheet({ open, caseId, requireReceipt, terminals, cards, suggeste
     if (!amount) { setError("مبلغ را وارد کنید."); return; }
     if (needsReceipt && !receipt) { setError("برای کارت به کارت، عکس رسید را بارگذاری کنید."); return; }
     onSave({ amountRials: toRials(amount), method, note: note.trim() || undefined, receiptId: receipt?.id,
-      terminalId: method === "card" && terminalId ? terminalId : undefined, cardId: method === "transfer" && cardId ? cardId : undefined });
+      terminalId: method === "card" && terminalId ? terminalId : undefined, cardId: method === "transfer" && cardId ? cardId : undefined }, idempotencyKey);
   }
 
   return (
