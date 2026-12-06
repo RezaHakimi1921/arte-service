@@ -45,7 +45,10 @@ public sealed class OtpService(
 
         var dayAgo = now.AddHours(-24);
         var globalDay = await db.OtpChallenges.CountAsync(c => c.CreatedAt > dayAgo, ct);
-        if (globalDay >= _otp.MaxPerDayGlobal) return OtpRequestResult.TooMany;
+        // The daily cap guards the central balance against SMS pumping with random numbers. People who already work
+        // in a business (or platform admins) are never locked out by it: otherwise ~300 junk requests would stop
+        // every shop from signing in for a day. They stay limited per mobile and per IP above.
+        if (globalDay >= _otp.MaxPerDayGlobal && !await IsKnownStaffAsync(mobile, ct)) return OtpRequestResult.TooMany;
         if (globalDay >= _otp.WarnGlobalDailyAt)
         {
             logger.LogWarning(
@@ -145,4 +148,9 @@ public sealed class OtpService(
         using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(_otp.Pepper));
         return Convert.ToHexStringLower(hmac.ComputeHash(Encoding.UTF8.GetBytes($"{mobile}:{code}")));
     }
+
+    /// <summary>An existing user with an active membership in any business, or a platform admin.</summary>
+    private Task<bool> IsKnownStaffAsync(string mobile, CancellationToken ct) =>
+        db.Users.AsNoTracking().AnyAsync(u => u.Mobile == mobile && (u.IsPlatformAdmin
+            || db.Memberships.IgnoreQueryFilters([ArteDbContext.TenantFilter]).Any(m => m.UserId == u.Id && m.IsActive)), ct);
 }
