@@ -504,8 +504,13 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
         {
             e.Property(x => x.Method).HasMaxLength(20);
             e.Property(x => x.Note).HasMaxLength(300);
+            e.Property(x => x.IdempotencyKey).HasMaxLength(64);
             e.HasIndex(x => new { x.TenantId, x.CaseId });
             e.HasIndex(x => new { x.TenantId, x.PaidAt });
+            // One active payment per client key; voided rows keep the key so history is readable but do not block reuse.
+            e.HasIndex(x => new { x.TenantId, x.IdempotencyKey })
+                .IsUnique()
+                .HasFilter("\"IdempotencyKey\" IS NOT NULL AND \"DeletedAt\" IS NULL");
             e.HasOne<Case>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Customer>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
         });
@@ -559,6 +564,10 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
             e.Property(x => x.Status).HasMaxLength(12);
             e.Property(x => x.ReviewNote).HasMaxLength(200);
             e.HasIndex(x => new { x.CaseId, x.Status });
+            // One payment per approved receipt — DB safety net if two approves race past the status check.
+            e.HasIndex(x => x.PaymentId)
+                .IsUnique()
+                .HasFilter("\"PaymentId\" IS NOT NULL");
         });
         b.Entity<PushSubscription>(e =>
         {

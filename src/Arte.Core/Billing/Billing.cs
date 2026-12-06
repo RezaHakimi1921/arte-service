@@ -110,6 +110,11 @@ public sealed class Payment : ITenantOwned, ISoftDeletable
     /// <summary>Card reader used (method card) or the shop card paid into (method transfer); optional.</summary>
     public Guid? TerminalId { get; set; }
     public Guid? CardId { get; set; }
+    /// <summary>
+    /// Client-supplied key so a retried POST (weak network / double tap) does not create a second payment.
+    /// Unique per tenant while the payment is active (see partial index).
+    /// </summary>
+    public string? IdempotencyKey { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
     public Guid? DeletedBy { get; set; }
 }

@@ -353,6 +353,10 @@ namespace Arte.Core.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("PaymentId")
+                        .IsUnique()
+                        .HasFilter("\"PaymentId\" IS NOT NULL");
+
                     b.HasIndex("CaseId", "Status");
 
                     b.ToTable("CustomerReceipts");
@@ -433,6 +437,10 @@ namespace Arte.Core.Data.Migrations
                     b.Property<Guid?>("DeletedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("Method")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -466,6 +474,10 @@ namespace Arte.Core.Data.Migrations
                     b.HasIndex("TerminalId");
 
                     b.HasIndex("TenantId", "CaseId");
+
+                    b.HasIndex("TenantId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasFilter("\"IdempotencyKey\" IS NOT NULL AND \"DeletedAt\" IS NULL");
 
                     b.HasIndex("TenantId", "PaidAt");
 

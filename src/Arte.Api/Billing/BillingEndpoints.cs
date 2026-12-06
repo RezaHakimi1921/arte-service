@@ -8,6 +8,7 @@ using Arte.Core.Data;
 using Arte.Core.Identity;
 using Arte.Core.Workflows;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Arte.Api.Billing;
 
@@ -21,7 +22,7 @@ public static class BillingEndpoints
 
     public sealed record BatchInput(List<ItemInput>? Lines, string? Package);
 
-    public sealed record PaymentInput(long? AmountRials, string? Method, string? Note, DateTimeOffset? PaidAt, Guid? ReceiptId = null, Guid? TerminalId = null, Guid? CardId = null);
+    public sealed record PaymentInput(long? AmountRials, string? Method, string? Note, DateTimeOffset? PaidAt, Guid? ReceiptId = null, Guid? TerminalId = null, Guid? CardId = null, string? IdempotencyKey = null);
 
     public sealed record CatalogInput(string? Kind, string? Title, long? DefaultPriceRials, long? DefaultCostRials, int? DefaultWarrantyDays, bool? IsActive);
 
@@ -277,7 +278,7 @@ public static class BillingEndpoints
 
     // ───────── payments ─────────
 
-    private static async Task<IResult> AddPaymentAsync(Guid caseId, PaymentInput req, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct)
+    private static async Task<IResult> AddPaymentAsync(Guid caseId, PaymentInput req, HttpRequest http, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct)
     {
         var m = me.RequiredMembership;
         var c = await db.Cases.SingleOrDefaultAsync(x => x.Id == caseId, ct);
@@ -298,23 +299,47 @@ public static class BillingEndpoints
         if (req.Note is { Length: > 300 }) errors["note"] = ["حداکثر ۳۰۰ حرف."];
         var now = clock.UtcNow;
         if (req.PaidAt is { } at && (at > now.AddMinutes(5) || at < now.AddYears(-1))) errors["paidAt"] = ["تاریخ پرداخت نامعتبر است."];
+
+        var idem = NormalizeIdempotencyKey(req.IdempotencyKey, http);
+        if (idem is { Length: > 64 }) errors["idempotencyKey"] = ["کلید یکتایی پرداخت حداکثر ۶۴ حرف است."];
+        if (errors.Count > 0) return Results.ValidationProblem(errors);
+
+        // Serialize payment writes on this case: two full-balance POSTs must not both pass the balance check.
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlAsync($"""SELECT 1 FROM "Cases" WHERE "Id" = {caseId} FOR UPDATE""", ct);
+
+        if (idem is { Length: > 0 })
+        {
+            var prior = await db.Payments.AsNoTracking()
+                .FirstOrDefaultAsync(p => p.TenantId == c.TenantId && p.IdempotencyKey == idem && p.DeletedAt == null, ct);
+            if (prior is not null)
+            {
+                await tx.CommitAsync(ct);
+                return Results.Created($"/api/v1/cases/{c.Id}/payments/{prior.Id}", await MoneyView(db, c.Id, m, ct));
+            }
+        }
+
         // Invoice already settled (or overpaid): no new payment. Prepayment before any line (Total==0) stays allowed.
         var money = CaseMoney.Of(
             await db.CaseItems.AsNoTracking().Where(i => i.CaseId == c.Id).ToListAsync(ct),
             await db.Payments.AsNoTracking().Where(p => p.CaseId == c.Id).ToListAsync(ct));
         string? moneyCode = null;
+        var moneyErrors = new Dictionary<string, string[]>();
         if (money.TotalRials > 0 && money.BalanceRials <= 0)
         {
-            errors["amountRials"] = ["این صورت‌حساب تسویه شده؛ پرداخت تازه ثبت نمی‌شود."];
+            moneyErrors["amountRials"] = ["این صورت‌حساب تسویه شده؛ پرداخت تازه ثبت نمی‌شود."];
             moneyCode = "invoice_settled";
         }
         else if (money.TotalRials > 0 && req.AmountRials is { } amt && amt > money.BalanceRials)
         {
-            errors["amountRials"] = ["مبلغ از مانده قابل پرداخت بیشتر است."];
+            moneyErrors["amountRials"] = ["مبلغ از مانده قابل پرداخت بیشتر است."];
             moneyCode = "over_balance";
         }
-        if (errors.Count > 0)
-            return Results.ValidationProblem(errors, extensions: moneyCode is null ? null : new Dictionary<string, object?> { ["code"] = moneyCode });
+        if (moneyErrors.Count > 0)
+        {
+            await tx.RollbackAsync(ct);
+            return Results.ValidationProblem(moneyErrors, extensions: moneyCode is null ? null : new Dictionary<string, object?> { ["code"] = moneyCode });
+        }
 
         var payment = new Payment
         {
@@ -322,12 +347,38 @@ public static class BillingEndpoints
             PaidAt = (req.PaidAt ?? now).ToUniversalTime(), RecordedBy = me.RequiredUserId,
             Note = string.IsNullOrWhiteSpace(req.Note) ? null : req.Note.Trim(),
             ReceiptId = req.ReceiptId, TerminalId = req.TerminalId, CardId = req.CardId,
+            IdempotencyKey = idem,
         };
         db.Payments.Add(payment);
         AddEvent(db, c, CaseEventTypes.PaymentRecorded, me.RequiredUserId, now, new { payment.AmountRials, payment.Method, payment.Note, Receipt = payment.ReceiptId != null });
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        catch (DbUpdateException ex) when (idem is not null && IsUniqueViolation(ex))
+        {
+            await tx.RollbackAsync(ct);
+            var prior = await db.Payments.AsNoTracking()
+                .FirstOrDefaultAsync(p => p.TenantId == c.TenantId && p.IdempotencyKey == idem && p.DeletedAt == null, ct);
+            if (prior is not null)
+                return Results.Created($"/api/v1/cases/{c.Id}/payments/{prior.Id}", await MoneyView(db, c.Id, m, ct));
+            throw;
+        }
         return Results.Created($"/api/v1/cases/{c.Id}/payments/{payment.Id}", await MoneyView(db, c.Id, m, ct));
     }
+
+    /// <summary>Header wins over body; empty/whitespace means unused.</summary>
+    private static string? NormalizeIdempotencyKey(string? fromBody, HttpRequest http)
+    {
+        var fromHeader = http.Headers.TryGetValue("Idempotency-Key", out var values) ? values.ToString() : null;
+        var raw = !string.IsNullOrWhiteSpace(fromHeader) ? fromHeader : fromBody;
+        var key = raw?.Trim();
+        return string.IsNullOrEmpty(key) ? null : key;
+    }
+
+    private static bool IsUniqueViolation(DbUpdateException ex) =>
+        ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
 
     /// <summary>A wrong payment is voided (soft), never erased: the timeline keeps both events.</summary>
     private static async Task<IResult> VoidPaymentAsync(Guid caseId, Guid paymentId, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct)
