@@ -4,6 +4,7 @@ import { useFeedback } from "./feedback";
 import { jalaliDate } from "./license";
 import { BottomSheet, SheetOption } from "./sheet";
 import { Field, NumberInput, formatNumber } from "./ui";
+import { Skeleton } from "./design";
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : "خطا در ارتباط با سرور");
 const toman = (rials: number) => `${formatNumber(Math.round(rials / 10))} تومان`;
@@ -90,7 +91,7 @@ export function AdminSmsPage({ onBack, onOpen }: { onBack: () => void; onOpen: (
   }
 
   if (error) return <section className="admin"><button className="link back" onClick={onBack}>→ فهرست</button><p className="error" role="alert">{error}</p></section>;
-  if (!data) return <div className="splash" aria-busy="true" />;
+  if (!data) return <Skeleton />;
   const s = data.status;
   const r = data.report;
   const body = { parts: parts ? Number(parts) : undefined, amountRial: amount ? Number(amount) * 10 : undefined, note: note || undefined };
@@ -191,7 +192,7 @@ export function AdminSmsPage({ onBack, onOpen }: { onBack: () => void; onOpen: (
       </BottomSheet>
 
       <BottomSheet open={sheet === "requests" && !review} title="درخواست‌های تغییر متن" onClose={() => setSheet(null)}>
-        {!requests && <div className="splash" aria-busy="true" />}
+        {!requests && <Skeleton />}
         {requests && requests.length === 0 && <p className="muted">درخواست معلقی نیست.</p>}
         {requests?.map((req) => (
           <button key={req.id} type="button" className="settings-row" onClick={() => setReview(req)}>
@@ -272,7 +273,7 @@ export function BranchSms({ id }: { id: string }) {
   };
 
   if (error) return <p className="error" role="alert">{error}</p>;
-  if (!wallet || !tpl) return <div className="splash" aria-busy="true" />;
+  if (!wallet || !tpl) return <Skeleton />;
   const st = wallet.status;
   const give = (sign: 1 | -1) => run(
     () => api(`/api/v1/admin/sms/businesses/${id}/credit`, {

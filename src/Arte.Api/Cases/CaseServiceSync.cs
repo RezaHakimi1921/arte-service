@@ -18,12 +18,22 @@ public static class CaseServiceSync
         ArteDbContext db, Case c, string[] titles, Guid userId, Arte.Core.Common.IClock clock, CancellationToken ct)
     {
         if (titles is not { Length: > 0 }) return;
-        var existing = await db.CaseServices.AsNoTracking()
-            .Where(s => s.CaseId == c.Id && s.DeletedAt == null)
-            .Select(s => s.Title)
-            .ToListAsync(ct);
-        var have = new HashSet<string>(existing, StringComparer.Ordinal);
         var now = clock.UtcNow;
+        var rows = await db.CaseServices
+            .Where(s => s.CaseId == c.Id && s.DeletedAt == null)
+            .ToListAsync(ct);
+        var have = new HashSet<string>(rows.Where(s => s.Status != CaseServiceStatuses.Cancelled).Select(s => s.Title), StringComparer.Ordinal);
+        // A title put back on the request brings its cancelled service back instead of a duplicate row (doc 45).
+        foreach (var raw in titles)
+        {
+            var title = raw.Trim();
+            if (title.Length == 0 || have.Contains(title)) continue;
+            var cancelled = rows.Where(s => s.Title == title && s.Status == CaseServiceStatuses.Cancelled)
+                .OrderByDescending(s => s.UpdatedAt).FirstOrDefault();
+            if (cancelled is null) continue;
+            await CaseServiceLifecycle.RestoreAsync(db, c, cancelled, "requested_services", userId, now, ct);
+            have.Add(title);
+        }
         var sortBase = await db.CaseServices.Where(s => s.CaseId == c.Id).Select(s => (int?)s.SortOrder).MaxAsync(ct) ?? -1;
         foreach (var raw in titles)
         {

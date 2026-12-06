@@ -3,6 +3,7 @@ import { api, ApiError } from "./api";
 import { useFeedback } from "./feedback";
 import { BottomSheet } from "./sheet";
 import { Field } from "./ui";
+import { Skeleton } from "./design";
 
 export type CaseSurvey = {
   state: "scheduled" | "sent" | "answered" | "cancelled" | "failed";
@@ -156,7 +157,7 @@ export function NotificationBell({ onOpenCase }: { onOpenCase: (caseId: string) 
         {unread > 0 && <span className="bell-count font-num" aria-hidden="true">{unread > 99 ? "۹۹+" : new Intl.NumberFormat("fa-IR").format(unread)}</span>}
       </button>
       <BottomSheet open={open} title="اعلان‌ها" onClose={() => setOpen(false)}>
-        {!data ? <div className="splash small" aria-busy="true" /> : data.items.length === 0 ? (
+        {!data ? <Skeleton variant="lines" count={3} /> : data.items.length === 0 ? (
           <p className="muted">اعلانی ندارید. وقتی مشتری‌ها در نظرسنجی نظر بدهند، این‌جا می‌بینید.</p>
         ) : (
           <>

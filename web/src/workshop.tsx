@@ -6,6 +6,7 @@ import { GripIcon, SortableList, type HandleProps } from "./sortable";
 import { SubPage } from "./settings";
 import { formatNumber } from "./ui";
 import { MOTO_PROBLEMS, MOTO_SERVICE_CATEGORIES } from "./vehicles";
+import { Skeleton } from "./design";
 
 export const MOTOR_TYPES = [
   { key: "geared", label: "دنده‌ای" },
@@ -58,7 +59,7 @@ export function IntakeChecklist({ motorType, onMotorType, ticks, onTicks, error 
             onClick={() => { onTicks({}); onMotorType(motorType === t.key ? null : t.key); }}>{t.label}</button>
         ))}
       </div>
-      {motorType && !rows && <div className="splash" aria-busy="true" />}
+      {motorType && !rows && <Skeleton />}
       {motorType && rows && rows.length === 0 && <p className="hint">برای این نوع موتور هنوز چک‌لیستی تعریف نشده؛ از تنظیمات ← فهرست‌ها و چک‌لیست بسازید.</p>}
       {rows && rows.length > 0 && (
         <>
@@ -327,7 +328,7 @@ function ProblemsEditor() {
   const [title, setTitle] = useState("");
   const [edit, setEdit] = useState<EditTarget | null>(null);
   const defaults = MOTO_PROBLEMS.map((t) => ({ group: "", title: t }));
-  if (!rows) return <div className="splash" aria-busy="true" />;
+  if (!rows) return <Skeleton />;
   return (
     <>
       {rows.length === 0 && (
@@ -363,7 +364,7 @@ function ServicesEditor({ categories, onChanged }: { categories: string[]; onCha
   const [pick, setPick] = useState(false);
   const [edit, setEdit] = useState<EditTarget | null>(null);
   const defaults = MOTO_SERVICE_CATEGORIES.flatMap((c) => c.services.map((t) => ({ group: c.name, title: t })));
-  if (!rows) return <div className="splash" aria-busy="true" />;
+  if (!rows) return <Skeleton />;
   return (
     <>
       {rows.length === 0 && (
@@ -413,7 +414,7 @@ function TemplateEditor({ motorType, categories }: { motorType: string; categori
   const [group, setGroup] = useState("");
   const [pick, setPick] = useState(false);
   const [edit, setEdit] = useState<EditTarget | null>(null);
-  if (!rows) return <div className="splash" aria-busy="true" />;
+  if (!rows) return <Skeleton />;
   return (
     <>
       {rows.length === 0 && (
@@ -471,7 +472,7 @@ function CategoryListEditor({ kind, hint, newLabel, follow, existing, onChanged 
     await api("/api/v1/intake-options/import", { body: { items: names.map((n) => ({ kind, title: n })) } });
   }
 
-  if (!rows) return <div className="splash" aria-busy="true" />;
+  if (!rows) return <Skeleton />;
   return (
     <>
       <p className="hint">{hint}</p>
@@ -619,7 +620,7 @@ export function VideoTrashPage({ onBack }: { onBack: () => void }) {
   return (
     <SubPage title="فیلم‌های حذف‌شده" onBack={onBack}>
       <p className="hint">فیلمی که حذف شود ۳ روز اینجا می‌ماند و بعد برای همیشه از سیستم پاک می‌شود. تا آن موقع می‌توانید آن را ببینید یا به پرونده برگردانید.</p>
-      {!rows ? <div className="splash" aria-busy="true" /> : rows.length === 0 ? (
+      {!rows ? <Skeleton /> : rows.length === 0 ? (
         <div className="empty"><strong>فیلم حذف‌شده‌ای نیست</strong><span className="muted">وقتی فیلمی را از یک پرونده حذف کنند، تا ۳ روز اینجا دیده می‌شود.</span></div>
       ) : (
         <ul className="stack list-plain">{rows.map((v) => <TrashVideoCard key={v.id} v={v} busy={busyId === v.id} onRestore={() => restore(v.id)} />)}</ul>

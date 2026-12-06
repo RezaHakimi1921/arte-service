@@ -11,7 +11,13 @@ let openedSheets = 0;
 /** How many open sheets hold the page scroll; it is released when the last one closes. */
 let lockedSheets = 0;
 
-export function BottomSheet({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
+/**
+ * Bottom sheet. `footer` is the action row (save / add): it sticks to the bottom on glass while the body scrolls,
+ * so it is never below a long list or under the keyboard (doc 45 §8).
+ */
+export function BottomSheet({ open, title, onClose, children, footer }: {
+  open: boolean; title: string; onClose: () => void; children: ReactNode; footer?: ReactNode;
+}) {
   const panel = useRef<HTMLDivElement>(null);
   const [layer, setLayer] = useState(0);
   useEffect(() => { if (open) setLayer(++openedSheets); }, [open]);
@@ -45,7 +51,10 @@ export function BottomSheet({ open, title, onClose, children }: { open: boolean;
           <h3>{title}</h3>
           <button type="button" className="icon-button" onClick={onClose} aria-label="بستن">✕</button>
         </header>
-        <div className="sheet-body">{children}</div>
+        <div className="sheet-body">
+          {children}
+          {footer && <div className="sheet-actions">{footer}</div>}
+        </div>
       </div>
     </div>,
     document.body,

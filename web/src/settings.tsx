@@ -13,6 +13,7 @@ import { ROLE_NAMES } from "./labels";
 import { PushToggle } from "./push";
 import { OfferedServicesPicker } from "./services";
 import { CATALOG_SERVICES, profileSummary } from "./serviceCatalog";
+import { Skeleton } from "./design";
 
 const APP_VERSION = "۰٫۵";
 
@@ -178,7 +179,7 @@ export function ChecklistBindingsPage({ onBack }: { onBack: () => void }) {
 
   return (
     <SubPage title="چک‌لیست نوع درخواست" onBack={onBack}>
-      {!data ? <div className="splash" aria-busy="true" /> : (
+      {!data ? <Skeleton /> : (
         <form className="plain-form" onSubmit={save}>
           <p className="hint">برای آچارکشی، عیب‌یابی و تعمیرات مشخص کنید از چک‌لیست موتورسیکلت استفاده شود یا بدون چک‌لیست باشد. «سایر درخواست‌ها» چک‌لیست ندارد.</p>
           {data.bindings.map((b) => (
@@ -263,7 +264,7 @@ export function AccountPage({ onBack }: { onBack: () => void }) {
 
   return (
     <SubPage title="حساب من" onBack={onBack}>
-      {!account ? <div className="splash" aria-busy="true" /> : (
+      {!account ? <Skeleton /> : (
         <>
         <div className="settings-list"><PushToggle /></div>
         <form className="plain-form" onSubmit={save} noValidate>
@@ -438,7 +439,7 @@ export function ServicesProfilePage({ onBack, onSaved }: { onBack: () => void; o
 
   return (
     <SubPage title="پروفایل کاری / خدمات" onBack={onBack}>
-      {!s ? <div className="splash" aria-busy="true" /> : (
+      {!s ? <Skeleton /> : (
         <>
           {!configured && <p className="settings-cta muted">خدماتی که ارائه می‌دهید را مشخص کنید.</p>}
           {configured && summary && <p className="profile-summary" role="status">{summary}</p>}
@@ -464,7 +465,7 @@ export function BusinessPage({ onBack, onSaved }: { onBack: () => void; onSaved:
   const { s, setS, save, busy } = useBusinessSettings(onSaved);
   return (
     <SubPage title="اطلاعات کسب‌وکار" onBack={onBack}>
-      {!s ? <div className="splash" aria-busy="true" /> : (
+      {!s ? <Skeleton /> : (
         <form className="plain-form" onSubmit={(e) => { e.preventDefault(); save({ name: s.name, phone: s.phone ?? "", address: s.address ?? "", instagramId: s.instagramId ?? "", mapNeshanUrl: s.mapNeshanUrl ?? "", mapGoogleUrl: s.mapGoogleUrl ?? "", mapWazeUrl: s.mapWazeUrl ?? "", mapBaladUrl: s.mapBaladUrl ?? "" }); }}>
           <Field label="نام کسب‌وکار"><input value={s.name} onChange={(e) => setS({ ...s, name: e.target.value })} maxLength={120} /></Field>
           <LogoField has={!!s.hasLogo} onChange={(v) => setS({ ...s, hasLogo: v })} />
@@ -506,7 +507,7 @@ export function IntakeRulesPage({ onBack, onSaved }: { onBack: () => void; onSav
   const { s, save } = useBusinessSettings(onSaved);
   return (
     <SubPage title="قوانین پذیرش و روند کار" onBack={onBack}>
-      {!s ? <div className="splash" aria-busy="true" /> : (
+      {!s ? <Skeleton /> : (
         <div className="settings-list">
           <Switch title="تعیین مسئول هنگام پذیرش الزامی باشد" sub="هر پرونده جدید همان لحظه به یک همکار سپرده شود."
             checked={s.requireAssigneeOnIntake} disabled={false} onChange={(v) => save({ requireAssigneeOnIntake: v })} />
@@ -567,7 +568,7 @@ export function CustomerPage({ onBack, onSaved }: { onBack: () => void; onSaved:
 
   return (
     <SubPage title="پیامک و پیگیری مشتری" onBack={onBack}>
-      {!s ? <div className="splash" aria-busy="true" /> : (
+      {!s ? <Skeleton /> : (
         <>
           <div className="card">
             <p className="muted small">پیامک مشتری با متن تأییدشده‌ی شعبه (یا متن سیستم) از مسیر فاراز فرستاده می‌شود. هزینه فعلاً روی آرته است.</p>
@@ -945,7 +946,7 @@ function StaffSheet({ row, surveyEnabled, offeredServiceKeys, onClose, onSaved }
             <fieldset className="cred-box">
               <legend>توافق جدا برای هر نوع کار</legend>
               <p className="hint">اگر برای یک خدمت کاتالوگ تنظیم نشود، همان پورسانت پیش‌فرض بالا اعمال می‌شود. تغییر اینجا سوابق قبلی را عوض نمی‌کند.</p>
-              {!workPays ? <div className="splash" aria-busy="true" /> : (
+              {!workPays ? <Skeleton /> : (
                 <div className="settings-list">
                   {offered.map((key) => {
                     const meta = CATALOG_SERVICES.find((s) => s.key === key)!;
@@ -1139,7 +1140,7 @@ export function StaffPage({ onBack, surveyEnabled = false, offeredServiceKeys = 
 
   return (
     <SubPage title="کارکنان و دسترسی‌ها" onBack={onBack}>
-      {!rows ? <div className="splash" aria-busy="true" /> : (
+      {!rows ? <Skeleton /> : (
         <div className="settings-list">
           {rows.map((s) => (
             <button type="button" key={s.id} className={`settings-row${s.isActive ? "" : " inactive"}`} onClick={() => setEditing(s)}>

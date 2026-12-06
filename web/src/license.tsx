@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ApiError, api } from "./api";
 import { SubPage } from "./settings";
 import { formatNumber } from "./ui";
+import { Skeleton } from "./design";
 
 export type LicenseStatus = {
   state: "active" | "expiring" | "expired";
@@ -66,7 +67,7 @@ export function LicensePage({ onBack }: { onBack: () => void }) {
   return (
     <SubPage title="اشتراک" onBack={onBack}>
       {error && <p className="error" role="alert">{error}</p>}
-      {!data && !error && <div className="splash" aria-busy="true" />}
+      {!data && !error && <Skeleton />}
       {data && (
         <>
           <div className={`card license-status ${data.status.state}`}>

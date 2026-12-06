@@ -6,6 +6,7 @@ import { formatNumber } from "./ui";
 import { compress } from "./photos";
 import { BottomSheet } from "./sheet";
 import { ItemIcon, matchesIcon } from "./itemIcons";
+import { Skeleton } from "./design";
 
 type Change = { title: string; state: "kept" | "removed" | "added" };
 
@@ -586,7 +587,7 @@ export function TrackPage({ code, survey: surveyFirst = false }: { code: string;
     return (
       <main className="tk-page"><div className="tk-content"><section className="tk-card tk-empty"><h1>پیگیری پرونده</h1><p>{error}</p></section></div></main>
     );
-  if (!t) return <div className="splash" aria-busy="true" />;
+  if (!t) return <Skeleton />;
 
   const n = now(t);
   const vehicleIcon: IconName = t.case.vehicle?.kind === "motorcycle" ? "moto" : "car";

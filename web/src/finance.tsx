@@ -4,6 +4,7 @@ import { useFeedback } from "./feedback";
 import { BottomSheet } from "./sheet";
 import { SubPage } from "./settings";
 import { Field, NumberInput, formatNumber } from "./ui";
+import { Skeleton } from "./design";
 
 export type Terminal = { id: string; name: string; bank: string | null; isActive: boolean };
 export type BankCard = { id: string; cardNumber: string; holderName: string; bank: string | null; isActive: boolean; showOnTracking: boolean };
@@ -63,7 +64,7 @@ function TerminalsBlock() {
   const load = () => api<Terminal[]>("/api/v1/payment-terminals?includeInactive=true").then(setRows).catch(() => setRows([]));
   useEffect(() => { load(); }, []);
   const { busy, act } = useAct(load);
-  if (!rows) return <div className="splash" aria-busy="true" />;
+  if (!rows) return <Skeleton />;
   return (
     <section className="stack">
       <h3>کارتخوان‌ها</h3>
@@ -108,7 +109,7 @@ function CardsBlock() {
   const load = () => api<BankCard[]>("/api/v1/bank-cards?includeInactive=true").then(setRows).catch(() => setRows([]));
   useEffect(() => { load(); }, []);
   const { busy, act } = useAct(load);
-  if (!rows) return <div className="splash" aria-busy="true" />;
+  if (!rows) return <Skeleton />;
   return (
     <section className="stack">
       <h3>کارت‌های بانکی (کارت به کارت)</h3>
@@ -208,7 +209,7 @@ export function CustomerReceipts({ caseId, balanceRials = 0, totalRials = 0, onC
   }
 
   const pending = (rows ?? []).filter((r) => r.status === "pending");
-  if (!rows) return <p className="muted splash" aria-busy="true">در حال بارگذاری رسیدها…</p>;
+  if (!rows) return <Skeleton variant="lines" count={4} label="در حال بارگذاری رسیدها…" />;
   const date = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
   return (
     <details className="card inv-section collapsible" open={pending.length > 0 || rows.length > 0}>
@@ -241,7 +242,7 @@ export function CustomerReceipts({ caseId, balanceRials = 0, totalRials = 0, onC
                   </div>
                   {open === r.id && (
                     <div className="stack">
-                      {img ? <img className="receipt-image" src={img} alt="رسید مشتری" /> : <div className="splash" aria-busy="true" />}
+                      {img ? <img className="receipt-image" src={img} alt="رسید مشتری" /> : <Skeleton />}
                       {r.status === "pending" && (
                         <>
                           <Field label="مبلغ واریزی طبق رسید (تومان)" error={amountError ?? undefined}>

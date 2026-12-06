@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { api, ApiError } from "./api";
 import { PlateView } from "./plate";
 import { Field, MobileInput, formatNumber, toLatinDigits } from "./ui";
+import { Skeleton } from "./design";
 
 type CustomerRow = {
   id: string; mobile: string; fullName: string | null; assetCount: number;
@@ -123,7 +124,7 @@ export function Customers({ canEdit, onNewCase }: { canEdit: boolean; onNewCase?
         </div>
       )}
 
-      {rows === null && <div className="splash" aria-busy="true" />}
+      {rows === null && <Skeleton />}
       {loadError && (
         <div className="card" role="alert">
           <p>{loadError}</p>
@@ -242,7 +243,7 @@ function ProfileDrawer({ mode, id, canEdit, onClose, onCreated, onChanged, onDel
 
         {mode === "add" && <AddCustomer onDone={(created) => { if (created) onCreated(created); else onClose(); }} />}
 
-        {mode === "view" && !c && !missing && <div className="splash" aria-busy="true" />}
+        {mode === "view" && !c && !missing && <Skeleton />}
         {missing && <p className="error" role="alert">این مشتری پیدا نشد.</p>}
 
         {c && editing && (
@@ -461,7 +462,7 @@ function Trash({ onBack }: { onBack: () => void }) {
     <section>
       <button type="button" className="link back" onClick={onBack}>→ مشتریان</button>
       <h2>سطل بازیافت مشتریان</h2>
-      {rows === null && <div className="splash" aria-busy="true" />}
+      {rows === null && <Skeleton />}
       {error && <p className="error" role="alert">{error}</p>}
       <ul className="list">
         {rows?.map((c) => (

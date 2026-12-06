@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, apiBlob, ApiError } from "./api";
 import { useFeedback } from "./feedback";
-import { BottomSheet, SheetOption } from "./sheet";
+import { BottomSheet, SelectField, SelectSheet, SheetOption } from "./sheet";
+import { Skeleton } from "./design";
 import { compress } from "./photos";
 import { Field, NumberInput, formatNumber, toLatinDigits } from "./ui";
 
@@ -161,6 +162,11 @@ export function BillingSection({ caseId, billing, onChange, canAssignLabor, payS
   const voidedPayments = billing.payments.filter((p) => !!p.voidedAt);
   const damageComp = billing.items.filter((i) => i.customerDamageId).reduce((s, i) => s + (i.discountRials || 0), 0);
   const manualDisc = Math.max(0, (m.discountRials ?? 0) - damageComp);
+  // Lines grouped under the service they belong to (doc 45 §6); lines without a service last.
+  const itemGroups = [
+    ...services.map((sv) => ({ key: sv.id, title: sv.title, items: billing.items.filter((i) => i.caseServiceId === sv.id) })),
+    { key: "none", title: "بدون خدمت", items: billing.items.filter((i) => !i.caseServiceId || !services.some((sv) => sv.id === i.caseServiceId)) },
+  ].filter((g) => g.items.length > 0);
 
   return (
     <>
@@ -179,47 +185,57 @@ export function BillingSection({ caseId, billing, onChange, canAssignLabor, payS
           <p className="muted">هنوز کالا یا اجرتی ثبت نشده. هر کالایی که مصرف شد و هر کاری که انجام شد را این‌جا ثبت کنید تا در صورت‌حساب فراموش نشود.</p>
         )}
         <ul className="inv-items">
-          {billing.items.map((i) => (
+          {itemGroups.map((g) => (
+            <Fragment key={g.key}>
+              {itemGroups.length > 1 && (
+                <li className="inv-group-title">
+                  <span>{g.title}</span>
+                  <span className="muted small">{formatNumber(g.items.length)} ردیف</span>
+                </li>
+              )}
+              {g.items.map((i) => (
             <li key={i.id}>
-              <button
-                type="button"
-                className={`inv-item${i.customerDamageId ? " is-damage" : ""}`}
-                onClick={() => setEditing({ kind: i.kind, item: i })}
-                disabled={!billing.canEditItems}
-              >
-                <span className="inv-item-main">
-                  <span className={`inv-kind-dot kind-${i.kind}`} aria-hidden="true">{kindLetter(i.kind)}</span>
-                  <span className="inv-item-copy">
-                    <strong className="inv-item-title">{i.title}</strong>
-                    <span className="muted small">
-                      {kindMeta(i, services.find((s) => s.id === i.caseServiceId)?.title)}
-                      {i.kind === "part" && showMoney && i.customerDamageId ? `، قیمت ${toman(i.unitPriceRials)}` : ""}
-                      {i.status === "needed" && " · هنوز نصب نشده"}
-                      {i.supplier === "customer" && " · کالای مشتری"}
-                      {!!i.warrantyDays && ` · ضمانت ${formatNumber(i.warrantyDays)} روز`}
-                      {!i.customerDamageId && i.discountRials > 0 && showMoney && ` · تخفیف ${toman(i.discountRials)}`}
+                  <button
+                    type="button"
+                    className={`inv-item${i.customerDamageId ? " is-damage" : ""}`}
+                    onClick={() => setEditing({ kind: i.kind, item: i })}
+                    disabled={!billing.canEditItems}
+                  >
+                    <span className="inv-item-main">
+                      <span className={`inv-kind-dot kind-${i.kind}`} aria-hidden="true">{kindLetter(i.kind)}</span>
+                      <span className="inv-item-copy">
+                        <strong className="inv-item-title">{i.title}</strong>
+                        <span className="muted small">
+                          {kindMeta(i, itemGroups.length > 1 ? undefined : services.find((s) => s.id === i.caseServiceId)?.title)}
+                          {i.kind === "part" && showMoney && i.customerDamageId ? `، قیمت ${toman(i.unitPriceRials)}` : ""}
+                          {i.status === "needed" && " · هنوز نصب نشده"}
+                          {i.supplier === "customer" && " · کالای مشتری"}
+                          {!!i.warrantyDays && ` · ضمانت ${formatNumber(i.warrantyDays)} روز`}
+                          {!i.customerDamageId && i.discountRials > 0 && showMoney && ` · تخفیف ${toman(i.discountRials)}`}
+                        </span>
+                        {!i.customerDamageId && showMoney && billing.canSeeCost && purchaseTotal(i) != null && (
+                          <span className="inv-item-cost">
+                            <span>خرید: {toman(purchaseTotal(i)!)}</span>
+                            <span className="cost-line">سود: {toman(i.profitRials ?? 0)}</span>
+                          </span>
+                        )}
+                      </span>
+                      {showMoney ? (
+                        <strong className="inv-item-total font-num">
+                          {i.supplier === "customer" ? "کالای مشتری" : i.status === "needed" ? "—" : toman(i.lineTotalRials)}
+                        </strong>
+                      ) : null}
                     </span>
-                    {!i.customerDamageId && showMoney && billing.canSeeCost && purchaseTotal(i) != null && (
-                      <span className="inv-item-cost">
-                        <span>خرید: {toman(purchaseTotal(i)!)}</span>
-                        <span className="cost-line">سود: {toman(i.profitRials ?? 0)}</span>
+                    {i.customerDamageId && (
+                      <span className="inv-comp-bar">
+                        <span>جبران خسارت</span>
+                        <strong className="font-num">−{formatNumber(Math.round((i.discountRials || i.unitPriceRials * i.quantity) / 10))} تومان</strong>
                       </span>
                     )}
-                  </span>
-                  {showMoney ? (
-                    <strong className="inv-item-total font-num">
-                      {i.supplier === "customer" ? "کالای مشتری" : i.status === "needed" ? "—" : toman(i.lineTotalRials)}
-                    </strong>
-                  ) : null}
-                </span>
-                {i.customerDamageId && (
-                  <span className="inv-comp-bar">
-                    <span>جبران خسارت</span>
-                    <strong className="font-num">−{formatNumber(Math.round((i.discountRials || i.unitPriceRials * i.quantity) / 10))} تومان</strong>
-                  </span>
-                )}
-              </button>
-            </li>
+                  </button>
+                </li>
+                  ))}
+            </Fragment>
           ))}
         </ul>
 
@@ -334,7 +350,7 @@ export function BillingSection({ caseId, billing, onChange, canAssignLabor, payS
           return b;
         }, `«${title}» به پرونده اضافه شد`)} />
 
-      <MultiCatalogSheet open={multi} canSeeCost={billing.canSeeCost} busy={busy} onClose={() => setMulti(false)}
+      <MultiCatalogSheet open={multi} canSeeCost={billing.canSeeCost} busy={busy} onClose={() => setMulti(false)} services={services}
         onFreePart={() => { setMulti(false); setEditing({ kind: "part" }); }}
         onAdd={(lines) => run(async () => {
           const b = await api<Billing>(`/api/v1/cases/${caseId}/items/batch`, { body: { lines } });
@@ -452,11 +468,13 @@ function PackageSheet({ open, packages, canSeeCost, busy, onClose, onAdd }: {
               </li>
             ))}
           </ul>
-          <p className="package-total">جمع: <strong className="font-num">{toman(total)}</strong></p>
-          {error && <span className="error" role="alert">{error}</span>}
-          <button type="button" className="primary block" disabled={busy} aria-busy={busy} onClick={add}>
-            {busy ? "در حال افزودن…" : "افزودن به پرونده"}
-          </button>
+          <div className="sheet-actions">
+            {error && <span className="error" role="alert">{error}</span>}
+            <p className="sheet-total"><span>جمع</span><strong className="font-num">{toman(total)}</strong></p>
+            <button type="button" className="primary block" disabled={busy} aria-busy={busy} onClick={add}>
+              {busy ? "در حال افزودن…" : "افزودن به پرونده"}
+            </button>
+          </div>
         </>
       )}
     </BottomSheet>
@@ -468,22 +486,36 @@ function PackageSheet({ open, packages, canSeeCost, busy, onClose, onAdd }: {
  * Pick several shop-catalog lines at once (docs/21 item ۱۲ / docs/22 batch add): search, tick, set qty/price, one save.
  * Ready-made packages stay separate — this is for independent catalog items, not a named package.
  */
-function MultiCatalogSheet({ open, canSeeCost, busy, onClose, onAdd, onFreePart }: {
+export function MultiCatalogSheet({ open, canSeeCost, busy, onClose, onAdd, onFreePart, mode = "items", services = [], serviceId = null, lockService = false }: {
   open: boolean; canSeeCost: boolean; busy: boolean; onClose: () => void;
   onAdd: (lines: Record<string, unknown>[]) => void;
-  /** Escape hatch: one-off part not in the shop catalog. */
+  /** Escape hatch: one-off part (or service) not in the shop catalog. */
   onFreePart?: () => void;
+  /** «items»: goods and work onto the invoice. «services»: new case services picked from the labor list (doc 45 §4). */
+  mode?: "items" | "services";
+  /** Items mode: the case's services, so every picked line can belong to one (doc 45 §6). */
+  services?: ServiceLinkOption[];
+  serviceId?: string | null;
+  /** Opened from a service card: the service is fixed. */
+  lockService?: boolean;
 }) {
   type PickRow = { item: CatalogRow; qty: string; price: string; cost: string };
+  const forServices = mode === "services";
   const [q, setQ] = useState("");
-  const [kindFilter, setKindFilter] = useState<"all" | "part" | "work">("all");
+  const [kindFilter, setKindFilter] = useState<"all" | "part" | "work">(forServices ? "work" : "all");
   const [catalog, setCatalog] = useState<CatalogRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [picked, setPicked] = useState<Record<string, PickRow>>({});
   const [error, setError] = useState<string | null>(null);
+  const [linkTo, setLinkTo] = useState<string | null>(serviceId);
+  const [pickService, setPickService] = useState(false);
 
   useEffect(() => {
-    if (!open) { setQ(""); setKindFilter("all"); setPicked({}); setError(null); setCatalog([]); return; }
+    if (open) setLinkTo(serviceId ?? (services.length === 1 ? services[0]!.id : null));
+  }, [open, serviceId, services]);
+
+  useEffect(() => {
+    if (!open) { setQ(""); setKindFilter(forServices ? "work" : "all"); setPicked({}); setError(null); setCatalog([]); return; }
     const term = q.trim();
     const t = setTimeout(() => {
       setLoading(true);
@@ -494,14 +526,15 @@ function MultiCatalogSheet({ open, canSeeCost, busy, onClose, onAdd, onFreePart 
       const qs = params.toString();
       api<CatalogRow[]>(`/api/v1/catalog${qs ? `?${qs}` : ""}`)
         .then((rows) => {
-          if (kindFilter === "work") setCatalog(rows.filter((r) => r.kind !== "part"));
-          else setCatalog(rows);
+          const active = rows.filter((r) => r.isActive !== false);
+          if (kindFilter === "work") setCatalog(active.filter((r) => r.kind !== "part"));
+          else setCatalog(active);
         })
         .catch(() => setCatalog([]))
         .finally(() => setLoading(false));
     }, term ? 200 : 0);
     return () => clearTimeout(t);
-  }, [open, q, kindFilter]);
+  }, [open, q, kindFilter, forServices]);
 
   function toggle(row: CatalogRow) {
     setError(null);
@@ -511,8 +544,8 @@ function MultiCatalogSheet({ open, canSeeCost, busy, onClose, onAdd, onFreePart 
         delete next[row.id];
         return next;
       }
-      if (Object.keys(prev).length >= 30) {
-        setError("حداکثر ۳۰ قلم در یک نوبت.");
+      if (Object.keys(prev).length >= (forServices ? 20 : 30)) {
+        setError(forServices ? "حداکثر ۲۰ خدمت در یک نوبت." : "حداکثر ۳۰ قلم در یک نوبت.");
         return prev;
       }
       return {
@@ -532,13 +565,18 @@ function MultiCatalogSheet({ open, canSeeCost, busy, onClose, onAdd, onFreePart 
 
   const selected = Object.values(picked);
   const total = selected.reduce((sum, r) => sum + toRials(r.price) * (Number(r.qty) || 0), 0);
+  const linkedTitle = services.find((s) => s.id === linkTo)?.title;
 
   // Keep ticked rows visible even when they fall out of the current search/filter list.
   const listedIds = new Set(catalog.map((c) => c.id));
   const orphanPicks = selected.filter((r) => !listedIds.has(r.item.id));
 
   function add() {
-    if (selected.length === 0) { setError("دست‌کم یک قلم را انتخاب کنید."); return; }
+    if (selected.length === 0) { setError(forServices ? "دست‌کم یک خدمت را انتخاب کنید." : "دست‌کم یک قلم را انتخاب کنید."); return; }
+    if (forServices) {
+      onAdd(selected.map((r) => ({ catalogItemId: r.item.id, agreedPriceRials: r.price ? toRials(r.price) : null })));
+      return;
+    }
     if (selected.some((r) => !(Number(r.qty) > 0))) { setError("تعداد هر ردیف را بنویسید."); return; }
     if (selected.some((r) => canSeeCost && r.item.kind === "part" && r.cost && r.price && toRials(r.cost) > toRials(r.price))) {
       setError("قیمت فروش هیچ ردیفی نباید از قیمت خریدش کمتر باشد."); return;
@@ -550,95 +588,114 @@ function MultiCatalogSheet({ open, canSeeCost, busy, onClose, onAdd, onFreePart 
         unitPriceRials: toRials(r.price),
       };
       if (canSeeCost && r.item.kind === "part" && r.cost) line.unitCostRials = toRials(r.cost);
+      if (linkTo) line.caseServiceId = linkTo;
       return line;
     }));
   }
 
-  return (
-    <BottomSheet open={open} title="ثبت کالا" onClose={onClose}>
-      <p className="muted small">از لیست فروشگاه چند قلم را یک‌جا انتخاب کنید؛ تعداد و قیمت را چک کنید و همه را با هم به پرونده بزنید.</p>
-      {onFreePart && (
-        <button type="button" className="link" onClick={onFreePart}>قلم خارج از لیست…</button>
+  const row = (r: PickRow | undefined, item: CatalogRow, on: boolean, key: string) => (
+    <li key={key} className={on ? "" : "off"}>
+      <label className="check">
+        <input type="checkbox" checked={on} onChange={() => toggle(item)} />
+        <span>{item.title} {!forServices && <span className="muted small">({KIND_LABELS[item.kind] ?? item.kind})</span>}</span>
+      </label>
+      {on && r && (
+        <div className={packageFieldsClass(forServices ? "labor" : item.kind, canSeeCost)}>
+          {!forServices && item.kind === "part" && (
+            <Field label="تعداد">
+              <input inputMode="decimal" dir="ltr" className="font-num" value={r.qty}
+                onChange={(e) => setField(item.id, { qty: toLatinDigits(e.target.value).replace(/[٫،,]/g, ".").replace(/[^\d.]/g, "").slice(0, 6) })} />
+            </Field>
+          )}
+          {!forServices && canSeeCost && item.kind === "part" && (
+            <Field label="خرید هر عدد"><NumberInput value={r.cost} onChange={(v) => setField(item.id, { cost: v })} max={11} suffix="تومان" /></Field>
+          )}
+          <Field label={forServices ? "مبلغ خدمت" : item.kind === "part" ? "فروش هر عدد" : "اجرت"}>
+            <NumberInput value={r.price} onChange={(v) => setField(item.id, { price: v })} max={11} suffix="تومان" />
+          </Field>
+        </div>
       )}
-      <div className="segmented wide" role="group" aria-label="نوع قلم">
-        <button type="button" className={kindFilter === "all" ? "on" : ""} onClick={() => setKindFilter("all")}>همه</button>
-        <button type="button" className={kindFilter === "part" ? "on" : ""} onClick={() => setKindFilter("part")}>کالا</button>
-        <button type="button" className={kindFilter === "work" ? "on" : ""} onClick={() => setKindFilter("work")}>اجرت</button>
-      </div>
+    </li>
+  );
+
+  const addLabel = forServices
+    ? (selected.length === 0 ? "افزودن خدمت" : `افزودن ${formatNumber(selected.length)} خدمت`)
+    : (selected.length === 0 ? "افزودن به پرونده" : `افزودن ${formatNumber(selected.length)} قلم به پرونده`);
+
+  return (
+    <BottomSheet
+      open={open}
+      title={forServices ? "افزودن خدمت" : "ثبت کالا"}
+      onClose={onClose}
+      footer={(
+        <>
+          {error && <span className="error" role="alert">{error}</span>}
+          {selected.length > 0 && (
+            <p className="sheet-total">
+              <span>{formatNumber(selected.length)} {forServices ? "خدمت" : "قلم"}{linkedTitle && !forServices ? ` · برای «${linkedTitle}»` : ""}</span>
+              <strong className="font-num">{toman(total)}</strong>
+            </p>
+          )}
+          <button type="button" className="primary block" disabled={busy || selected.length === 0} aria-busy={busy} onClick={add}>
+            {busy ? "در حال افزودن…" : addLabel}
+          </button>
+        </>
+      )}
+    >
+      <p className="muted small">
+        {forServices
+          ? "از اجرت‌های فهرست قیمت انتخاب کنید؛ هر کدام یک خدمت با مبلغ و ردیف اجرت خودش می‌شود."
+          : "از لیست فروشگاه چند قلم را یک‌جا انتخاب کنید؛ تعداد و قیمت را چک کنید و همه را با هم به پرونده بزنید."}
+      </p>
+      {!forServices && services.length > 0 && (
+        <Field label="برای کدام خدمت؟">
+          {lockService
+            ? <p className="small"><strong>{linkedTitle ?? "—"}</strong></p>
+            : <SelectField label={linkedTitle} placeholder="بدون خدمت" onOpen={() => setPickService(true)} />}
+        </Field>
+      )}
+      {onFreePart && (
+        <button type="button" className="link" onClick={onFreePart}>{forServices ? "خدمت خارج از لیست…" : "قلم خارج از لیست…"}</button>
+      )}
+      {!forServices && (
+        <div className="segmented wide" role="group" aria-label="نوع قلم">
+          <button type="button" className={kindFilter === "all" ? "on" : ""} onClick={() => setKindFilter("all")}>همه</button>
+          <button type="button" className={kindFilter === "part" ? "on" : ""} onClick={() => setKindFilter("part")}>کالا</button>
+          <button type="button" className={kindFilter === "work" ? "on" : ""} onClick={() => setKindFilter("work")}>اجرت</button>
+        </div>
+      )}
       <Field label="جستجو">
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="نام کالا یا اجرت…"
+          placeholder={forServices ? "نام اجرت یا خدمت…" : "نام کالا یا اجرت…"}
           autoComplete="off"
           enterKeyHint="search"
         />
       </Field>
-      {loading && catalog.length === 0 && <p className="muted splash" aria-busy="true">در حال بارگذاری…</p>}
+      {loading && catalog.length === 0 && <Skeleton variant="lines" count={4} />}
       {!loading && catalog.length === 0 && selected.length === 0 && (
-        <p className="muted">هنوز قلمی در لیست فروشگاه نیست. اول از تنظیمات → فروش یک کالا یا اجرت اضافه کنید، یا همین‌جا تکی ثبت کنید.</p>
-      )}
-      <ul className="package-lines multi-catalog-lines">
-        {orphanPicks.map((r) => (
-          <li key={`sel-${r.item.id}`}>
-            <label className="check">
-              <input type="checkbox" checked onChange={() => toggle(r.item)} />
-              <span>{r.item.title} <span className="muted small">({KIND_LABELS[r.item.kind] ?? r.item.kind})</span></span>
-            </label>
-            <div className={packageFieldsClass(r.item.kind, canSeeCost)}>
-              {r.item.kind === "part" && (
-                <Field label="تعداد">
-                  <input inputMode="decimal" dir="ltr" className="font-num" value={r.qty}
-                    onChange={(e) => setField(r.item.id, { qty: toLatinDigits(e.target.value).replace(/[٫،,]/g, ".").replace(/[^\d.]/g, "").slice(0, 6) })} />
-                </Field>
-              )}
-              {canSeeCost && r.item.kind === "part" && (
-                <Field label="خرید هر عدد"><NumberInput value={r.cost} onChange={(v) => setField(r.item.id, { cost: v })} max={11} suffix="تومان" /></Field>
-              )}
-              <Field label={r.item.kind === "part" ? "فروش هر عدد" : "اجرت"}>
-                <NumberInput value={r.price} onChange={(v) => setField(r.item.id, { price: v })} max={11} suffix="تومان" />
-              </Field>
-            </div>
-          </li>
-        ))}
-        {catalog.map((row) => {
-          const r = picked[row.id];
-          const on = !!r;
-          return (
-            <li key={row.id} className={on ? "" : "off"}>
-              <label className="check">
-                <input type="checkbox" checked={on} onChange={() => toggle(row)} />
-                <span>{row.title} <span className="muted small">({KIND_LABELS[row.kind] ?? row.kind})</span></span>
-              </label>
-              {on && r && (
-                <div className={packageFieldsClass(row.kind, canSeeCost)}>
-                  {row.kind === "part" && (
-                    <Field label="تعداد">
-                      <input inputMode="decimal" dir="ltr" className="font-num" value={r.qty}
-                        onChange={(e) => setField(row.id, { qty: toLatinDigits(e.target.value).replace(/[٫،,]/g, ".").replace(/[^\d.]/g, "").slice(0, 6) })} />
-                    </Field>
-                  )}
-                  {canSeeCost && row.kind === "part" && (
-                    <Field label="خرید هر عدد"><NumberInput value={r.cost} onChange={(v) => setField(row.id, { cost: v })} max={11} suffix="تومان" /></Field>
-                  )}
-                  <Field label={row.kind === "part" ? "فروش هر عدد" : "اجرت"}>
-                    <NumberInput value={r.price} onChange={(v) => setField(row.id, { price: v })} max={11} suffix="تومان" />
-                  </Field>
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      {selected.length > 0 && (
-        <p className="package-total">
-          {formatNumber(selected.length)} قلم · جمع: <strong className="font-num">{toman(total)}</strong>
+        <p className="muted">
+          {forServices
+            ? "هنوز اجرتی در فهرست قیمت نیست. از تنظیمات → فروش اجرت‌ها را اضافه کنید، یا «خدمت خارج از لیست» را بزنید."
+            : "هنوز قلمی در لیست فروشگاه نیست. اول از تنظیمات → فروش یک کالا یا اجرت اضافه کنید، یا همین‌جا تکی ثبت کنید."}
         </p>
       )}
-      {error && <span className="error" role="alert">{error}</span>}
-      <button type="button" className="primary block" disabled={busy || selected.length === 0} aria-busy={busy} onClick={add}>
-        {busy ? "در حال افزودن…" : selected.length === 0 ? "افزودن به پرونده" : `افزودن ${formatNumber(selected.length)} قلم به پرونده`}
-      </button>
+      <ul className="package-lines multi-catalog-lines">
+        {orphanPicks.map((r) => row(r, r.item, true, `sel-${r.item.id}`))}
+        {catalog.map((c) => row(picked[c.id], c, !!picked[c.id], c.id))}
+      </ul>
+      {!forServices && (
+        <SelectSheet
+          open={pickService}
+          title="برای کدام خدمت؟"
+          items={services.map((x) => ({ value: x.id, label: x.title }))}
+          value={linkTo}
+          noneLabel="بدون خدمت"
+          onClose={() => setPickService(false)}
+          onSelect={(v) => { setLinkTo(v); setPickService(false); }}
+        />
+      )}
     </BottomSheet>
   );
 }
@@ -670,6 +727,7 @@ function ItemSheet({ open, kind: initialKind, item, canSeeCost, canAssignLabor, 
   const [damageId, setDamageId] = useState("");
   const [excessMode, setExcessMode] = useState("customer_purchase");
   const [error, setError] = useState<string | null>(null);
+  const [picker, setPicker] = useState<"damage" | "service" | "performer" | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -882,14 +940,9 @@ function ItemSheet({ open, kind: initialKind, item, canSeeCost, canAssignLabor, 
                   <p className="muted small">گزارش خسارت فعالی با مانده نیست. اول در بخش «خسارت به مشتری» ثبت کنید.</p>
                 ) : (
                   <Field label="گزارش خسارت">
-                    <select value={damageId} onChange={(e) => setDamageId(e.target.value)} required>
-                      <option value="">انتخاب کنید…</option>
-                      {damages.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          مانده {toman(d.remainingRials)}{d.internalNote ? ` — ${d.internalNote.slice(0, 40)}` : ""}
-                        </option>
-                      ))}
-                    </select>
+                    <SelectField
+                      label={damages.find((d) => d.id === damageId) ? `مانده ${toman(damages.find((d) => d.id === damageId)!.remainingRials)}` : undefined}
+                      placeholder="انتخاب کنید…" invalid={!damageId} onOpen={() => setPicker("damage")} />
                   </Field>
                 )}
                 {needsExcess && (
@@ -912,20 +965,14 @@ function ItemSheet({ open, kind: initialKind, item, canSeeCost, canAssignLabor, 
         )}
 
         {services.length > 0 && (
-          <Field label="کار مرتبط در پرونده">
-            <select value={caseServiceId} onChange={(e) => setCaseServiceId(e.target.value)}>
-              <option value="">بدون پیوند</option>
-              {services.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
-            </select>
+          <Field label="برای کدام خدمت؟">
+            <SelectField label={services.find((x) => x.id === caseServiceId)?.title} placeholder="بدون خدمت" onOpen={() => setPicker("service")} />
           </Field>
         )}
 
         {kind !== "part" && canAssignLabor && staff.length > 0 && (
           <Field label="انجام‌دهنده">
-            <select value={performedBy} onChange={(e) => setPerformedBy(e.target.value)}>
-              <option value="">خودم</option>
-              {staff.map((s) => <option key={s.id} value={s.id}>{s.name}{caseAssigneeId === s.id ? " (مسئول پرونده)" : ""}</option>)}
-            </select>
+            <SelectField label={staff.find((x) => x.id === performedBy)?.name} placeholder="خودم" onOpen={() => setPicker("performer")} />
           </Field>
         )}
 
@@ -948,9 +995,20 @@ function ItemSheet({ open, kind: initialKind, item, canSeeCost, canAssignLabor, 
           </label>
         )}
 
-        <button className="primary block" disabled={busy} aria-busy={busy}>{busy ? "در حال ذخیره…" : "ذخیره"}</button>
-        {onDelete && <SheetOption label="حذف این ردیف" tone="danger" disabled={busy} onClick={onDelete} />}
+        <div className="sheet-actions">
+          <button className="primary block" disabled={busy} aria-busy={busy}>{busy ? "در حال ذخیره…" : "ذخیره"}</button>
+          {onDelete && <SheetOption label="حذف این ردیف" tone="danger" disabled={busy} onClick={onDelete} />}
+        </div>
       </form>
+      <SelectSheet open={picker === "damage"} title="گزارش خسارت" value={damageId || null}
+        items={damages.map((d) => ({ value: d.id, label: `مانده ${toman(d.remainingRials)}`, hint: d.internalNote?.slice(0, 60) ?? undefined }))}
+        onClose={() => setPicker(null)} onSelect={(v) => { setDamageId(v ?? ""); setPicker(null); }} />
+      <SelectSheet open={picker === "service"} title="برای کدام خدمت؟" value={caseServiceId || null} noneLabel="بدون خدمت"
+        items={services.map((x) => ({ value: x.id, label: x.title }))}
+        onClose={() => setPicker(null)} onSelect={(v) => { setCaseServiceId(v ?? ""); setPicker(null); }} />
+      <SelectSheet open={picker === "performer"} title="انجام‌دهنده" value={performedBy || null} noneLabel="خودم"
+        items={staff.map((x) => ({ value: x.id, label: x.name, hint: caseAssigneeId === x.id ? "مسئول پرونده" : undefined }))}
+        onClose={() => setPicker(null)} onSelect={(v) => { setPerformedBy(v ?? ""); setPicker(null); }} />
     </BottomSheet>
   );
 }
@@ -1056,8 +1114,10 @@ function PaymentSheet({ open, caseId, requireReceipt, terminals, cards, suggeste
         <Field label="توضیح (اختیاری)">
           <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="مثلاً تسویه‌ی نسیه" />
         </Field>
-        {error && <span className="error" role="alert">{error}</span>}
-        <button className="primary block" disabled={busy || uploading} aria-busy={busy}>{busy ? "در حال ثبت…" : "ثبت پرداخت"}</button>
+        <div className="sheet-actions">
+          {error && <span className="error" role="alert">{error}</span>}
+          <button className="primary block" disabled={busy || uploading} aria-busy={busy}>{busy ? "در حال ثبت…" : "ثبت پرداخت"}</button>
+        </div>
       </form>
     </BottomSheet>
   );
@@ -1236,11 +1296,11 @@ export function CatalogView({ onBack, canSeeCost }: { onBack: () => void; canSee
               </button>
             ))}
           </div>
-          <button className="primary block">ذخیره</button>
+          <div className="sheet-actions"><button className="primary block">ذخیره</button></div>
         </form>
       </BottomSheet>
       <BottomSheet open={!!history} title={history ? `تاریخچه‌ی ${history.title}` : "تاریخچه"} onClose={() => setHistory(null)}>
-        {history && (!history.rows ? <div className="splash" aria-busy="true" /> : <PriceHistory rows={history.rows} canSeeCost={canSeeCost} />)}
+        {history && (!history.rows ? <Skeleton variant="lines" count={4} /> : <PriceHistory rows={history.rows} canSeeCost={canSeeCost} />)}
       </BottomSheet>
     </section>
   );

@@ -218,4 +218,9 @@ public static class CaseEventTypes
     public const string ShopLossRemoved = "case.shop_loss_removed";
     public const string ShopLossRestored = "case.shop_loss_restored";
     public const string ReturnMarked = "case.return_marked";
+    /// <summary>A service was added on the case (also added to the customer's requested list).</summary>
+    public const string ServiceAdded = "case.service_added";
+    /// <summary>A service was cancelled / removed from the request (doc 45); data: title, reason, source.</summary>
+    public const string ServiceRemoved = "case.service_removed";
+    public const string ServiceRestored = "case.service_restored";
 }
