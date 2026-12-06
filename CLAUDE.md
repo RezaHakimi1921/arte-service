@@ -56,8 +56,9 @@ That file is not in the repository as of `main` `84da1b9` (no commit has ever ad
   recorded with the photo, so no extra workflow step is needed. Photos are served only through the authenticated API.
 - Never copy a competitor's wording or rules; take ideas, write our own.
 - **Loading is always visible**: every button that submits sets `disabled` + `aria-busy` while waiting (CSS draws a
-  spinner) and says what it is doing («در حال ثبت پذیرش…»); every page that loads data shows `.splash` (spinner) until
-  ready; navigation after a submit happens only when the server answered. Never a frozen button or a blank page.
+  spinner) and says what it is doing («در حال ثبت پذیرش…»); every page or section that loads data shows a **skeleton**
+  (`<Skeleton>` from `web/src/design.tsx`, in the shape of what is coming) until ready — never a bare spinner;
+  navigation after a submit happens only when the server answered. Never a frozen button or a blank page.
 - Light theme is the default; the theme is stored (`arte-theme`) only when the user picks one in Settings → ظاهر.
 - Case numbers are shown as `CASE-123` (Latin, never grouped) everywhere, and search accepts that form.
 - Settings is one calm grouped list (حساب، کسب‌وکار، فروش، مدیریت، سیستم); each row opens its own single-purpose page.
@@ -141,6 +142,16 @@ Never tell the owner to test on production before merge + deploy.
   wait reason, parts supplier, note, promise, later labor and payment.
 - **Visual**: light neutral background by default, navy brand (`--accent`), green only for ready/success, orange for
   waiting/warning, red only for errors, serious delay or cancel. Plain cards, clear borders, large numbers. Dark mode for readability, not decoration.
+- **Arte UI (doc 44, owner decision ۱۴۰۵/۰۹/۱۵)**: one design system for app, admin, login and the customer link.
+  Tokens only — spacing `--sp-*`, radius `--r-*`, type `--t-*`, weight 400/700, elevation `--e-*` (no glows), navy hero `--brand-hero`.
+  **Liquid glass** (`--glass-*`) only on chrome: top bar, bottom bar, sheet action rows, scrim; content cards stay solid.
+  Glass falls back to solid under `prefers-reduced-transparency` / `prefers-contrast`.
+  One badge (`Badge`), one skeleton (`Skeleton`), one section heading (`SectionHead`) — do not invent look-alikes.
+  Sheet save/add buttons go in `BottomSheet footer` or a `.sheet-actions` row (sticky, never lost under a list or the keyboard).
+  The customer link follows the phone's light/dark setting.
+- **Case services and the customer's request are one list (doc 45)**: adding a service adds it to «خدمات درخواستی»;
+  removing on either side cancels the service, takes its labor off the invoice, asks what to do with its parts
+  (stay by default), and writes `case.service_removed` on the timeline. Cancelled services can be restored.
 - **Empty states teach** what the screen is for and offer the first action.
 - **Unreliable internet**: offline banner, clear Persian network errors, «در حال ذخیره…», disabled buttons while busy,
   and a visible confirmation (toast) after every important action (stage change, assign, payment).

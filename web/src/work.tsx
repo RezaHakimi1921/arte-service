@@ -80,7 +80,7 @@ export function ServiceWork({ manager, onOpen }: { manager: boolean; onOpen: (ca
             <summary className={`svc-group-head${key === "none" ? " unassigned" : ""}`}>
               <span className="avatar" aria-hidden="true">{key === "none" ? "؟" : g.name.trim().charAt(0)}</span>
               <strong>{g.name}</strong>
-              <span>· {formatNumber(g.rows.length)} کار</span>
+              <span className="muted">({formatNumber(g.rows.length)} کار)</span>
             </summary>
             <ul className="list">{g.rows.map(row)}</ul>
           </details>

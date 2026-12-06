@@ -1542,7 +1542,7 @@ function CaseServicesBlock({
             <div className={`svc-group-head${g.key === "none" ? " unassigned" : ""}`}>
               <span className="avatar" aria-hidden="true">{g.key === "none" ? "؟" : g.name.trim().charAt(0)}</span>
               <strong>{g.name}</strong>
-              <span>· {formatNumber(g.items.length)} کار</span>
+              <span className="muted">({formatNumber(g.items.length)} کار)</span>
             </div>
             <ul className="case-services-list">{g.items.map(renderService)}</ul>
           </div>
