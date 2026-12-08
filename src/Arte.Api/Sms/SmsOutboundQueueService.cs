@@ -2,12 +2,17 @@ using System.Text.Json;
 using Arte.Core.Common;
 using Arte.Core.Data;
 using Arte.Core.Messaging;
+using Arte.Core.Tenancy;
 using Microsoft.EntityFrameworkCore;
 
 namespace Arte.Api.Sms;
 
 /// <summary>Durable queue for shop SMS that could not spend wallet credit. OTP never enters this queue.</summary>
-public sealed class SmsOutboundQueueService(ArteDbContext db, IClock clock, ILogger<SmsOutboundQueueService> logger)
+public sealed class SmsOutboundQueueService(
+    ArteDbContext db,
+    TenantContext tenant,
+    IClock clock,
+    ILogger<SmsOutboundQueueService> logger)
 {
     public const int MaxAttempts = 8;
     public const int MaxCancelBatch = 50;
@@ -38,6 +43,9 @@ public sealed class SmsOutboundQueueService(ArteDbContext db, IClock clock, ILog
         if (existing is not null
             && existing.Status is SmsOutboundStatuses.Queued or SmsOutboundStatuses.Sending or SmsOutboundStatuses.Sent)
             return existing;
+
+        // SaveChanges requires CurrentTenantId; never weaken that guard — bind context to this message's tenant.
+        EnsureTenantContext(tid);
 
         var now = clock.UtcNow;
         var row = new SmsOutboundMessage
@@ -70,6 +78,13 @@ public sealed class SmsOutboundQueueService(ArteDbContext db, IClock clock, ILog
                 .OrderByDescending(x => x.CreatedAt)
                 .FirstOrDefaultAsync(ct);
         }
+    }
+
+    private void EnsureTenantContext(Guid tid)
+    {
+        if (tenant.TenantId is null) tenant.Set(tid);
+        else if (tenant.TenantId != tid)
+            throw new TenantViolationException($"SMS queue write for tenant {tid:N} under context {tenant.TenantId:N}.");
     }
 
     public async Task PulseTenantAsync(Guid tenantId, CancellationToken ct)
@@ -125,12 +140,27 @@ public sealed class SmsOutboundQueueService(ArteDbContext db, IClock clock, ILog
     public async Task MarkRetryOrFailAsync(Guid id, string? error, CancellationToken ct)
     {
         var now = clock.UtcNow;
+        var cut = CutError(error);
+
+        // Still waiting for wallet credit: stay queued, do not burn Attempts; next CreditBranch pulses NextAttemptAt.
+        if (error is SmsSendErrors.SkippedNoCredit or SmsSendErrors.QueuedNoCredit or SmsWalletService.InsufficientCredit)
+        {
+            await db.SmsOutboundMessages.IgnoreQueryFilters([ArteDbContext.TenantFilter])
+                .Where(x => x.Id == id && x.Status == SmsOutboundStatuses.Sending && x.CancelledAt == null && x.DeletedAt == null)
+                .ExecuteUpdateAsync(u => u
+                    .SetProperty(x => x.Status, SmsOutboundStatuses.Queued)
+                    .SetProperty(x => x.LastError, cut)
+                    .SetProperty(x => x.NextAttemptAt, now.AddYears(1)), ct);
+            return;
+        }
+
         var row = await db.SmsOutboundMessages.IgnoreQueryFilters([ArteDbContext.TenantFilter])
             .SingleOrDefaultAsync(x => x.Id == id && x.DeletedAt == null, ct);
         if (row is null || row.Status != SmsOutboundStatuses.Sending || row.CancelledAt is not null) return;
 
+        EnsureTenantContext(row.TenantId);
         row.Attempts += 1;
-        row.LastError = CutError(error);
+        row.LastError = cut;
         if (row.Attempts >= MaxAttempts || error is SmsSendErrors.NotApproved or SmsSendErrors.SkippedLicense)
         {
             row.Status = SmsOutboundStatuses.Failed;

@@ -168,4 +168,80 @@ public sealed class SmsChargeRequestTests(ArteApiFactory api)
         Assert.Equal(0, await scope.ServiceProvider.GetRequiredService<ArteDbContext>().SmsChargeRequests
             .IgnoreQueryFilters().CountAsync(x => x.TenantId == tenantId));
     }
+
+    [Fact]
+    public async Task Approve_resume_after_credit_does_not_double_credit()
+    {
+        var (client, tenantId) = await api.NewBusinessAsync();
+        using (var form = ReceiptForm(21_900, JpegBytes))
+            Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/v1/sms/charge-requests", form)).StatusCode);
+
+        await using var scope = api.Services.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+        var db = sp.GetRequiredService<ArteDbContext>();
+        var wallet = sp.GetRequiredService<Arte.Api.Sms.SmsWalletService>();
+        var row = await db.SmsChargeRequests.IgnoreQueryFilters().SingleAsync(x => x.TenantId == tenantId);
+        await EnsureCentralHeadroomAsync(sp, tenantId, row.Parts);
+        var before = await wallet.BranchBalanceAsync(tenantId, default);
+
+        // Simulate crash: credit succeeded and request left in approving with ledger linked (or only marker).
+        var (_, ledgerId) = await wallet.CreditBranchForChargeRequestAsync(tenantId, row.Parts, row.AmountRial, row.Id, null, default);
+        await db.SmsChargeRequests.IgnoreQueryFilters().Where(x => x.Id == row.Id)
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(x => x.Status, SmsChargeRequestStates.Approving)
+                .SetProperty(x => x.LedgerEntryId, ledgerId));
+
+        var mid = await wallet.BranchBalanceAsync(tenantId, default);
+        Assert.Equal(before + row.Parts, mid);
+
+        using var admin = await AdminAsync();
+        var resume = await admin.PostAsJsonAsync($"/api/v1/admin/sms/charge-requests/{row.Id}/approve", new { note = "ادامه" });
+        Assert.Equal(HttpStatusCode.OK, resume.StatusCode);
+
+        Assert.Equal(mid, await wallet.BranchBalanceAsync(tenantId, default));
+        var final = await db.SmsChargeRequests.IgnoreQueryFilters().AsNoTracking().SingleAsync(x => x.Id == row.Id);
+        Assert.Equal(SmsChargeRequestStates.Approved, final.Status);
+        Assert.Equal(ledgerId, final.LedgerEntryId);
+
+        var credits = await db.SmsLedger.AsNoTracking()
+            .CountAsync(l => l.TenantId == tenantId && l.Kind == SmsLedgerKinds.Credit
+                && l.Note == Arte.Api.Sms.SmsWalletService.ChargeRequestLedgerNote(row.Id));
+        Assert.Equal(1, credits);
+
+        var again = await admin.PostAsJsonAsync($"/api/v1/admin/sms/charge-requests/{row.Id}/approve", new { });
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        Assert.Equal(mid, await wallet.BranchBalanceAsync(tenantId, default));
+    }
+
+    [Fact]
+    public async Task Approve_retry_after_credit_without_link_uses_ledger_marker()
+    {
+        var (client, tenantId) = await api.NewBusinessAsync();
+        using (var form = ReceiptForm(21_900, JpegBytes))
+            Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/v1/sms/charge-requests", form)).StatusCode);
+
+        await using var scope = api.Services.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+        var db = sp.GetRequiredService<ArteDbContext>();
+        var wallet = sp.GetRequiredService<Arte.Api.Sms.SmsWalletService>();
+        var row = await db.SmsChargeRequests.IgnoreQueryFilters().SingleAsync(x => x.TenantId == tenantId);
+        await EnsureCentralHeadroomAsync(sp, tenantId, row.Parts);
+        var before = await wallet.BranchBalanceAsync(tenantId, default);
+
+        // Crash after credit, before LedgerEntryId was written on the request.
+        var (_, ledgerId) = await wallet.CreditBranchForChargeRequestAsync(tenantId, row.Parts, row.AmountRial, row.Id, null, default);
+        await db.SmsChargeRequests.IgnoreQueryFilters().Where(x => x.Id == row.Id)
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(x => x.Status, SmsChargeRequestStates.Approving)
+                .SetProperty(x => x.LedgerEntryId, (Guid?)null));
+
+        using var admin = await AdminAsync();
+        var resume = await admin.PostAsJsonAsync($"/api/v1/admin/sms/charge-requests/{row.Id}/approve", new { });
+        Assert.Equal(HttpStatusCode.OK, resume.StatusCode);
+
+        Assert.Equal(before + row.Parts, await wallet.BranchBalanceAsync(tenantId, default));
+        var final = await db.SmsChargeRequests.IgnoreQueryFilters().AsNoTracking().SingleAsync(x => x.Id == row.Id);
+        Assert.Equal(SmsChargeRequestStates.Approved, final.Status);
+        Assert.Equal(ledgerId, final.LedgerEntryId);
+    }
 }

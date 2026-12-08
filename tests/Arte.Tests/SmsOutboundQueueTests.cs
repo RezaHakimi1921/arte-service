@@ -198,4 +198,122 @@ public sealed class SmsOutboundQueueTests(ArteApiFactory api)
         var onlyA = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/admin/sms/queue?tenantId={a}");
         Assert.All(onlyA.EnumerateArray(), row => Assert.Equal(a, row.GetProperty("tenantId").GetGuid()));
     }
+
+    [Fact]
+    public async Task Partial_credit_keeps_remaining_queued_without_burning_attempts()
+    {
+        var (_, tenantId) = await api.NewBusinessAsync();
+        await FundAsync(tenantId, 0);
+        await using var scope = api.Services.CreateAsyncScope();
+        var provider = NewSmartX(scope);
+        var queue = scope.ServiceProvider.GetRequiredService<SmsOutboundQueueService>();
+        var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+
+        Assert.Equal(SmsSendErrors.QueuedNoCredit, (await provider.SendAsync(ShopMsg(tenantId), default)).Error);
+        Assert.Equal(SmsSendErrors.QueuedNoCredit, (await provider.SendAsync(ShopMsg(tenantId), default)).Error);
+
+        var ids = await db.SmsOutboundMessages.IgnoreQueryFilters()
+            .Where(x => x.TenantId == tenantId).OrderBy(x => x.CreatedAt).Select(x => x.Id).ToListAsync();
+        Assert.Equal(2, ids.Count);
+
+        // Measure one message's part cost from a funded send of a third message, then reset.
+        await FundAsync(tenantId, 100);
+        var probe = await provider.SendAsync(ShopMsg(tenantId), default);
+        Assert.True(probe.Accepted, probe.Error);
+        var spent = 100 - await scope.ServiceProvider.GetRequiredService<SmsWalletService>().BranchBalanceAsync(tenantId, default);
+        Assert.True(spent >= 1);
+        await FundAsync(tenantId, spent); // exactly one message left in the wallet
+
+        // Drain any probe leftover: wallet has `spent` parts — enough for one queued message.
+        foreach (var id in ids)
+        {
+            await db.SmsOutboundMessages.IgnoreQueryFilters()
+                .Where(x => x.Id == id)
+                .ExecuteUpdateAsync(u => u
+                    .SetProperty(x => x.Status, SmsOutboundStatuses.Queued)
+                    .SetProperty(x => x.NextAttemptAt, Daytime)
+                    .SetProperty(x => x.Attempts, 0));
+        }
+
+        var claimed = await queue.ClaimDueAsync(10, default);
+        Assert.Equal(2, claimed.Count);
+        var sent = 0;
+        var waiting = 0;
+        foreach (var id in claimed)
+        {
+            var row = await db.SmsOutboundMessages.IgnoreQueryFilters().AsNoTracking().SingleAsync(x => x.Id == id);
+            var req = new SmsRequest(row.Mobile, row.MessageKey,
+                JsonSerializer.Deserialize<Dictionary<string, string>>(row.TokensJson)!,
+                row.TenantId,
+                row.ExtraJson is null ? null : JsonSerializer.Deserialize<Dictionary<string, string>>(row.ExtraJson),
+                row.CaseId, row.IdempotencyKey, EnqueueIfNoCredit: false);
+            var result = await provider.SendAsync(req, default);
+            if (result.Accepted)
+            {
+                await queue.MarkSentAsync(id, result.ProviderMessageId, default);
+                sent++;
+            }
+            else
+            {
+                await queue.MarkRetryOrFailAsync(id, result.Error, default);
+                waiting++;
+            }
+        }
+        Assert.Equal(1, sent);
+        Assert.Equal(1, waiting);
+
+        var leftover = await db.SmsOutboundMessages.IgnoreQueryFilters().SingleAsync(x => x.TenantId == tenantId && x.Status == SmsOutboundStatuses.Queued);
+        Assert.Equal(0, leftover.Attempts);
+        Assert.Equal(SmsSendErrors.SkippedNoCredit, leftover.LastError);
+
+        await FundAsync(tenantId, spent);
+        leftover = await db.SmsOutboundMessages.IgnoreQueryFilters().AsNoTracking().SingleAsync(x => x.Id == leftover.Id);
+        Assert.Equal(SmsOutboundStatuses.Queued, leftover.Status);
+        Assert.True(leftover.NextAttemptAt <= Daytime.AddMinutes(1) || leftover.NextAttemptAt <= DateTimeOffset.UtcNow.AddMinutes(1));
+
+        await db.SmsOutboundMessages.IgnoreQueryFilters().Where(x => x.Id == leftover.Id)
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.NextAttemptAt, Daytime));
+        var again = await queue.ClaimDueAsync(10, default);
+        Assert.Contains(leftover.Id, again);
+        var row2 = await db.SmsOutboundMessages.IgnoreQueryFilters().AsNoTracking().SingleAsync(x => x.Id == leftover.Id);
+        var req2 = new SmsRequest(row2.Mobile, row2.MessageKey,
+            JsonSerializer.Deserialize<Dictionary<string, string>>(row2.TokensJson)!,
+            row2.TenantId, null, row2.CaseId, row2.IdempotencyKey, EnqueueIfNoCredit: false);
+        var second = await provider.SendAsync(req2, default);
+        Assert.True(second.Accepted, second.Error);
+        await queue.MarkSentAsync(leftover.Id, second.ProviderMessageId, default);
+        Assert.Equal(SmsOutboundStatuses.Sent,
+            await db.SmsOutboundMessages.IgnoreQueryFilters().Where(x => x.Id == leftover.Id).Select(x => x.Status).SingleAsync());
+    }
+
+    [Fact]
+    public async Task Temporary_provider_error_retries_without_immediate_fail()
+    {
+        var (_, tenantId) = await api.NewBusinessAsync();
+        await FundAsync(tenantId, 0);
+        await using var scope = api.Services.CreateAsyncScope();
+        var queue = scope.ServiceProvider.GetRequiredService<SmsOutboundQueueService>();
+        var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+        await NewSmartX(scope).SendAsync(ShopMsg(tenantId), default);
+
+        var id = await db.SmsOutboundMessages.IgnoreQueryFilters().Where(x => x.TenantId == tenantId).Select(x => x.Id).SingleAsync();
+        await db.SmsOutboundMessages.IgnoreQueryFilters().Where(x => x.Id == id)
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.Status, SmsOutboundStatuses.Sending));
+
+        await queue.MarkRetryOrFailAsync(id, SmsSendErrors.SendFailed, default);
+        var row = await db.SmsOutboundMessages.IgnoreQueryFilters().AsNoTracking().SingleAsync(x => x.Id == id);
+        Assert.Equal(SmsOutboundStatuses.Queued, row.Status);
+        Assert.Equal(1, row.Attempts);
+        Assert.Equal(SmsSendErrors.SendFailed, row.LastError);
+
+        for (var i = 0; i < SmsOutboundQueueService.MaxAttempts - 1; i++)
+        {
+            await db.SmsOutboundMessages.IgnoreQueryFilters().Where(x => x.Id == id)
+                .ExecuteUpdateAsync(u => u.SetProperty(x => x.Status, SmsOutboundStatuses.Sending));
+            await queue.MarkRetryOrFailAsync(id, SmsSendErrors.SendFailed, default);
+        }
+        row = await db.SmsOutboundMessages.IgnoreQueryFilters().AsNoTracking().SingleAsync(x => x.Id == id);
+        Assert.Equal(SmsOutboundStatuses.Failed, row.Status);
+        Assert.Equal(SmsOutboundQueueService.MaxAttempts, row.Attempts);
+    }
 }

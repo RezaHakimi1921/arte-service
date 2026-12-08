@@ -161,36 +161,49 @@ public static class SmsChargeEndpoints
         IClock clock, Audit audit, CancellationToken ct)
     {
         var now = clock.UtcNow;
-        var claimed = await db.SmsChargeRequests.IgnoreQueryFilters([ArteDbContext.TenantFilter])
-            .Where(x => x.Id == id && x.DeletedAt == null && x.Status == SmsChargeRequestStates.Pending)
-            .ExecuteUpdateAsync(u => u
-                .SetProperty(x => x.Status, SmsChargeRequestStates.Approving)
-                .SetProperty(x => x.ReviewedBy, me.RequiredUserId)
-                .SetProperty(x => x.ReviewedAt, now)
-                .SetProperty(x => x.ReviewNote, Cut(req.Note)), ct);
-        if (claimed == 0)
+        var row = await db.SmsChargeRequests.IgnoreQueryFilters([ArteDbContext.TenantFilter]).AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == id && x.DeletedAt == null, ct);
+        if (row is null) return Results.NotFound();
+        if (row.Status is SmsChargeRequestStates.Approved or SmsChargeRequestStates.Rejected)
+            return Results.Problem(statusCode: 409, title: "این درخواست قبلاً بررسی شده است.",
+                extensions: new Dictionary<string, object?> { ["code"] = "already_reviewed" });
+
+        // Resume after a crash that credited the wallet but did not flip to approved.
+        if (row.Status == SmsChargeRequestStates.Approving && row.LedgerEntryId is { } linked)
         {
-            var existing = await db.SmsChargeRequests.IgnoreQueryFilters([ArteDbContext.TenantFilter]).AsNoTracking()
-                .SingleOrDefaultAsync(x => x.Id == id && x.DeletedAt == null, ct);
-            if (existing is null) return Results.NotFound();
-            if (existing.Status is SmsChargeRequestStates.Approved or SmsChargeRequestStates.Rejected or SmsChargeRequestStates.Approving)
-                return Results.Problem(statusCode: 409, title: "این درخواست قبلاً بررسی شده است.",
-                    extensions: new Dictionary<string, object?> { ["code"] = "already_reviewed" });
-            return Results.NotFound();
+            await FinalizeApprovedAsync(db, id, linked, ct);
+            audit.Record("admin.sms_charge_approved", row.TenantId, me.RequiredUserId, $"{row.Parts} parts (resume)");
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(new { Id = id, Status = SmsChargeRequestStates.Approved, Parts = row.Parts });
         }
 
-        var row = await db.SmsChargeRequests.IgnoreQueryFilters([ArteDbContext.TenantFilter]).AsNoTracking()
-            .SingleAsync(x => x.Id == id, ct);
+        if (row.Status == SmsChargeRequestStates.Pending)
+        {
+            var claimed = await db.SmsChargeRequests.IgnoreQueryFilters([ArteDbContext.TenantFilter])
+                .Where(x => x.Id == id && x.DeletedAt == null && x.Status == SmsChargeRequestStates.Pending)
+                .ExecuteUpdateAsync(u => u
+                    .SetProperty(x => x.Status, SmsChargeRequestStates.Approving)
+                    .SetProperty(x => x.ReviewedBy, me.RequiredUserId)
+                    .SetProperty(x => x.ReviewedAt, now)
+                    .SetProperty(x => x.ReviewNote, Cut(req.Note)), ct);
+            if (claimed == 0)
+                return Results.Problem(statusCode: 409, title: "این درخواست قبلاً بررسی شده است.",
+                    extensions: new Dictionary<string, object?> { ["code"] = "already_reviewed" });
+        }
+        else if (row.Status != SmsChargeRequestStates.Approving)
+            return Results.NotFound();
+
+        Guid ledgerId;
         try
         {
-            await wallet.CreditBranchAsync(row.TenantId, row.Parts, row.AmountRial,
-                Cut($"شارژ از درخواست {row.Id:N}" + (string.IsNullOrWhiteSpace(req.Note) ? "" : $" — {req.Note}")),
-                me.RequiredUserId, ct);
+            // Idempotent: same charge-request marker never credits twice if we crash mid-approve.
+            (_, ledgerId) = await wallet.CreditBranchForChargeRequestAsync(
+                row.TenantId, row.Parts, row.AmountRial, row.Id, me.RequiredUserId, ct);
         }
         catch (SmsWalletException ex)
         {
             await db.SmsChargeRequests.IgnoreQueryFilters([ArteDbContext.TenantFilter])
-                .Where(x => x.Id == id && x.Status == SmsChargeRequestStates.Approving)
+                .Where(x => x.Id == id && x.Status == SmsChargeRequestStates.Approving && x.LedgerEntryId == null)
                 .ExecuteUpdateAsync(u => u
                     .SetProperty(x => x.Status, SmsChargeRequestStates.Pending)
                     .SetProperty(x => x.ReviewedBy, (Guid?)null)
@@ -199,22 +212,19 @@ public static class SmsChargeEndpoints
             return Results.Problem(statusCode: 400, title: ex.Message, extensions: new Dictionary<string, object?> { ["code"] = ex.Code });
         }
 
-        var ledgerId = await db.SmsLedger.AsNoTracking()
-            .Where(l => l.TenantId == row.TenantId && l.Kind == SmsLedgerKinds.Credit)
-            .OrderByDescending(l => l.CreatedAt)
-            .Select(l => (Guid?)l.Id)
-            .FirstOrDefaultAsync(ct);
-
-        await db.SmsChargeRequests.IgnoreQueryFilters([ArteDbContext.TenantFilter])
-            .Where(x => x.Id == id && x.Status == SmsChargeRequestStates.Approving)
-            .ExecuteUpdateAsync(u => u
-                .SetProperty(x => x.Status, SmsChargeRequestStates.Approved)
-                .SetProperty(x => x.LedgerEntryId, ledgerId), ct);
-
+        await FinalizeApprovedAsync(db, id, ledgerId, ct);
         audit.Record("admin.sms_charge_approved", row.TenantId, me.RequiredUserId, $"{row.Parts} parts");
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { Id = id, Status = SmsChargeRequestStates.Approved, Parts = row.Parts });
     }
+
+    private static Task<int> FinalizeApprovedAsync(ArteDbContext db, Guid id, Guid ledgerId, CancellationToken ct) =>
+        db.SmsChargeRequests.IgnoreQueryFilters([ArteDbContext.TenantFilter])
+            .Where(x => x.Id == id && x.DeletedAt == null
+                        && (x.Status == SmsChargeRequestStates.Approving || x.Status == SmsChargeRequestStates.Approved))
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(x => x.Status, SmsChargeRequestStates.Approved)
+                .SetProperty(x => x.LedgerEntryId, ledgerId), ct);
 
     private static async Task<IResult> RejectAsync(Guid id, ReviewInput req, RequestUser me, ArteDbContext db, IClock clock,
         Audit audit, CancellationToken ct)
