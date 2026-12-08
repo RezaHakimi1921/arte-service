@@ -69,7 +69,9 @@ public sealed class IranPayamakProvider(
             return new SmsSendResult(false, null, SmsSendErrors.OutsideHours);
 
         var body = SmsTags.Fill(text, SmsTemplateService.Values(request.MessageKey, request.Tokens, request.Extra, o.LinkBase)).Trim();
-        return await SendSimpleAsync(request.Mobile, body, ct);
+        var sent = await SendSimpleAsync(request.Mobile, body, ct);
+        // Faraz free-text is not charged to a branch wallet, so Parts stays 0.
+        return sent with { Provider = Name, Body = body };
     }
 
     private async Task<SmsSendResult> SendPatternAsync(string mobile, string messageKey,

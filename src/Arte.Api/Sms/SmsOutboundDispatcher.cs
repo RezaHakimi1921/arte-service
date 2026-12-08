@@ -73,7 +73,7 @@ public sealed class SmsOutboundDispatcher(
             : JsonSerializer.Deserialize<Dictionary<string, string>>(row.ExtraJson, Json);
 
         var request = new SmsRequest(row.Mobile, row.MessageKey, tokens, row.TenantId, extra,
-            row.CaseId, row.IdempotencyKey, EnqueueIfNoCredit: false);
+            row.CaseId, row.IdempotencyKey, EnqueueIfNoCredit: false, OutboundMessageId: row.Id);
         var result = await sms.SendAsync(request, ct);
         if (result.Accepted)
         {
