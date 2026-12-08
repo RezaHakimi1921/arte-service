@@ -529,6 +529,15 @@ type ShopTemplate = {
   key: string; title: string; defaultText: string; approvedText: string | null; status: string; pendingRequestId: string | null;
 };
 
+type SmsWalletInfo = { parts: number; salePricePerPartRial: number; valueRial: number };
+type SmsChargeRow = {
+  id: string; amountRial: number; parts: number; salePricePerPartRial: number;
+  status: string; note: string | null; createdAt: string; reviewedAt: string | null; reviewNote: string | null;
+};
+const CHARGE_STATUS: Record<string, string> = {
+  pending: "در انتظار بررسی", approved: "تأیید شد", rejected: "رد شد",
+};
+
 export function CustomerPage({ onBack, onSaved }: { onBack: () => void; onSaved: () => void }) {
   const { s, save } = useBusinessSettings(onSaved);
   const { notify } = useFeedback();
@@ -541,10 +550,22 @@ export function CustomerPage({ onBack, onSaved }: { onBack: () => void; onSaved:
   const [proposed, setProposed] = useState("");
   const [requestNote, setRequestNote] = useState("");
   const [busyReq, setBusyReq] = useState(false);
+  const [wallet, setWallet] = useState<SmsWalletInfo | null>(null);
+  const [charges, setCharges] = useState<SmsChargeRow[] | null>(null);
+  const [chargeAmount, setChargeAmount] = useState("");
+  const [chargeNote, setChargeNote] = useState("");
+  const [chargeFile, setChargeFile] = useState<File | null>(null);
+  const [busyCharge, setBusyCharge] = useState(false);
+
+  const reloadCharges = useCallback(() => {
+    api<SmsWalletInfo>("/api/v1/sms/wallet").then(setWallet).catch(() => setWallet(null));
+    api<SmsChargeRow[]>("/api/v1/sms/charge-requests").then(setCharges).catch(() => setCharges([]));
+  }, []);
 
   useEffect(() => {
     api<{ templates: ShopTemplate[] }>("/api/v1/sms/templates").then((t) => setTemplates(t.templates)).catch(() => setTemplates(null));
-  }, []);
+    reloadCharges();
+  }, [reloadCharges]);
 
   const previewText = (key: SmsKey) => {
     const fromApi = templates?.find((t) => t.key === key);
@@ -566,13 +587,91 @@ export function CustomerPage({ onBack, onSaved }: { onBack: () => void; onSaved:
     }
   }
 
+  const saleRial = wallet?.salePricePerPartRial ?? 0;
+  const chargeParts = chargeAmount && saleRial > 0
+    ? Math.floor((Number(toLatinDigits(chargeAmount)) * 10) / saleRial) : 0;
+
+  async function submitCharge() {
+    if (!chargeFile || !chargeAmount || chargeParts < 1) return;
+    setBusyCharge(true);
+    try {
+      const form = new FormData();
+      form.append("file", chargeFile);
+      form.append("amountRials", String(Number(toLatinDigits(chargeAmount)) * 10));
+      if (chargeNote.trim()) form.append("note", chargeNote.trim());
+      await api("/api/v1/sms/charge-requests", { body: form });
+      notify("درخواست شارژ ثبت شد؛ پس از بررسی آرته اعتبار اضافه می‌شود.");
+      setChargeAmount(""); setChargeNote(""); setChargeFile(null);
+      reloadCharges();
+    } catch (e) {
+      notify(e instanceof ApiError ? e.message : "ثبت درخواست انجام نشد", "error");
+    } finally {
+      setBusyCharge(false);
+    }
+  }
+
+  async function openChargeReceipt(id: string) {
+    try {
+      const blob = await apiBlob(`/api/v1/sms/charge-requests/${id}/receipt`);
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank", "noopener");
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) {
+      notify(e instanceof ApiError ? e.message : "رسید باز نشد", "error");
+    }
+  }
+
   return (
     <SubPage title="پیامک و پیگیری مشتری" onBack={onBack}>
       {!s ? <Skeleton /> : (
         <>
           <div className="card">
-            <p className="muted small">پیامک مشتری با متن تأییدشده‌ی شعبه (یا متن سیستم) از مسیر فاراز فرستاده می‌شود. هزینه فعلاً روی آرته است.</p>
+            <p className="muted small">هزینهٔ پیامک مشتری و استاد از اعتبار پیامک همین کسب‌وکار کم می‌شود. برای شارژ، رسید واریز را بفرستید تا آرته بررسی کند.</p>
+            {wallet && (
+              <p>
+                <span className="muted">موجودی:</span>{" "}
+                <strong className="font-num">{formatNumber(wallet.parts)}</strong> پارت
+                <span className="muted small"> · حدود {formatNumber(Math.round(wallet.valueRial / 10))} تومان</span>
+              </p>
+            )}
           </div>
+
+          <h3>درخواست شارژ پیامک</h3>
+          <div className="card">
+            <Field label="مبلغ واریزی">
+              <NumberInput value={chargeAmount} onChange={setChargeAmount} max={12} suffix="تومان" />
+            </Field>
+            {chargeAmount && saleRial > 0 && (
+              <p className="muted small">معادل <strong className="font-num">{formatNumber(chargeParts)}</strong> پارت با نرخ فعلی {formatNumber(Math.round(saleRial / 10))} تومان.</p>
+            )}
+            <Field label="یادداشت (اختیاری)">
+              <input value={chargeNote} onChange={(e) => setChargeNote(e.target.value)} maxLength={300} />
+            </Field>
+            <Field label="عکس رسید واریز">
+              <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busyCharge}
+                onChange={(e) => { setChargeFile(e.target.files?.[0] ?? null); e.target.value = ""; }} />
+            </Field>
+            {chargeFile && <p className="muted small">{chargeFile.name}</p>}
+            <button type="button" className="primary block" disabled={busyCharge || !chargeFile || chargeParts < 1} aria-busy={busyCharge}
+              onClick={() => void submitCharge()}>
+              {busyCharge ? "در حال ثبت درخواست…" : "ثبت درخواست شارژ"}
+            </button>
+          </div>
+          {charges && charges.length > 0 && (
+            <div className="settings-list">
+              {charges.map((c) => (
+                <div key={c.id} className="settings-row static">
+                  <span className="settings-row-text">
+                    <strong>{CHARGE_STATUS[c.status] ?? c.status}</strong>
+                    <span className="muted small font-num">{formatNumber(Math.round(c.amountRial / 10))} تومان · {formatNumber(c.parts)} پارت</span>
+                    {c.reviewNote && <span className="muted small">{c.reviewNote}</span>}
+                  </span>
+                  <button type="button" className="link" onClick={() => void openChargeReceipt(c.id)}>رسید</button>
+                </div>
+              ))}
+            </div>
+          )}
+
           <p className="hint">
             هر پرونده یک لینک اختصاصی دارد که مشتری بدون ورود، وضعیت کارش را در آن می‌بیند. لینک را از صفحه‌ی پرونده هم
             می‌توانید بفرستید (مثلاً در واتساپ).

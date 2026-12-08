@@ -104,7 +104,7 @@ public sealed class CustomerNotifier(ArteDbContext db, ISmsProvider sms, IClock 
     public static string? SoftFailNotice(SmsSendResult result) => result switch
     {
         { Accepted: true } => null,
-        { Error: SmsSendErrors.SkippedNoCredit or SmsWalletService.InsufficientCredit } =>
+        { Error: SmsSendErrors.SkippedNoCredit or SmsSendErrors.QueuedNoCredit or SmsWalletService.InsufficientCredit } =>
             "این عملیات بدون پیامک انجام شد. لطفاً پنل پیامک خود را شارژ کنید.",
         { Error: SmsSendErrors.SkippedLicense } =>
             "به‌خاطر اتمام پرونده‌های رایگان، پیامک ارسال نشد. برای فعال‌سازی اشتراک با پشتیبانی آرته تماس بگیرید.",
@@ -147,7 +147,8 @@ public sealed class CustomerNotifier(ArteDbContext db, ISmsProvider sms, IClock 
             foreach (var member in recipients)
             {
                 var user = member.User!;
-                var result = await sms.SendAsync(new SmsRequest(user.Mobile, MessageKeys.StaffWorkFinished, tokens, c.TenantId), ct);
+                var result = await sms.SendAsync(new SmsRequest(user.Mobile, MessageKeys.StaffWorkFinished, tokens, c.TenantId,
+                    CaseId: c.Id, IdempotencyKey: $"{c.Id:N}:staff.work_finished:{user.Id:N}"), ct);
                 var last4 = user.Mobile.Length >= 4 ? user.Mobile[^4..] : user.Mobile;
                 db.CaseEvents.Add(new CaseEvent
                 {
@@ -186,7 +187,8 @@ public sealed class CustomerNotifier(ArteDbContext db, ISmsProvider sms, IClock 
             ["code"] = c.TrackingCode!,
         };
         var result = await sms.SendAsync(new SmsRequest(customer.Mobile, messageKey, tokens, c.TenantId,
-            new Dictionary<string, string> { ["CaseCode"] = $"CASE-{c.Number}" }), ct);
+            new Dictionary<string, string> { ["CaseCode"] = $"CASE-{c.Number}" },
+            CaseId: c.Id, IdempotencyKey: $"{c.Id:N}:{messageKey}"), ct);
         db.CaseEvents.Add(new CaseEvent
         {
             TenantId = c.TenantId, CaseId = c.Id, Type = "customer.sms", OccurredAt = clock.UtcNow,

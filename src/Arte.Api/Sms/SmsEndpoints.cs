@@ -98,7 +98,13 @@ public static class SmsEndpoints
                 }),
             };
             var pendingTemplateRequests = await templates.PendingRequestCountAsync(ct);
-            return Results.Ok(new { Status = status, Branches = branches, Ledger = ledger, Report = report, PendingTemplateRequests = pendingTemplateRequests });
+            var pendingChargeRequests = await db.SmsChargeRequests.IgnoreQueryFilters([ArteDbContext.TenantFilter])
+                .CountAsync(x => x.DeletedAt == null && (x.Status == SmsChargeRequestStates.Pending || x.Status == SmsChargeRequestStates.Approving), ct);
+            return Results.Ok(new
+            {
+                Status = status, Branches = branches, Ledger = ledger, Report = report,
+                PendingTemplateRequests = pendingTemplateRequests, PendingChargeRequests = pendingChargeRequests,
+            });
         });
 
         admin.MapGet("/template-requests", async (string? status, SmsTemplateService svc, CancellationToken ct) =>

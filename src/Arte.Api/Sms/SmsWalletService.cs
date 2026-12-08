@@ -148,7 +148,17 @@ public sealed class SmsWalletService(ArteDbContext db, IClock clock, ILogger<Sms
     /// Gives a branch credit (negative: takes it back). Refused when the branches together would hold more than the
     /// central balance, so a customer can never be promised credit Arte has not bought.
     /// </summary>
+    /// <summary>Stable ledger note for one charge-request credit; used to resume approve without double-crediting.</summary>
+    public static string ChargeRequestLedgerNote(Guid chargeRequestId) => $"charge-request:{chargeRequestId:N}";
+
     public async Task<long> CreditBranchAsync(Guid tenantId, long deltaParts, long? amountRial, string? note, Guid? by, CancellationToken ct)
+    {
+        var (balance, _) = await CreditBranchWithLedgerAsync(tenantId, deltaParts, amountRial, note, by, ct);
+        return balance;
+    }
+
+    public async Task<(long Balance, Guid LedgerId)> CreditBranchWithLedgerAsync(
+        Guid tenantId, long deltaParts, long? amountRial, string? note, Guid? by, CancellationToken ct)
     {
         if (deltaParts == 0) throw new SmsWalletException("invalid_parts", "تعداد پارت نباید صفر باشد.");
         if (!await db.Tenants.AnyAsync(t => t.Id == tenantId, ct)) throw new SmsWalletException("not_found", "شعبه پیدا نشد.");
@@ -174,14 +184,47 @@ public sealed class SmsWalletService(ArteDbContext db, IClock clock, ILogger<Sms
 
         wallet.BalanceParts += deltaParts;
         wallet.UpdatedAt = now;
-        db.SmsLedger.Add(new SmsLedgerEntry
+        var entry = new SmsLedgerEntry
         {
+            Id = Guid.CreateVersion7(),
             TenantId = tenantId, Kind = SmsLedgerKinds.Credit, Parts = deltaParts, BalanceAfter = wallet.BalanceParts,
             CentralAfter = central, AmountRial = amountRial, Note = Cut(note), CreatedBy = by, CreatedAt = now,
-        });
+        };
+        db.SmsLedger.Add(entry);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return wallet.BalanceParts;
+        if (deltaParts > 0)
+        {
+            try
+            {
+                await db.SmsOutboundMessages.IgnoreQueryFilters([ArteDbContext.TenantFilter])
+                    .Where(x => x.TenantId == tenantId && x.DeletedAt == null && x.Status == SmsOutboundStatuses.Queued)
+                    .ExecuteUpdateAsync(u => u.SetProperty(x => x.NextAttemptAt, now), ct);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Could not wake SMS outbound queue for tenant {TenantId}", tenantId);
+            }
+        }
+        return (wallet.BalanceParts, entry.Id);
+    }
+
+    /// <summary>
+    /// Credits a branch for one charge request at most once (ledger note is the idempotency key).
+    /// Returns the ledger row id to attach on the request.
+    /// </summary>
+    public async Task<(long Balance, Guid LedgerId)> CreditBranchForChargeRequestAsync(
+        Guid tenantId, long deltaParts, long amountRial, Guid chargeRequestId, Guid? by, CancellationToken ct)
+    {
+        var marker = ChargeRequestLedgerNote(chargeRequestId);
+        var existingId = await db.SmsLedger.AsNoTracking()
+            .Where(l => l.TenantId == tenantId && l.Kind == SmsLedgerKinds.Credit && l.Note == marker)
+            .Select(l => (Guid?)l.Id)
+            .FirstOrDefaultAsync(ct);
+        if (existingId is { } lid)
+            return (await BranchBalanceAsync(tenantId, ct), lid);
+
+        return await CreditBranchWithLedgerAsync(tenantId, deltaParts, amountRial, marker, by, ct);
     }
 
     public async Task SetPricesAsync(long purchaseRial, long saleRial, long? lowCentralParts, CancellationToken ct)
