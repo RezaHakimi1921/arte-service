@@ -12,7 +12,7 @@ public sealed class SmsWalletException(string code, string message) : Exception(
 }
 
 /// <summary>Parts held back for one message; handed back if the message is not accepted.</summary>
-public sealed record SmsReservation(Guid? TenantId, long Parts, string MessageKey);
+public sealed record SmsReservation(Guid? TenantId, long Parts, string MessageKey, Guid? LedgerEntryId = null);
 
 public sealed record SmsWalletStatus(
     long CentralParts, long CommittedParts, long HeadroomParts,
@@ -71,17 +71,18 @@ public sealed class SmsWalletService(ArteDbContext db, IClock clock, ILogger<Sms
         if (c == 0) return (null, CentralInsufficient);   // the transaction is dropped: the branch parts come back too
         var s = await db.SmsSettings.AsNoTracking().SingleAsync(x => x.Id == 1, ct);
 
-        db.SmsLedger.Add(new SmsLedgerEntry
+        var spend = new SmsLedgerEntry
         {
             TenantId = tenantId, Kind = tenantId is null ? SmsLedgerKinds.SpendArte : SmsLedgerKinds.Spend,
             Parts = -parts, BalanceAfter = branchAfter, CentralAfter = s.CentralBalanceParts, MessageKey = messageKey, CreatedAt = now,
-        });
+        };
+        db.SmsLedger.Add(spend);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
         if (s.CentralBalanceParts <= s.LowCentralParts)
             logger.LogWarning("SMS central balance is low: {Parts} parts left. Charge the SmartX panel and record it in the admin panel.", s.CentralBalanceParts);
-        return (new SmsReservation(tenantId, parts, messageKey), null);
+        return (new SmsReservation(tenantId, parts, messageKey, spend.Id), null);
     }
 
     public async Task RefundAsync(SmsReservation r, CancellationToken ct = default)

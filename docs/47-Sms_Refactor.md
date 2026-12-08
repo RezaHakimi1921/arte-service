@@ -109,8 +109,8 @@ CustomerNotifier / SurveySender / SmsOutboundDispatcher / OtpService
 | `IdempotencyKey` | همان کلید درخواست؛ برای جلوگیری از لاگ دوباره‌ی یک تلاش |
 | `CreatedAt` / `SentAt` | UTC |
 
-ایندکس‌ها: `(TenantId, CreatedAt DESC)`، `(CaseId, CreatedAt DESC)`، یکتا روی `(IdempotencyKey)` برای ردیف‌های `sent`.
-`ITenantOwned` فقط وقتی `TenantId` دارد؛ برای ردیف‌های بدون tenant، دسترسی فقط از مسیر ادمین پلتفرم.
+ایندکس‌ها: `(TenantId, CreatedAt DESC)`، `(CaseId, CreatedAt DESC)`، 
+پیاده‌سازی فاز ۱: جدول `SmsSendLogs`، platform-managed مثل `SmsLedger` (بدون `ITenantOwned` و فیلتر tenant؛ هر query باید `TenantId` را نام ببرد و دسترسی فقط از مسیر ادمین پلتفرم است). ایندکس روی `IdempotencyKey` یکتا نیست.
 
 ### ۵.۲ تغییر مهم نسبت به سند ۴۶: جای نوشتن لاگ
 

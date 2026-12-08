@@ -117,9 +117,12 @@ builder.Services.AddScoped<ISmsProvider>(sp =>
         "iranpayamak" => sp.GetRequiredService<IranPayamakProvider>(),
         _ => sp.GetRequiredService<FakeSmsProvider>(),
     };
-    return !smartxEnabled
+    ISmsProvider routed = !smartxEnabled
         ? legacy
         : new RoutingSmsProvider(legacy, sp.GetRequiredService<SmartXSmsProvider>(), smartxKeys, smsOptions.SmartXAll);
+    // Every send, whichever provider carried it, leaves one row in SmsSendLogs.
+    return new LoggingSmsProvider(routed, sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<IClock>(),
+        sp.GetRequiredService<ILogger<LoggingSmsProvider>>());
 });
 
 builder.Services

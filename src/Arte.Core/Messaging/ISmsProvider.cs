@@ -21,9 +21,14 @@ public interface ISmsProvider
 
 public sealed record SmsRequest(string Mobile, string MessageKey, IReadOnlyDictionary<string, string> Tokens,
     Guid? TenantId = null, IReadOnlyDictionary<string, string>? Extra = null,
-    Guid? CaseId = null, string? IdempotencyKey = null, bool EnqueueIfNoCredit = true);
+    Guid? CaseId = null, string? IdempotencyKey = null, bool EnqueueIfNoCredit = true, Guid? OutboundMessageId = null);
 
-public sealed record SmsSendResult(bool Accepted, string? ProviderMessageId, string? Error);
+/// <summary>
+/// Parts, Provider, Body and LedgerEntryId are filled by the provider that knows them; they feed the send log
+/// and are optional so a provider that knows nothing of them stays valid.
+/// </summary>
+public sealed record SmsSendResult(bool Accepted, string? ProviderMessageId, string? Error,
+    long Parts = 0, string? Provider = null, string? Body = null, Guid? LedgerEntryId = null);
 
 /// <summary>
 /// Longest value of each pattern variable, as set on the provider's patterns (Faraz). Longer values are cut, so the
