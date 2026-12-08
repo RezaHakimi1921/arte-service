@@ -29,14 +29,14 @@ public sealed class LoggingSmsProvider(
         return result;
     }
 
-    internal static string StatusOf(SmsSendResult r) =>
+    public static string StatusOf(SmsSendResult r) =>
         r.Accepted ? SmsSendLogStatuses.Sent
         : r.Error == SmsSendErrors.QueuedNoCredit ? SmsSendLogStatuses.Queued
         : r.Error is SmsSendErrors.SkippedNoCredit or SmsSendErrors.OutsideHours or SmsSendErrors.NotApproved
             or SmsSendErrors.SkippedLicense or "unknown_message_key" ? SmsSendLogStatuses.Skipped
         : SmsSendLogStatuses.Failed;
 
-    internal static string MaskMobile(string mobile) =>
+    public static string MaskMobile(string mobile) =>
         mobile.Length == 11 ? $"{mobile[..4]}***{mobile[7..]}" : new string('*', Math.Min(mobile.Length, 11));
 
     private async Task LogAsync(SmsRequest request, SmsSendResult result)
