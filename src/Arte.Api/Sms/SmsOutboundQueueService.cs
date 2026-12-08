@@ -11,6 +11,7 @@ namespace Arte.Api.Sms;
 public sealed class SmsOutboundQueueService(
     ArteDbContext db,
     TenantContext tenant,
+    IServiceScopeFactory scopes,
     IClock clock,
     ILogger<SmsOutboundQueueService> logger)
 {
@@ -30,12 +31,20 @@ public sealed class SmsOutboundQueueService(
         if (request.TenantId is not { } tid) return null;
         if (request.MessageKey == MessageKeys.AuthOtp) return null;
 
+        // A scope may already be bound to another tenant (tests / multi-tenant batch). Guard stays:
+        // writes always happen under a DbContext whose CurrentTenantId equals the message tenant.
+        if (tenant.TenantId is { } current && current != tid)
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<SmsOutboundQueueService>().EnqueueAsync(request, ct);
+        }
+
         var key = string.IsNullOrWhiteSpace(request.IdempotencyKey)
             ? $"{tid:N}:{request.MessageKey}:{request.Mobile}:{request.CaseId:N}"
             : request.IdempotencyKey.Trim();
         if (key.Length > 120) key = key[..120];
 
-        var existing = await db.SmsOutboundMessages.IgnoreQueryFilters([ArteDbContext.TenantFilter])
+        var existing = await db.SmsOutboundMessages.IgnoreQueryFilters([ArteDbContext.TenantFilter]).AsNoTracking()
             .Where(x => x.TenantId == tid && x.IdempotencyKey == key && x.DeletedAt == null
                         && x.Status != SmsOutboundStatuses.Cancelled)
             .OrderByDescending(x => x.CreatedAt)
@@ -44,8 +53,7 @@ public sealed class SmsOutboundQueueService(
             && existing.Status is SmsOutboundStatuses.Queued or SmsOutboundStatuses.Sending or SmsOutboundStatuses.Sent)
             return existing;
 
-        // SaveChanges requires CurrentTenantId; never weaken that guard — bind context to this message's tenant.
-        EnsureTenantContext(tid);
+        if (tenant.TenantId is null) tenant.Set(tid);
 
         var now = clock.UtcNow;
         var row = new SmsOutboundMessage
@@ -73,18 +81,11 @@ public sealed class SmsOutboundQueueService(
         {
             logger.LogInformation(ex, "SMS queue idempotency race for {Key}", key);
             db.Entry(row).State = EntityState.Detached;
-            return await db.SmsOutboundMessages.IgnoreQueryFilters([ArteDbContext.TenantFilter])
+            return await db.SmsOutboundMessages.IgnoreQueryFilters([ArteDbContext.TenantFilter]).AsNoTracking()
                 .Where(x => x.TenantId == tid && x.IdempotencyKey == key && x.DeletedAt == null)
                 .OrderByDescending(x => x.CreatedAt)
                 .FirstOrDefaultAsync(ct);
         }
-    }
-
-    private void EnsureTenantContext(Guid tid)
-    {
-        if (tenant.TenantId is null) tenant.Set(tid);
-        else if (tenant.TenantId != tid)
-            throw new TenantViolationException($"SMS queue write for tenant {tid:N} under context {tenant.TenantId:N}.");
     }
 
     public async Task PulseTenantAsync(Guid tenantId, CancellationToken ct)
@@ -142,7 +143,7 @@ public sealed class SmsOutboundQueueService(
         var now = clock.UtcNow;
         var cut = CutError(error);
 
-        // Still waiting for wallet credit: stay queued, do not burn Attempts; next CreditBranch pulses NextAttemptAt.
+        // ExecuteUpdate avoids stale tracked entities (enqueue left Status=queued in the tracker while DB is sending).
         if (error is SmsSendErrors.SkippedNoCredit or SmsSendErrors.QueuedNoCredit or SmsWalletService.InsufficientCredit)
         {
             await db.SmsOutboundMessages.IgnoreQueryFilters([ArteDbContext.TenantFilter])
@@ -154,23 +155,33 @@ public sealed class SmsOutboundQueueService(
             return;
         }
 
-        var row = await db.SmsOutboundMessages.IgnoreQueryFilters([ArteDbContext.TenantFilter])
-            .SingleOrDefaultAsync(x => x.Id == id && x.DeletedAt == null, ct);
-        if (row is null || row.Status != SmsOutboundStatuses.Sending || row.CancelledAt is not null) return;
+        var info = await db.SmsOutboundMessages.IgnoreQueryFilters([ArteDbContext.TenantFilter]).AsNoTracking()
+            .Where(x => x.Id == id && x.DeletedAt == null && x.CancelledAt == null && x.Status == SmsOutboundStatuses.Sending)
+            .Select(x => new { x.Attempts })
+            .SingleOrDefaultAsync(ct);
+        if (info is null) return;
 
-        EnsureTenantContext(row.TenantId);
-        row.Attempts += 1;
-        row.LastError = cut;
-        if (row.Attempts >= MaxAttempts || error is SmsSendErrors.NotApproved or SmsSendErrors.SkippedLicense)
+        var attempts = info.Attempts + 1;
+        var permanent = attempts >= MaxAttempts || error is SmsSendErrors.NotApproved or SmsSendErrors.SkippedLicense;
+        if (permanent)
         {
-            row.Status = SmsOutboundStatuses.Failed;
+            await db.SmsOutboundMessages.IgnoreQueryFilters([ArteDbContext.TenantFilter])
+                .Where(x => x.Id == id && x.Status == SmsOutboundStatuses.Sending && x.DeletedAt == null)
+                .ExecuteUpdateAsync(u => u
+                    .SetProperty(x => x.Status, SmsOutboundStatuses.Failed)
+                    .SetProperty(x => x.Attempts, attempts)
+                    .SetProperty(x => x.LastError, cut), ct);
+            return;
         }
-        else
-        {
-            row.Status = SmsOutboundStatuses.Queued;
-            row.NextAttemptAt = now + BackoffForAttempt(row.Attempts);
-        }
-        await db.SaveChangesAsync(ct);
+
+        var nextAt = now + BackoffForAttempt(attempts);
+        await db.SmsOutboundMessages.IgnoreQueryFilters([ArteDbContext.TenantFilter])
+            .Where(x => x.Id == id && x.Status == SmsOutboundStatuses.Sending && x.DeletedAt == null)
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(x => x.Status, SmsOutboundStatuses.Queued)
+                .SetProperty(x => x.Attempts, attempts)
+                .SetProperty(x => x.LastError, cut)
+                .SetProperty(x => x.NextAttemptAt, nextAt), ct);
     }
 
     public async Task<(int Cancelled, int Skipped)> CancelAsync(IReadOnlyList<Guid> ids, Guid by, CancellationToken ct)

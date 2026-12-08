@@ -262,11 +262,14 @@ public sealed class SmsOutboundQueueTests(ArteApiFactory api)
         Assert.Equal(1, sent);
         Assert.Equal(1, waiting);
 
-        var leftover = await db.SmsOutboundMessages.IgnoreQueryFilters().SingleAsync(x => x.TenantId == tenantId && x.Status == SmsOutboundStatuses.Queued);
+        var leftover = await db.SmsOutboundMessages.IgnoreQueryFilters().AsNoTracking()
+            .SingleAsync(x => x.TenantId == tenantId && x.Status == SmsOutboundStatuses.Queued);
         Assert.Equal(0, leftover.Attempts);
-        Assert.Equal(SmsSendErrors.SkippedNoCredit, leftover.LastError);
+        Assert.Equal(SmsSendErrors.SkippedNoCredit, leftover.LastError); // EnqueueIfNoCredit=false → skipped, not re-queued
 
         await FundAsync(tenantId, spent);
+        // Charge approve pulses the tenant; FundAsync only tops up the wallet — wake the queue like production.
+        await queue.PulseTenantAsync(tenantId, default);
         leftover = await db.SmsOutboundMessages.IgnoreQueryFilters().AsNoTracking().SingleAsync(x => x.Id == leftover.Id);
         Assert.Equal(SmsOutboundStatuses.Queued, leftover.Status);
         Assert.True(leftover.NextAttemptAt <= Daytime.AddMinutes(1) || leftover.NextAttemptAt <= DateTimeOffset.UtcNow.AddMinutes(1));
