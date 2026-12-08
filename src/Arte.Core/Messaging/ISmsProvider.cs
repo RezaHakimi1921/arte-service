@@ -20,7 +20,8 @@ public interface ISmsProvider
 }
 
 public sealed record SmsRequest(string Mobile, string MessageKey, IReadOnlyDictionary<string, string> Tokens,
-    Guid? TenantId = null, IReadOnlyDictionary<string, string>? Extra = null);
+    Guid? TenantId = null, IReadOnlyDictionary<string, string>? Extra = null,
+    Guid? CaseId = null, string? IdempotencyKey = null, bool EnqueueIfNoCredit = true);
 
 public sealed record SmsSendResult(bool Accepted, string? ProviderMessageId, string? Error);
 

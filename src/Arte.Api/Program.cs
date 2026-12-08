@@ -83,7 +83,11 @@ builder.Services.AddSingleton<FakeSmsProvider>();
 builder.Services.AddSmartXSms(config);
 builder.Services.AddScoped<SmsWalletService>();
 builder.Services.AddScoped<SmsTemplateService>();
+builder.Services.AddScoped<SmsOutboundQueueService>();
 builder.Services.AddScoped<SmartXSmsProvider>();
+builder.Services.AddSingleton<SmsOutboundDispatcher>();
+if (config.GetValue("Sms:OutboundDispatcherEnabled", true))
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<SmsOutboundDispatcher>());
 var smartxKeys = smsOptions.SmartXKeyList().ToHashSet();
 var smartxEnabled = smsOptions.SmartXAll || smartxKeys.Count > 0;
 if (smsOptions.Provider == "iranpayamak")
@@ -230,6 +234,8 @@ Arte.Api.Surveys.SurveyEndpoints.MapSurveys(app);
 app.MapGet("/api/v1/public/info", (IConfiguration c) => Results.Ok(new { SupportPhone = c["Platform:SupportPhone"] })).AllowAnonymous();
 Arte.Api.Licensing.LicenseEndpoints.MapLicensing(app);
 Arte.Api.Sms.SmsEndpoints.MapSms(app);
+Arte.Api.Sms.SmsChargeEndpoints.MapSmsCharges(app);
+Arte.Api.Sms.SmsQueueEndpoints.MapSmsQueue(app);
 app.MapReports();
 app.MapStaffPay();
 

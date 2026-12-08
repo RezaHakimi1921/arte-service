@@ -104,7 +104,8 @@ public sealed class SmsWalletTests(ArteApiFactory api)
         var factory = new Factory(http);
         var client = new SmartXSmsClient(factory, new SmartXTokenProvider(factory, opts), new InMemorySmsBatchLog(), opts, NullLogger<SmartXSmsClient>.Instance);
         var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
-        var provider = new SmartXSmsProvider(client, wallet, templates, db, new FixedClock(now ?? Daytime), opts, NullLogger<SmartXSmsProvider>.Instance);
+        var queue = scope.ServiceProvider.GetRequiredService<SmsOutboundQueueService>();
+        var provider = new SmartXSmsProvider(client, wallet, templates, queue, db, new FixedClock(now ?? Daytime), opts, NullLogger<SmartXSmsProvider>.Instance);
         return new Rig(provider, wallet, templates, http, scope);
     }
 
@@ -174,16 +175,20 @@ public sealed class SmsWalletTests(ArteApiFactory api)
     }
 
     [Fact]
-    public async Task A_branch_without_credit_is_soft_skipped_and_nothing_is_sent()
+    public async Task A_branch_without_credit_is_queued_and_nothing_is_sent()
     {
         var (_, tenantId) = await api.NewBusinessAsync();
         using var rig = Wrap(NewRig());
         await FundAsync(rig.Inner, tenantId, 0);
 
-        var res = await rig.Inner.Provider.SendAsync(Case(tenantId), default);
+        var res = await rig.Inner.Provider.SendAsync(Case(tenantId) with { IdempotencyKey = $"t-{tenantId:N}-ready" }, default);
         Assert.False(res.Accepted);
-        Assert.Equal(SmartXSmsProvider.SkippedNoCredit, res.Error);
+        Assert.Equal(SmartXSmsProvider.QueuedNoCredit, res.Error);
         Assert.Empty(rig.Inner.Http.Bodies);
+        await using var scope = api.Services.CreateAsyncScope();
+        var queued = await scope.ServiceProvider.GetRequiredService<ArteDbContext>().SmsOutboundMessages
+            .IgnoreQueryFilters().CountAsync(x => x.TenantId == tenantId && x.Status == SmsOutboundStatuses.Queued);
+        Assert.Equal(1, queued);
     }
 
     [Fact]

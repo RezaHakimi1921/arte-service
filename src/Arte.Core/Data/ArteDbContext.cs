@@ -79,6 +79,8 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
     public DbSet<SmsLedgerEntry> SmsLedger => Set<SmsLedgerEntry>();
     public DbSet<SmsTemplate> SmsTemplates => Set<SmsTemplate>();
     public DbSet<SmsTemplateChangeRequest> SmsTemplateChangeRequests => Set<SmsTemplateChangeRequest>();
+    public DbSet<SmsChargeRequest> SmsChargeRequests => Set<SmsChargeRequest>();
+    public DbSet<SmsOutboundMessage> SmsOutboundMessages => Set<SmsOutboundMessage>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -130,6 +132,36 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
             e.Property(x => x.ReviewNote).HasMaxLength(500);
             e.HasIndex(x => new { x.Status, x.CreatedAt });
             e.HasIndex(x => new { x.TenantId, x.MessageKey, x.CreatedAt });
+            e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<SmsChargeRequest>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Status).HasMaxLength(20);
+            e.Property(x => x.StoragePath).HasMaxLength(260);
+            e.Property(x => x.ContentType).HasMaxLength(80);
+            e.Property(x => x.Note).HasMaxLength(300);
+            e.Property(x => x.ReviewNote).HasMaxLength(300);
+            e.HasIndex(x => new { x.TenantId, x.Status, x.CreatedAt });
+            e.HasIndex(x => new { x.Status, x.CreatedAt });
+            e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<SmsOutboundMessage>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.MessageKey).HasMaxLength(40);
+            e.Property(x => x.Mobile).HasMaxLength(11);
+            e.Property(x => x.TokensJson).HasMaxLength(4000);
+            e.Property(x => x.ExtraJson).HasMaxLength(2000);
+            e.Property(x => x.Status).HasMaxLength(20);
+            e.Property(x => x.LastError).HasMaxLength(80);
+            e.Property(x => x.ProviderMessageId).HasMaxLength(80);
+            e.Property(x => x.IdempotencyKey).HasMaxLength(120);
+            e.HasIndex(x => new { x.Status, x.NextAttemptAt, x.CreatedAt });
+            e.HasIndex(x => new { x.TenantId, x.Status, x.CreatedAt });
+            e.HasIndex(x => new { x.TenantId, x.IdempotencyKey })
+                .IsUnique()
+                .HasFilter("\"DeletedAt\" IS NULL AND \"Status\" <> 'cancelled'");
             e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         });
 

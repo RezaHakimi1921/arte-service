@@ -16,6 +16,7 @@ public sealed class SmartXSmsProvider(
     SmartXSmsClient client,
     SmsWalletService wallet,
     SmsTemplateService templates,
+    SmsOutboundQueueService queue,
     ArteDbContext db,
     IClock clock,
     IOptions<SmartXSmsOptions> options,
@@ -25,6 +26,7 @@ public sealed class SmartXSmsProvider(
     public const string OutsideHours = SmsSendErrors.OutsideHours;
     public const string SendFailed = "smartx_not_accepted";
     public const string SkippedNoCredit = SmsSendErrors.SkippedNoCredit;
+    public const string QueuedNoCredit = SmsSendErrors.QueuedNoCredit;
     public const string SkippedLicense = SmsSendErrors.SkippedLicense;
     public const string OtpNotViaSmartX = "otp_not_via_smartx";
 
@@ -67,7 +69,15 @@ public sealed class SmartXSmsProvider(
         var (reservation, error) = await wallet.ReserveAsync(request.TenantId, parts, request.MessageKey, ct);
         if (reservation is null)
         {
-            if (error == SmsWalletService.InsufficientCredit) return new SmsSendResult(false, null, SkippedNoCredit);
+            if (error == SmsWalletService.InsufficientCredit)
+            {
+                if (request.EnqueueIfNoCredit && request.TenantId is not null && request.MessageKey != MessageKeys.AuthOtp)
+                {
+                    await queue.EnqueueAsync(request, ct);
+                    return new SmsSendResult(false, null, QueuedNoCredit);
+                }
+                return new SmsSendResult(false, null, SkippedNoCredit);
+            }
             return new SmsSendResult(false, null, error);
         }
 

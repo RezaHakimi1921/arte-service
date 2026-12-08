@@ -181,6 +181,19 @@ public sealed class SmsWalletService(ArteDbContext db, IClock clock, ILogger<Sms
         });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        if (deltaParts > 0)
+        {
+            try
+            {
+                await db.SmsOutboundMessages.IgnoreQueryFilters([ArteDbContext.TenantFilter])
+                    .Where(x => x.TenantId == tenantId && x.DeletedAt == null && x.Status == SmsOutboundStatuses.Queued)
+                    .ExecuteUpdateAsync(u => u.SetProperty(x => x.NextAttemptAt, now), ct);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Could not wake SMS outbound queue for tenant {TenantId}", tenantId);
+            }
+        }
         return wallet.BalanceParts;
     }
 

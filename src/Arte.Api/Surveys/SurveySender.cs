@@ -113,7 +113,8 @@ public sealed class SurveySender(IServiceScopeFactory scopes, IClock clock, ILog
         };
         var sms = sp.GetRequiredService<ISmsProvider>();
         var result = await sms.SendAsync(new SmsRequest(customer.Mobile, MessageKeys.SurveyRequest, tokens, c.TenantId,
-            new Dictionary<string, string> { ["CaseCode"] = $"CASE-{c.Number}" }), ct);
+            new Dictionary<string, string> { ["CaseCode"] = $"CASE-{c.Number}" },
+            CaseId: c.Id, IdempotencyKey: $"{c.Id:N}:survey.request:{invite.Id:N}"), ct);
 
         invite.Attempts++;
         invite.ClaimedAt = null;

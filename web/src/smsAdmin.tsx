@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, api } from "./api";
+import { ApiError, api, apiBlob } from "./api";
 import { useFeedback } from "./feedback";
 import { jalaliDate } from "./license";
 import { BottomSheet, SheetOption } from "./sheet";
@@ -26,7 +26,17 @@ type TemplateRequest = {
 };
 type Overview = {
   status: Status; branches: { id: string; name: string; balanceParts: number }[]; ledger: LedgerRow[];
-  report?: Report; pendingTemplateRequests?: number;
+  report?: Report; pendingTemplateRequests?: number; pendingChargeRequests?: number;
+};
+type ChargeRequest = {
+  id: string; tenantId: string; tenantName: string; amountRial: number; parts: number;
+  salePricePerPartRial: number; status: string; note: string | null; createdAt: string;
+  reviewedAt: string | null; reviewNote: string | null;
+};
+type QueueSummary = { total: number; queued: number; sending: number; sent: number; failed: number; cancelled: number };
+type QueueRow = {
+  id: string; tenantId: string; tenantName: string; messageKey: string; mobileMasked: string;
+  status: string; attempts: number; lastError: string | null; createdAt: string;
 };
 
 const KIND_TITLES: Record<string, string> = {
@@ -67,11 +77,17 @@ export function AdminSmsPage({ onBack, onOpen }: { onBack: () => void; onOpen: (
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [sheet, setSheet] = useState<null | "topup" | "sync" | "prices" | "requests">(null);
+  const [sheet, setSheet] = useState<null | "topup" | "sync" | "prices" | "requests" | "charges" | "queue">(null);
   const [parts, setParts] = useState(""); const [amount, setAmount] = useState(""); const [note, setNote] = useState("");
   const [buy, setBuy] = useState(""); const [sell, setSell] = useState(""); const [low, setLow] = useState("");
   const [requests, setRequests] = useState<TemplateRequest[] | null>(null);
   const [review, setReview] = useState<TemplateRequest | null>(null);
+  const [charges, setCharges] = useState<ChargeRequest[] | null>(null);
+  const [chargeReview, setChargeReview] = useState<ChargeRequest | null>(null);
+  const [chargeNote, setChargeNote] = useState("");
+  const [queueSummary, setQueueSummary] = useState<QueueSummary | null>(null);
+  const [queueRows, setQueueRows] = useState<QueueRow[] | null>(null);
+  const [queueSelected, setQueueSelected] = useState<Record<string, boolean>>({});
 
   const load = useCallback(() => api<Overview>("/api/v1/admin/sms").then(setData).catch((e) => setError(errorText(e))), []);
   useEffect(() => { load(); }, [load]);
@@ -81,6 +97,39 @@ export function AdminSmsPage({ onBack, onOpen }: { onBack: () => void; onOpen: (
     setRequests(null);
     try { setRequests(await api<TemplateRequest[]>("/api/v1/admin/sms/template-requests")); }
     catch (e) { notify(errorText(e), "error"); setSheet(null); }
+  }
+
+  async function openCharges() {
+    setSheet("charges");
+    setCharges(null);
+    setChargeReview(null);
+    setChargeNote("");
+    try { setCharges(await api<ChargeRequest[]>("/api/v1/admin/sms/charge-requests?status=pending")); }
+    catch (e) { notify(errorText(e), "error"); setSheet(null); }
+  }
+
+  async function openChargeReceipt(id: string) {
+    try {
+      const blob = await apiBlob(`/api/v1/admin/sms/charge-requests/${id}/receipt`);
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank", "noopener");
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) { notify(errorText(e), "error"); }
+  }
+
+  async function openQueue() {
+    setSheet("queue");
+    setQueueSummary(null);
+    setQueueRows(null);
+    setQueueSelected({});
+    try {
+      const [sum, rows] = await Promise.all([
+        api<QueueSummary>("/api/v1/admin/sms/queue/summary"),
+        api<QueueRow[]>("/api/v1/admin/sms/queue?status=queued"),
+      ]);
+      setQueueSummary(sum);
+      setQueueRows(rows);
+    } catch (e) { notify(errorText(e), "error"); setSheet(null); }
   }
 
   async function run(work: () => Promise<unknown>, done: string) {
@@ -102,12 +151,20 @@ export function AdminSmsPage({ onBack, onOpen }: { onBack: () => void; onOpen: (
       <h2>پیامک و شارژ</h2>
       <Warnings status={s} />
 
+      {(data.pendingChargeRequests ?? 0) > 0 && (
+        <button type="button" className="card admin-facts" onClick={() => void openCharges()} style={{ textAlign: "right", width: "100%" }}>
+          <p><strong>⚠ {formatNumber(data.pendingChargeRequests!)} درخواست شارژ پیامک</strong> در انتظار تأیید است.</p>
+          <span className="muted small">رسید را ببینید و تأیید یا رد کنید</span>
+        </button>
+      )}
       {(data.pendingTemplateRequests ?? 0) > 0 && (
         <button type="button" className="card admin-facts" onClick={() => void openRequests()} style={{ textAlign: "right", width: "100%" }}>
           <p><strong>⚠ {formatNumber(data.pendingTemplateRequests!)} درخواست تغییر متن پیامک</strong> در انتظار تأیید است.</p>
           <span className="muted small">برای بررسی و تأیید/رد بزنید</span>
         </button>
       )}
+      <button type="button" className="block" onClick={() => void openCharges()}>درخواست‌های شارژ پیامک</button>
+      <button type="button" className="block" onClick={() => void openQueue()}>صف پیامک‌های معوق</button>
       <button type="button" className="block" onClick={() => void openRequests()}>درخواست‌های تغییر متن</button>
 
       <div className="card admin-facts">
@@ -215,6 +272,77 @@ export function AdminSmsPage({ onBack, onOpen }: { onBack: () => void; onOpen: (
               onClick={() => run(() => api(`/api/v1/admin/sms/template-requests/${review.id}/approve`, { method: "POST" }), "متن تأیید شد",)} />
             <SheetOption label="رد درخواست" tone="danger" disabled={busy}
               onClick={() => run(() => api(`/api/v1/admin/sms/template-requests/${review.id}/reject`, { method: "POST", body: {} }), "درخواست رد شد")} />
+          </>
+        )}
+      </BottomSheet>
+
+      <BottomSheet open={sheet === "charges" && !chargeReview} title="درخواست‌های شارژ" onClose={() => setSheet(null)}>
+        {!charges && <Skeleton />}
+        {charges && charges.length === 0 && <p className="muted">درخواست شارژ معلقی نیست.</p>}
+        {charges?.map((c) => (
+          <button key={c.id} type="button" className="settings-row" onClick={() => { setChargeReview(c); setChargeNote(""); }}>
+            <span className="settings-row-text">
+              <strong>{c.tenantName}</strong>
+              <span className="muted small font-num">{formatNumber(Math.round(c.amountRial / 10))} تومان · {formatNumber(c.parts)} پارت · {jalaliDate.format(new Date(c.createdAt))}</span>
+            </span>
+            <span className="muted" aria-hidden="true">‹</span>
+          </button>
+        ))}
+      </BottomSheet>
+
+      <BottomSheet open={!!chargeReview} title="بررسی شارژ" onClose={() => setChargeReview(null)}>
+        {chargeReview && (
+          <>
+            <p className="muted small">{chargeReview.tenantName}</p>
+            <p><strong className="font-num">{formatNumber(Math.round(chargeReview.amountRial / 10))}</strong> تومان · <strong className="font-num">{formatNumber(chargeReview.parts)}</strong> پارت</p>
+            {chargeReview.note && <p className="hint">یادداشت شعبه: {chargeReview.note}</p>}
+            <button type="button" className="block" onClick={() => void openChargeReceipt(chargeReview.id)}>مشاهده رسید</button>
+            <Field label="یادداشت بررسی"><input value={chargeNote} onChange={(e) => setChargeNote(e.target.value)} maxLength={300} /></Field>
+            <SheetOption label={busy ? "در حال تأیید…" : "تأیید و شارژ کیف"} disabled={busy}
+              onClick={() => run(async () => {
+                await api(`/api/v1/admin/sms/charge-requests/${chargeReview.id}/approve`, { method: "POST", body: { note: chargeNote || undefined } });
+                setChargeReview(null);
+                await openCharges();
+              }, "شارژ تأیید شد")} />
+            <SheetOption label="رد درخواست" tone="danger" disabled={busy}
+              onClick={() => run(async () => {
+                await api(`/api/v1/admin/sms/charge-requests/${chargeReview.id}/reject`, { method: "POST", body: { note: chargeNote || undefined } });
+                setChargeReview(null);
+                await openCharges();
+              }, "درخواست رد شد")} />
+          </>
+        )}
+      </BottomSheet>
+
+      <BottomSheet open={sheet === "queue"} title="صف پیامک معوق" onClose={() => setSheet(null)}>
+        {!queueSummary || !queueRows ? <Skeleton /> : (
+          <>
+            <p className="muted small">
+              کل {formatNumber(queueSummary.total)} · صف {formatNumber(queueSummary.queued)} · ارسال‌شده {formatNumber(queueSummary.sent)} · ناموفق {formatNumber(queueSummary.failed)}
+            </p>
+            {queueRows.length === 0 && <p className="muted">پیام در صف نیست.</p>}
+            <div className="settings-list">
+              {queueRows.map((row) => (
+                <label key={row.id} className="settings-row static">
+                  <input type="checkbox" checked={!!queueSelected[row.id]}
+                    onChange={(e) => setQueueSelected((s) => ({ ...s, [row.id]: e.target.checked }))} />
+                  <span className="settings-row-text">
+                    <strong>{row.tenantName}</strong>
+                    <span className="muted small">{row.messageKey} · {row.mobileMasked} · {jalaliDate.format(new Date(row.createdAt))}</span>
+                    {row.lastError && <span className="muted small">{row.lastError}</span>}
+                  </span>
+                </label>
+              ))}
+            </div>
+            <SheetOption label={busy ? "در حال حذف…" : "لغو انتخاب‌شده‌ها"} tone="danger" disabled={busy || !Object.values(queueSelected).some(Boolean)}
+              onClick={() => {
+                const ids = Object.entries(queueSelected).filter(([, v]) => v).map(([id]) => id);
+                if (!ids.length || !confirm(`لغو ${ids.length} پیام از صف؟`)) return;
+                void run(async () => {
+                  await api("/api/v1/admin/sms/queue/cancel", { method: "POST", body: { ids } });
+                  await openQueue();
+                }, "پیام‌های مجاز لغو شدند");
+              }} />
           </>
         )}
       </BottomSheet>
