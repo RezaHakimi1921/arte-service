@@ -62,7 +62,7 @@ public sealed class SmartXSmsProvider(
 
         // 2) Arte's own window; the login code goes out at any hour.
         if (!InSendingHours(clock.UtcNow, o.SendFromHour, o.SendUntilHour))
-            return new SmsSendResult(false, null, OutsideHours);
+            return new SmsSendResult(false, null, OutsideHours, 0, Name, body);
 
         // 3) Parts from the branch (+ central). Soft-skip when the branch cannot pay so the shop action still works.
         var parts = SmsParts.Count(body);
@@ -74,11 +74,11 @@ public sealed class SmartXSmsProvider(
                 if (request.EnqueueIfNoCredit && request.TenantId is not null && request.MessageKey != MessageKeys.AuthOtp)
                 {
                     await queue.EnqueueAsync(request, ct);
-                    return new SmsSendResult(false, null, QueuedNoCredit);
+                    return new SmsSendResult(false, null, QueuedNoCredit, 0, Name, body);
                 }
-                return new SmsSendResult(false, null, SkippedNoCredit);
+                return new SmsSendResult(false, null, SkippedNoCredit, 0, Name, body);
             }
-            return new SmsSendResult(false, null, error);
+            return new SmsSendResult(false, null, error, 0, Name, body);
         }
 
         // 4) Send. Any failure hands the parts back.
@@ -90,18 +90,18 @@ public sealed class SmartXSmsProvider(
                 null,
                 ct);
             if (result.AllAccepted && result.Batches.Count == 1)
-                return new SmsSendResult(true, result.Batches[0].BatchId.ToString("N"), null);
+                return new SmsSendResult(true, result.Batches[0].BatchId.ToString("N"), null, parts, Name, body, reservation.LedgerEntryId);
 
             await wallet.RefundAsync(reservation);
             logger.LogWarning("SmartX did not accept {MessageKey}: {Reason}", request.MessageKey,
                 result.Batches.FirstOrDefault()?.Error ?? (result.Invalid.Count > 0 ? "invalid mobile or empty text" : "unknown"));
-            return new SmsSendResult(false, null, SendFailed);
+            return new SmsSendResult(false, null, SendFailed, 0, Name, body);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             await wallet.RefundAsync(reservation);
             logger.LogError(ex, "SmartX send of {MessageKey} failed", request.MessageKey);
-            return new SmsSendResult(false, null, SendFailed);
+            return new SmsSendResult(false, null, SendFailed, 0, Name, body);
         }
         catch (OperationCanceledException)
         {

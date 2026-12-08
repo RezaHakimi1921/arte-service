@@ -81,6 +81,7 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
     public DbSet<SmsTemplateChangeRequest> SmsTemplateChangeRequests => Set<SmsTemplateChangeRequest>();
     public DbSet<SmsChargeRequest> SmsChargeRequests => Set<SmsChargeRequest>();
     public DbSet<SmsOutboundMessage> SmsOutboundMessages => Set<SmsOutboundMessage>();
+    public DbSet<SmsSendLog> SmsSendLogs => Set<SmsSendLog>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -112,6 +113,20 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
             e.Property(x => x.MessageKey).HasMaxLength(40);
             e.Property(x => x.Note).HasMaxLength(300);
             e.HasIndex(x => new { x.TenantId, x.CreatedAt });
+            e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<SmsSendLog>(e =>
+        {
+            e.Property(x => x.MessageKey).HasMaxLength(40);
+            e.Property(x => x.Mobile).HasMaxLength(11);
+            e.Property(x => x.Status).HasMaxLength(20);
+            e.Property(x => x.Error).HasMaxLength(80);
+            e.Property(x => x.Provider).HasMaxLength(20);
+            e.Property(x => x.ProviderMessageId).HasMaxLength(80);
+            e.Property(x => x.BodyText).HasMaxLength(SmsSendLog.MaxBody);
+            e.Property(x => x.IdempotencyKey).HasMaxLength(120);
+            e.HasIndex(x => new { x.TenantId, x.CreatedAt });
+            e.HasIndex(x => new { x.CaseId, x.CreatedAt });
             e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<SmsTemplate>(e =>
