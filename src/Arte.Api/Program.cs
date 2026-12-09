@@ -239,6 +239,7 @@ Arte.Api.Licensing.LicenseEndpoints.MapLicensing(app);
 Arte.Api.Sms.SmsEndpoints.MapSms(app);
 Arte.Api.Sms.SmsChargeEndpoints.MapSmsCharges(app);
 Arte.Api.Sms.SmsQueueEndpoints.MapSmsQueue(app);
+Arte.Api.Sms.SmsSendLogEndpoints.MapSmsSendLogs(app);
 app.MapReports();
 app.MapStaffPay();
 

@@ -72,7 +72,7 @@ function AmountFields({ parts, amount, onParts, onAmount, priceRial, partsLabel 
 }
 
 /** Central balance, prices, and every branch's credit. */
-export function AdminSmsPage({ onBack, onOpen }: { onBack: () => void; onOpen: (id: string) => void }) {
+export function AdminSmsPage({ onBack, onOpen, onOpenLogs }: { onBack: () => void; onOpen: (id: string) => void; onOpenLogs?: () => void }) {
   const { notify } = useFeedback();
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -165,6 +165,7 @@ export function AdminSmsPage({ onBack, onOpen }: { onBack: () => void; onOpen: (
       )}
       <button type="button" className="block" onClick={() => void openCharges()}>درخواست‌های شارژ پیامک</button>
       <button type="button" className="block" onClick={() => void openQueue()}>صف پیامک‌های معوق</button>
+      {onOpenLogs && <button type="button" className="block" onClick={onOpenLogs}>لاگ پیامک</button>}
       <button type="button" className="block" onClick={() => void openRequests()}>درخواست‌های تغییر متن</button>
 
       <div className="card admin-facts">

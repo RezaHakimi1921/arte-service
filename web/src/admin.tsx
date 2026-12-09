@@ -6,6 +6,7 @@ import { KIND_NAMES, jalaliDate, licenseHeadline, type LicenseStatus } from "./l
 import { ROLE_NAMES } from "./labels";
 import { BottomSheet, SelectField, SelectSheet, SheetOption } from "./sheet";
 import { AdminSmsPage, BranchSms } from "./smsAdmin";
+import { AdminSmsSendLogPage } from "./smsSendLogAdmin";
 import { Field, MobileInput, NumberInput, formatNumber, toLatinDigits } from "./ui";
 import { Skeleton } from "./design";
 
@@ -79,12 +80,13 @@ function AdminPage({ title, back, onBack, children }: { title: string; back: str
 
 /** Platform admin panel: every business (branch), its subscription and switch, and the price list. */
 export function AdminPanel({ onBack }: { onBack?: () => void }) {
-  const [view, setView] = useState<{ page: "list" } | { page: "business"; id: string } | { page: "plans" } | { page: "survey" } | { page: "catalog" } | { page: "brands" } | { page: "sms" }>({ page: "list" });
+  const [view, setView] = useState<{ page: "list" } | { page: "business"; id: string } | { page: "plans" } | { page: "survey" } | { page: "catalog" } | { page: "brands" } | { page: "sms" } | { page: "sms-logs" }>({ page: "list" });
   useEffect(() => { window.scrollTo(0, 0); }, [view]);
   if (view.page === "business") return <AdminBusiness id={view.id} onBack={() => setView({ page: "list" })} />;
   if (view.page === "plans") return <AdminPlans onBack={() => setView({ page: "list" })} />;
   if (view.page === "brands") return <AdminBrands onBack={() => setView({ page: "list" })} onOpen={(id) => setView({ page: "business", id })} />;
-  if (view.page === "sms") return <AdminSmsPage onBack={() => setView({ page: "list" })} onOpen={(id) => setView({ page: "business", id })} />;
+  if (view.page === "sms") return <AdminSmsPage onBack={() => setView({ page: "list" })} onOpen={(id) => setView({ page: "business", id })} onOpenLogs={() => setView({ page: "sms-logs" })} />;
+  if (view.page === "sms-logs") return <AdminSmsSendLogPage onBack={() => setView({ page: "sms" })} />;
   if (view.page === "catalog") return <AdminStandardCatalog onBack={() => setView({ page: "list" })} />;
   if (view.page === "survey")
     return (
