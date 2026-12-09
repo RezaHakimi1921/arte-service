@@ -30,11 +30,15 @@ public sealed class SmsSendLogAdminTests(ArteApiFactory api)
         await db.SaveChangesAsync();
     }
 
+    private static Guid? GuidOrNull(JsonElement el) =>
+        el.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined ? null : el.GetGuid();
+
     [Fact]
     public async Task Admin_lists_send_logs_and_non_admin_is_forbidden()
     {
         var (shop, tenantId) = await api.NewBusinessAsync();
         var mobile = ArteApiFactory.NewMobile();
+        var marker = $"پذیرش-{Guid.CreateVersion7():N}";
         await SeedAsync(new SmsSendLog
         {
             TenantId = tenantId,
@@ -43,20 +47,20 @@ public sealed class SmsSendLogAdminTests(ArteApiFactory api)
             Status = SmsSendLogStatuses.Sent,
             Parts = 1,
             Provider = "smartx",
-            BodyText = "پذیرش انجام شد",
+            BodyText = marker,
             CreatedAt = DateTimeOffset.UtcNow,
         });
 
         Assert.Equal(HttpStatusCode.Forbidden, (await shop.GetAsync("/api/v1/admin/sms/send-logs")).StatusCode);
 
         using var admin = await AdminAsync();
-        var page = await admin.GetFromJsonAsync<JsonElement>("/api/v1/admin/sms/send-logs");
-        Assert.True(page.GetProperty("items").GetArrayLength() >= 1);
-        Assert.Contains(page.GetProperty("items").EnumerateArray(),
-            row => row.GetProperty("tenantId").GetGuid() == tenantId
-                && row.GetProperty("messageKey").GetString() == MessageKeys.CaseOpened
-                && row.GetProperty("mobile").GetString() == mobile
-                && row.GetProperty("bodyText").GetString() == "پذیرش انجام شد");
+        // Scope to this tenant so OTP rows (TenantId null) from the shared test DB never hit GetGuid().
+        var page = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/admin/sms/send-logs?tenantId={tenantId}");
+        var row = Assert.Single(page.GetProperty("items").EnumerateArray(),
+            r => r.GetProperty("bodyText").GetString() == marker);
+        Assert.Equal(tenantId, GuidOrNull(row.GetProperty("tenantId")));
+        Assert.Equal(MessageKeys.CaseOpened, row.GetProperty("messageKey").GetString());
+        Assert.Equal(mobile, row.GetProperty("mobile").GetString());
     }
 
     [Fact]
@@ -88,7 +92,7 @@ public sealed class SmsSendLogAdminTests(ArteApiFactory api)
         using var admin = await AdminAsync();
 
         var onlyA = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/admin/sms/send-logs?tenantId={a}");
-        Assert.All(onlyA.GetProperty("items").EnumerateArray(), row => Assert.Equal(a, row.GetProperty("tenantId").GetGuid()));
+        Assert.All(onlyA.GetProperty("items").EnumerateArray(), row => Assert.Equal(a, GuidOrNull(row.GetProperty("tenantId"))));
 
         var failed = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/admin/sms/send-logs?tenantId={a}&status={SmsSendLogStatuses.Failed}");
         Assert.All(failed.GetProperty("items").EnumerateArray(), row =>
@@ -104,7 +108,7 @@ public sealed class SmsSendLogAdminTests(ArteApiFactory api)
 
         var byMobile = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/admin/sms/send-logs?mobile={mobileB}");
         Assert.Contains(byMobile.GetProperty("items").EnumerateArray(),
-            row => row.GetProperty("mobile").GetString() == mobileB && row.GetProperty("tenantId").GetGuid() == b);
+            row => row.GetProperty("mobile").GetString() == mobileB && GuidOrNull(row.GetProperty("tenantId")) == b);
     }
 
     [Fact]
@@ -112,6 +116,7 @@ public sealed class SmsSendLogAdminTests(ArteApiFactory api)
     {
         var realMobile = ArteApiFactory.NewMobile();
         var masked = LoggingSmsProvider.MaskMobile(realMobile);
+        var marker = $"otp-marker-{Guid.CreateVersion7():N}";
         await SeedAsync(new SmsSendLog
         {
             TenantId = null,
@@ -120,14 +125,14 @@ public sealed class SmsSendLogAdminTests(ArteApiFactory api)
             Status = SmsSendLogStatuses.Sent,
             Parts = 1,
             Provider = "iranpayamak",
-            BodyText = "آرته سرویس\nکد ورود: ******\nدر اختیار کسی نگذارید.",
+            BodyText = $"آرته سرویس\nکد ورود: ******\n{marker}",
             CreatedAt = DateTimeOffset.UtcNow,
         });
 
         using var admin = await AdminAsync();
-        var page = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/admin/sms/send-logs?messageKey={MessageKeys.AuthOtp}&mobile={realMobile[..4]}");
+        var page = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/admin/sms/send-logs?messageKey={MessageKeys.AuthOtp}&mobile={masked}");
         var otp = Assert.Single(page.GetProperty("items").EnumerateArray(),
-            row => row.GetProperty("mobile").GetString() == masked);
+            row => row.GetProperty("bodyText").GetString()?.Contains(marker) == true);
         var body = otp.GetProperty("bodyText").GetString() ?? "";
         Assert.Contains("******", body);
         Assert.DoesNotContain("کد ورود: 1", body);
@@ -141,6 +146,6 @@ public sealed class SmsSendLogAdminTests(ArteApiFactory api)
         Assert.DoesNotContain("کد ورود: 9", body);
         Assert.DoesNotContain("کد ورود: 0", body);
         Assert.Equal(masked, otp.GetProperty("mobile").GetString());
-        Assert.True(otp.GetProperty("tenantId").ValueKind is JsonValueKind.Null or JsonValueKind.Undefined);
+        Assert.Null(GuidOrNull(otp.GetProperty("tenantId")));
     }
 }
