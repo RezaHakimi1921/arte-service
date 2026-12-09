@@ -90,6 +90,9 @@ Never tell the owner to test on production before merge + deploy.
 1. `dotnet build` (and `npm run build` in `web/` when the UI changed). Fix all errors and warnings you introduced.
 2. `dotnet test tests/Arte.Tests` (needs Docker Desktop running). Report PASS/FAIL with counts — no "looks fine".
    New endpoints/rules ship with tests in the same change: happy path, permission denied, other tenant gets 404.
+   If Docker/Testcontainers cannot run locally, do **not** treat the PR as verified: push, then wait for
+   `gh pr checks` (`dotnet build and test` green) before saying the work is done. Assertions on JSON
+   `Guid?` must tolerate `null` (or filter by `tenantId`) so shared-DB OTP rows do not break admin list tests.
 3. Schema change → `dotnet ef migrations add <Name> -p src/Arte.Core -s src/Arte.Api -o Data/Migrations`
    (with `ASPNETCORE_ENVIRONMENT=Development`). Migrations apply on startup.
 4. **Never push straight to `main`.** Commit on a feature branch, push it and open a **pull request** (Persian summary of what

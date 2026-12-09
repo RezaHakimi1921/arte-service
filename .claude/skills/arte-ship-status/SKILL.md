@@ -23,6 +23,7 @@ description: After any Arte Service code change, always tell the owner in Persia
 4. تا merge + deploy روی سرور انجام نشده، نگو «برو تست کن روی production».
 5. بعد از deploy موفق، معیار چک را بگو (مثلاً `/api/v1/me` → 401، یا `smartx-test`).
 6. این اسکیل را همراه چک‌لیست `CLAUDE.md` (build → test → commit → PR → deploy) بخوان؛ جایگزین آن نیست — فقط اعلام وضعیت به مالک را اجباری می‌کند.
+7. **CI قبل از «تمام»:** بعد از push/PR، اگر `dotnet test` لوکال اجرا نشد (مثلاً Docker hang)، تا `gh pr checks` برای `dotnet build and test` سبز نشود کار را تمام‌شده اعلام نکن؛ در وضعیت انتشار بنویس «منتظر CI» یا نتیجهٔ واقعی چک. تست‌هایی که روی `Guid?`/`null` در JSON می‌چرخند باید قبل از `GetGuid` نال را رد کنند یا با فیلتر `tenantId` محدود شوند.
 
 ## نمونه
 
