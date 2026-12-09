@@ -44,11 +44,18 @@ public static class SmsSendLogEndpoints
             var digits = DigitsOnly(mobile);
             if (digits.Length > 0)
             {
-                // OTP rows store a masked mobile (09xx***xxxx); prefix/suffix digits still match with Contains.
+                // OTP rows store a masked mobile (09xx***xxxx). Match the real number, the mask form,
+                // or digits with '*' stripped so partial / pasted-mask searches still hit.
                 if (Mobile.TryNormalize(digits, out var normalized))
-                    q = q.Where(x => x.Mobile == normalized || x.Mobile.Contains(digits) || x.Mobile.Contains(normalized));
+                {
+                    var masked = LoggingSmsProvider.MaskMobile(normalized);
+                    q = q.Where(x => x.Mobile == normalized || x.Mobile == masked
+                        || x.Mobile.Replace("*", "").Contains(digits));
+                }
                 else
-                    q = q.Where(x => x.Mobile.Contains(digits));
+                {
+                    q = q.Where(x => x.Mobile.Replace("*", "").Contains(digits) || x.Mobile.Contains(digits));
+                }
             }
         }
 

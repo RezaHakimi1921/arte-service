@@ -130,9 +130,11 @@ public sealed class SmsSendLogAdminTests(ArteApiFactory api)
         });
 
         using var admin = await AdminAsync();
-        var page = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/admin/sms/send-logs?messageKey={MessageKeys.AuthOtp}&mobile={masked}");
+        // Search by the real number; API must also find the masked OTP row.
+        var page = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/admin/sms/send-logs?messageKey={MessageKeys.AuthOtp}&mobile={realMobile}");
         var otp = Assert.Single(page.GetProperty("items").EnumerateArray(),
-            row => row.GetProperty("bodyText").GetString()?.Contains(marker) == true);
+            row => row.GetProperty("bodyText").GetString()?.Contains(marker) == true
+                && row.GetProperty("mobile").GetString() == masked);
         var body = otp.GetProperty("bodyText").GetString() ?? "";
         Assert.Contains("******", body);
         Assert.DoesNotContain("کد ورود: 1", body);
