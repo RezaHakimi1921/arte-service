@@ -38,6 +38,8 @@ type QueueRow = {
   id: string; tenantId: string; tenantName: string; messageKey: string; mobileMasked: string;
   status: string; attempts: number; lastError: string | null; createdAt: string;
 };
+type CatalogPackage = { code: string; title: string; amountToman: number; isActive: boolean; sortOrder: number };
+type SmsCatalog = { taxRateBp: number; packages: CatalogPackage[] };
 
 const KIND_TITLES: Record<string, string> = {
   central_topup: "خرید شارژ از اسمارت", central_sync: "هم‌سان‌سازی با پنل اسمارت", credit: "شارژ شعبه",
@@ -77,7 +79,10 @@ export function AdminSmsPage({ onBack, onOpen, onOpenLogs }: { onBack: () => voi
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [sheet, setSheet] = useState<null | "topup" | "sync" | "prices" | "requests" | "charges" | "queue">(null);
+  const [sheet, setSheet] = useState<null | "topup" | "sync" | "prices" | "catalog" | "requests" | "charges" | "queue">(null);
+  const [catalog, setCatalog] = useState<SmsCatalog | null>(null);
+  const [catalogTaxPercent, setCatalogTaxPercent] = useState("");
+  const [catalogPackages, setCatalogPackages] = useState<CatalogPackage[]>([]);
   const [parts, setParts] = useState(""); const [amount, setAmount] = useState(""); const [note, setNote] = useState("");
   const [buy, setBuy] = useState(""); const [sell, setSell] = useState(""); const [low, setLow] = useState("");
   const [requests, setRequests] = useState<TemplateRequest[] | null>(null);
@@ -97,6 +102,17 @@ export function AdminSmsPage({ onBack, onOpen, onOpenLogs }: { onBack: () => voi
     setRequests(null);
     try { setRequests(await api<TemplateRequest[]>("/api/v1/admin/sms/template-requests")); }
     catch (e) { notify(errorText(e), "error"); setSheet(null); }
+  }
+
+  async function openCatalog() {
+    setSheet("catalog");
+    setCatalog(null);
+    try {
+      const c = await api<SmsCatalog>("/api/v1/admin/sms/catalog");
+      setCatalog(c);
+      setCatalogTaxPercent(String(c.taxRateBp / 100));
+      setCatalogPackages(c.packages.map((p) => ({ ...p })));
+    } catch (e) { notify(errorText(e), "error"); setSheet(null); }
   }
 
   async function openCharges() {
@@ -163,6 +179,7 @@ export function AdminSmsPage({ onBack, onOpen, onOpenLogs }: { onBack: () => voi
           <span className="muted small">برای بررسی و تأیید/رد بزنید</span>
         </button>
       )}
+      <button type="button" className="block" onClick={() => void openCatalog()}>تنظیمات پیامک (بسته و مالیات)</button>
       <button type="button" className="block" onClick={() => void openCharges()}>درخواست‌های شارژ پیامک</button>
       <button type="button" className="block" onClick={() => void openQueue()}>صف پیامک‌های معوق</button>
       {onOpenLogs && <button type="button" className="block" onClick={onOpenLogs}>لاگ پیامک</button>}
@@ -239,6 +256,56 @@ export function AdminSmsPage({ onBack, onOpen, onOpenLogs }: { onBack: () => voi
         <Field label="یادداشت"><input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} /></Field>
         <SheetOption label={busy ? "در حال ثبت…" : "ثبت موجودی"} disabled={busy || !parts}
           onClick={() => run(() => api("/api/v1/admin/sms/central/sync", { body: { parts: Number(parts), note: note || undefined } }), "موجودی مرکزی به‌روز شد")} />
+      </BottomSheet>
+
+      <BottomSheet open={sheet === "catalog"} title="تنظیمات پیامک" onClose={() => setSheet(null)}>
+        {!catalog ? <Skeleton /> : (
+          <>
+            <p className="muted small">بسته‌ها برای فاز بعدی درگاه است؛ الان فقط مالیات و لیست بسته در سیستم ذخیره می‌شود.</p>
+            <Field label="نرخ مالیات (درصد)">
+              <NumberInput value={catalogTaxPercent} onChange={setCatalogTaxPercent} max={4} suffix="٪" />
+            </Field>
+            <h3 className="section-title">بسته‌های شارژ</h3>
+            <div className="settings-list">
+              {catalogPackages.map((p, i) => (
+                <div key={p.code} className="settings-row static" style={{ flexWrap: "wrap", gap: "0.5rem" }}>
+                  <span className="settings-row-text">
+                    <strong>{p.title}</strong>
+                    <span className="muted small">{p.code}</span>
+                  </span>
+                  <label className="muted small" style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
+                    <input type="checkbox" checked={p.isActive} onChange={(e) => {
+                      const next = [...catalogPackages];
+                      next[i] = { ...p, isActive: e.target.checked };
+                      setCatalogPackages(next);
+                    }} />
+                    فعال
+                  </label>
+                  <div style={{ flex: "1 1 100%" }}>
+                    <Field label="مبلغ بسته (تومان)">
+                      <NumberInput value={String(p.amountToman)} max={12}
+                        onChange={(v) => {
+                          const next = [...catalogPackages];
+                          next[i] = { ...p, amountToman: Number(v) || 0 };
+                          setCatalogPackages(next);
+                        }} suffix="تومان" />
+                    </Field>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <SheetOption label={busy ? "در حال ذخیره…" : "ذخیره تنظیمات"} disabled={busy || !catalogTaxPercent}
+              onClick={() => {
+                const taxBp = Math.round(Number(catalogTaxPercent) * 100);
+                void run(async () => {
+                  await api("/api/v1/admin/sms/catalog", {
+                    method: "PATCH",
+                    body: { taxRateBp: taxBp, packages: catalogPackages },
+                  });
+                }, "تنظیمات پیامک ذخیره شد");
+              }} />
+          </>
+        )}
       </BottomSheet>
 
       <BottomSheet open={sheet === "prices"} title="قیمت هر پارت" onClose={() => setSheet(null)}>

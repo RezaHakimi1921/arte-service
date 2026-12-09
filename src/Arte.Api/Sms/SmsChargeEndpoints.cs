@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Arte.Api.Cases;
 using Arte.Api.Security;
 using Arte.Core.Common;
@@ -86,6 +87,17 @@ public static class SmsChargeEndpoints
         if (AttachmentEndpoints.Sniff(bytes) is not { } kind)
             return Results.Problem(statusCode: 400, title: "فقط عکس JPG، PNG یا WebP قابل بارگذاری است.");
 
+        var receiptHash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        var duplicateReceipt = await db.SmsOrderPayments.IgnoreQueryFilters([ArteDbContext.TenantFilter]).AsNoTracking()
+            .AnyAsync(p => p.ReceiptSha256 == receiptHash && p.Status == SmsOrderPaymentStatuses.Succeeded, ct);
+        if (duplicateReceipt)
+            return Results.Problem(statusCode: 409, title: "این رسید قبلاً برای شارژ دیگری تأیید شده است.",
+                extensions: new Dictionary<string, object?> { ["code"] = "duplicate_receipt" });
+
+        var settings = await db.SmsSettings.AsNoTracking().SingleAsync(x => x.Id == 1, ct);
+        // Legacy free amount: tax fields snapshotted for packages/gateway later; wallet parts still from base only.
+        var (baseAmountRial, taxRial, totalRial) = SmsOrderAmounts.ForLegacyFreeAmount(amountRial, settings.TaxRateBp);
+
         var id = Guid.CreateVersion7();
         var relative = Path.Combine(tid.ToString("N"), $"{id:N}.{kind.Ext}");
         var full = Path.Combine(ChargesRoot(config, env), relative);
@@ -109,8 +121,50 @@ public static class SmsChargeEndpoints
             CreatedAt = now,
         };
         db.SmsChargeRequests.Add(row);
+        var orderId = Guid.CreateVersion7();
+        var paymentId = Guid.CreateVersion7();
+        db.SmsOrders.Add(new SmsOrder
+        {
+            Id = orderId,
+            TenantId = tid,
+            PackageCode = "legacy_amount",
+            Quantity = 1,
+            BaseAmountRial = baseAmountRial,
+            TaxRateBp = settings.TaxRateBp,
+            TaxRial = taxRial,
+            TotalRial = totalRial,
+            UnitPriceRial = status.SalePricePerPartRial,
+            Parts = parts,
+            Status = SmsOrderStatuses.Pending,
+            CreatedBy = me.RequiredUserId,
+            CreatedAt = now,
+            Note = note.Length == 0 ? null : note,
+            ChargeRequestId = id,
+        });
+        db.SmsOrderPayments.Add(new SmsOrderPayment
+        {
+            Id = paymentId,
+            OrderId = orderId,
+            TenantId = tid,
+            Method = SmsOrderPaymentMethods.ManualReceipt,
+            Status = SmsOrderPaymentStatuses.Pending,
+            AmountRial = amountRial,
+            StoragePath = row.StoragePath,
+            ContentType = kind.Type,
+            SizeBytes = bytes.Length,
+            ReceiptSha256 = receiptHash,
+            CreatedAt = now,
+        });
         audit.Record("sms.charge_requested", tid, me.RequiredUserId, $"{parts} parts / {amountRial} rial");
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            return Results.Problem(statusCode: 409, title: "این رسید قبلاً برای شارژ دیگری تأیید شده است.",
+                extensions: new Dictionary<string, object?> { ["code"] = "duplicate_receipt" });
+        }
         return Results.Created($"/api/v1/sms/charge-requests/{id}", new
         {
             row.Id, row.AmountRial, row.Parts, row.SalePricePerPartRial, row.Status, row.CreatedAt,
@@ -172,6 +226,7 @@ public static class SmsChargeEndpoints
         if (row.Status == SmsChargeRequestStates.Approving && row.LedgerEntryId is { } linked)
         {
             await FinalizeApprovedAsync(db, id, linked, ct);
+            await SyncOrderAfterCreditAsync(db, id, linked, me.RequiredUserId, now, ct);
             audit.Record("admin.sms_charge_approved", row.TenantId, me.RequiredUserId, $"{row.Parts} parts (resume)");
             await db.SaveChangesAsync(ct);
             return Results.Ok(new { Id = id, Status = SmsChargeRequestStates.Approved, Parts = row.Parts });
@@ -196,9 +251,15 @@ public static class SmsChargeEndpoints
         Guid ledgerId;
         try
         {
-            // Idempotent: same charge-request marker never credits twice if we crash mid-approve.
-            (_, ledgerId) = await wallet.CreditBranchForChargeRequestAsync(
-                row.TenantId, row.Parts, row.AmountRial, row.Id, me.RequiredUserId, ct);
+            var orderId = await db.SmsOrders.IgnoreQueryFilters([ArteDbContext.TenantFilter]).AsNoTracking()
+                .Where(o => o.ChargeRequestId == id)
+                .Select(o => (Guid?)o.Id)
+                .FirstOrDefaultAsync(ct);
+            if (orderId is { } oid)
+                (_, ledgerId) = await wallet.CreditOrderAsync(oid, me.RequiredUserId, ct);
+            else
+                (_, ledgerId) = await wallet.CreditBranchForChargeRequestAsync(
+                    row.TenantId, row.Parts, row.AmountRial, row.Id, me.RequiredUserId, ct);
         }
         catch (SmsWalletException ex)
         {
@@ -213,6 +274,7 @@ public static class SmsChargeEndpoints
         }
 
         await FinalizeApprovedAsync(db, id, ledgerId, ct);
+        await SyncOrderAfterCreditAsync(db, id, ledgerId, me.RequiredUserId, now, ct);
         audit.Record("admin.sms_charge_approved", row.TenantId, me.RequiredUserId, $"{row.Parts} parts");
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { Id = id, Status = SmsChargeRequestStates.Approved, Parts = row.Parts });
@@ -225,6 +287,35 @@ public static class SmsChargeEndpoints
             .ExecuteUpdateAsync(u => u
                 .SetProperty(x => x.Status, SmsChargeRequestStates.Approved)
                 .SetProperty(x => x.LedgerEntryId, ledgerId), ct);
+
+    private static async Task SyncOrderAfterCreditAsync(ArteDbContext db, Guid chargeRequestId, Guid ledgerId, Guid? verifiedBy,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        var order = await db.SmsOrders.IgnoreQueryFilters([ArteDbContext.TenantFilter]).AsNoTracking()
+            .Where(o => o.ChargeRequestId == chargeRequestId)
+            .Select(o => new { o.Id, o.Status })
+            .FirstOrDefaultAsync(ct);
+        if (order is null) return;
+
+        await db.SmsLedger.Where(l => l.Id == ledgerId && l.SourceType == null)
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(l => l.SourceType, SmsLedgerSourceTypes.SmsOrder)
+                .SetProperty(l => l.SourceId, order.Id), ct);
+
+        if (order.Status == SmsOrderStatuses.Approved) return;
+
+        await db.SmsOrders.IgnoreQueryFilters([ArteDbContext.TenantFilter])
+            .Where(o => o.Id == order.Id)
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(o => o.Status, SmsOrderStatuses.Approved)
+                .SetProperty(o => o.LedgerEntryId, ledgerId), ct);
+        await db.SmsOrderPayments.IgnoreQueryFilters([ArteDbContext.TenantFilter])
+            .Where(p => p.OrderId == order.Id && p.Status == SmsOrderPaymentStatuses.Pending)
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(p => p.Status, SmsOrderPaymentStatuses.Succeeded)
+                .SetProperty(p => p.VerifiedBy, verifiedBy)
+                .SetProperty(p => p.VerifiedAt, now), ct);
+    }
 
     private static async Task<IResult> RejectAsync(Guid id, ReviewInput req, RequestUser me, ArteDbContext db, IClock clock,
         Audit audit, CancellationToken ct)
@@ -247,6 +338,23 @@ public static class SmsChargeEndpoints
         }
         var tid = await db.SmsChargeRequests.IgnoreQueryFilters([ArteDbContext.TenantFilter]).AsNoTracking()
             .Where(x => x.Id == id).Select(x => x.TenantId).SingleAsync(ct);
+        var linkedOrderId = await db.SmsOrders.IgnoreQueryFilters([ArteDbContext.TenantFilter]).AsNoTracking()
+            .Where(o => o.ChargeRequestId == id)
+            .Select(o => (Guid?)o.Id)
+            .FirstOrDefaultAsync(ct);
+        if (linkedOrderId is { } oid)
+        {
+            await db.SmsOrders.IgnoreQueryFilters([ArteDbContext.TenantFilter])
+                .Where(o => o.Id == oid && o.Status == SmsOrderStatuses.Pending)
+                .ExecuteUpdateAsync(u => u
+                    .SetProperty(o => o.Status, SmsOrderStatuses.Rejected)
+                    .SetProperty(o => o.ReviewedBy, me.RequiredUserId)
+                    .SetProperty(o => o.ReviewedAt, now)
+                    .SetProperty(o => o.ReviewNote, Cut(req.Note)), ct);
+            await db.SmsOrderPayments.IgnoreQueryFilters([ArteDbContext.TenantFilter])
+                .Where(p => p.OrderId == oid && p.Status == SmsOrderPaymentStatuses.Pending)
+                .ExecuteUpdateAsync(u => u.SetProperty(p => p.Status, SmsOrderPaymentStatuses.Failed), ct);
+        }
         audit.Record("admin.sms_charge_rejected", tid, me.RequiredUserId, id.ToString("N"));
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { Id = id, Status = SmsChargeRequestStates.Rejected });

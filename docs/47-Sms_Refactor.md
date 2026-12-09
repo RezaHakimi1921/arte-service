@@ -1,6 +1,6 @@
 # ۴۷ — Sms_Refactor: اصلاحیه‌ی ساختار پیامک (لاگ ارسال، سفارش شارژ، آمادگی درگاه)
 
-**وضعیت:** سند نهایی با تصمیم‌های مالک (بخش ۹). فاز ۰ (R1 مستندسازی محدودیت resume + R8 شفاف‌سازی backup رسیدها) روی شاخهٔ `feature/sms-phase0-r1-r8` اعمال شده؛ فاز ۱+ هنوز نه.
+**وضعیت:** سند نهایی با تصمیم‌های مالک (بخش ۹). فاز ۰ انجام شد؛ فاز ۱–۲ روی شاخه‌های جدا؛ **فاز ۳** (dual-write `SmsOrder`/`SmsOrderPayment` + `SourceType`/`SourceId` روی ledger) روی شاخهٔ `feature/sms-phase3-orders` — UI شارژ هنوز همان مبلغ آزاد است.
 **تاریخ:** ۱۴۰۵/۰۹/۱۷ (۲۰۲۶-۱۲-۰۸)؛ به‌روز رسانی فاز ۰: ۱۴۰۵/۰۹/۱۷
 **مبنا:** بررسی کد روی `main` بعد از مرج PR شماره ۸۳ (`feature/sms-charge-request`، مرج‌شده ۲۰۲۶-۱۲-۰۸).
 **سندهای مرتبط:** [`04-sms-design.md`](04-sms-design.md)، [`15-smartx-sms-client.md`](15-smartx-sms-client.md)، [`17-plan-sms-wallet-license-pr.md`](17-plan-sms-wallet-license-pr.md)، `46-plan-sms-send-log-fa.md` (برنامه‌ی لاگ یکپارچه که این سند آن را کامل می‌کند، نه تکرار).
@@ -151,7 +151,7 @@ CustomerNotifier / SurveySender / SmsOutboundDispatcher / OtpService
 | **۰** | رفع R1 (ثبت پایدار بچ یا حذف ادعای resume)، R8 (چک `backup.sh` برای رسیدها) | کوچک — **انجام شد روی `feature/sms-phase0-r1-r8` (بدون resume خودکار؛ backup رسیدها مستند)** | — |
 | **۱** | جدول `SmsSendLog` + `LoggingSmsProvider` + غنی‌کردن `SmsSendResult` + تست‌ها | متوسط | — |
 | **۲** | لیست ادمین پلتفرم (فیلتر tenant/بازه/نوع/وضعیت) | کوچک — **انجام شد روی `feature/sms-phase2-admin-send-log`** | ۱ |
-| **۳** | جداول `SmsOrder` و `SmsOrderPayment` + نوشتن همزمان از جریان فعلی (dual-write) + `SourceType/SourceId` روی ledger | متوسط | — |
+| **۳** | جداول `SmsOrder` و `SmsOrderPayment` + نوشتن همزمان از جریان فعلی (dual-write) + `SourceType/SourceId` روی ledger | متوسط — **در حال انجام روی `feature/sms-phase3-orders`** | — |
 | **۴** | سوئیچ UI و API به `SmsOrder`؛ مسیر `/charge-requests` به‌صورت alias باقی می‌ماند | متوسط | ۳ |
 | **۵** | افزودن ارائه‌دهنده‌ی درگاه روی همان جریان (`IPaymentGateway`) | متوسط/بزرگ | ۴ + انتخاب درگاه |
 | **۶** | لیست برای خود کسب‌وکار؛ حذف `SmsChargeRequests` بعد از مهاجرت کامل؛ ادغام صف با لاگ | بعداً | ۱ تا ۵ |
