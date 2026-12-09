@@ -12,7 +12,12 @@ public sealed record SmsCatalogPatch(int? TaxRateBp, List<SmsPackageDefinition>?
 
 public static class SmsCatalogService
 {
-    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    // Case-insensitive read so camelCase API bodies and PascalCase DB seed both work.
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+    };
 
     public static async Task<SmsCatalogDto> ReadAsync(ArteDbContext db, CancellationToken ct)
     {

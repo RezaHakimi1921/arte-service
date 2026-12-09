@@ -91,6 +91,7 @@ public static class SmsPackageCatalog
         new("pkg_10m", "۱۰ میلیون تومان", 10_000_000, true, 5),
     ];
 
+    // Must match EF HasData / migrations (default System.Text.Json = PascalCase property names).
     public static string DefaultPackagesJson { get; } = System.Text.Json.JsonSerializer.Serialize(DefaultPackages);
 }
 

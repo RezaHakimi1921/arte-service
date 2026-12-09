@@ -3686,11 +3686,13 @@ namespace Arte.Core.Data.Migrations
                         .IsUnique()
                         .HasFilter("\"GatewayRef\" IS NOT NULL");
 
-                    b.HasIndex("OrderId", "CreatedAt");
-
                     b.HasIndex("ReceiptSha256")
                         .IsUnique()
                         .HasFilter("\"Status\" = 'succeeded' AND \"ReceiptSha256\" IS NOT NULL");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("OrderId", "CreatedAt");
 
                     b.ToTable("SmsOrderPayments");
                 });
@@ -3794,10 +3796,8 @@ namespace Arte.Core.Data.Migrations
 
                     b.Property<string>("PackagesJson")
                         .IsRequired()
-                        .ValueGeneratedOnAdd()
                         .HasMaxLength(8000)
-                        .HasColumnType("character varying(8000)")
-                        .HasDefaultValue("[{\"code\":\"pkg_100k\",\"title\":\"۱۰۰ هزار تومان\",\"amountToman\":100000,\"isActive\":true,\"sortOrder\":1},{\"code\":\"pkg_500k\",\"title\":\"۵۰۰ هزار تومان\",\"amountToman\":500000,\"isActive\":true,\"sortOrder\":2},{\"code\":\"pkg_1m\",\"title\":\"۱ میلیون تومان\",\"amountToman\":1000000,\"isActive\":true,\"sortOrder\":3},{\"code\":\"pkg_5m\",\"title\":\"۵ میلیون تومان\",\"amountToman\":5000000,\"isActive\":true,\"sortOrder\":4},{\"code\":\"pkg_10m\",\"title\":\"۱۰ میلیون تومان\",\"amountToman\":10000000,\"isActive\":true,\"sortOrder\":5}]");
+                        .HasColumnType("character varying(8000)");
 
                     b.Property<long>("PurchasePricePerPartRial")
                         .HasColumnType("bigint");
@@ -3823,7 +3823,7 @@ namespace Arte.Core.Data.Migrations
                             Id = 1,
                             CentralBalanceParts = 0L,
                             LowCentralParts = 50L,
-                            PackagesJson = "[{\"code\":\"pkg_100k\",\"title\":\"۱۰۰ هزار تومان\",\"amountToman\":100000,\"isActive\":true,\"sortOrder\":1},{\"code\":\"pkg_500k\",\"title\":\"۵۰۰ هزار تومان\",\"amountToman\":500000,\"isActive\":true,\"sortOrder\":2},{\"code\":\"pkg_1m\",\"title\":\"۱ میلیون تومان\",\"amountToman\":1000000,\"isActive\":true,\"sortOrder\":3},{\"code\":\"pkg_5m\",\"title\":\"۵ میلیون تومان\",\"amountToman\":5000000,\"isActive\":true,\"sortOrder\":4},{\"code\":\"pkg_10m\",\"title\":\"۱۰ میلیون تومان\",\"amountToman\":10000000,\"isActive\":true,\"sortOrder\":5}]",
+                            PackagesJson = "[{\"Code\":\"pkg_100k\",\"Title\":\"\\u06F1\\u06F0\\u06F0 \\u0647\\u0632\\u0627\\u0631 \\u062A\\u0648\\u0645\\u0627\\u0646\",\"AmountToman\":100000,\"IsActive\":true,\"SortOrder\":1},{\"Code\":\"pkg_500k\",\"Title\":\"\\u06F5\\u06F0\\u06F0 \\u0647\\u0632\\u0627\\u0631 \\u062A\\u0648\\u0645\\u0627\\u0646\",\"AmountToman\":500000,\"IsActive\":true,\"SortOrder\":2},{\"Code\":\"pkg_1m\",\"Title\":\"\\u06F1 \\u0645\\u06CC\\u0644\\u06CC\\u0648\\u0646 \\u062A\\u0648\\u0645\\u0627\\u0646\",\"AmountToman\":1000000,\"IsActive\":true,\"SortOrder\":3},{\"Code\":\"pkg_5m\",\"Title\":\"\\u06F5 \\u0645\\u06CC\\u0644\\u06CC\\u0648\\u0646 \\u062A\\u0648\\u0645\\u0627\\u0646\",\"AmountToman\":5000000,\"IsActive\":true,\"SortOrder\":4},{\"Code\":\"pkg_10m\",\"Title\":\"\\u06F1\\u06F0 \\u0645\\u06CC\\u0644\\u06CC\\u0648\\u0646 \\u062A\\u0648\\u0645\\u0627\\u0646\",\"AmountToman\":10000000,\"IsActive\":true,\"SortOrder\":5}]",
                             PurchasePricePerPartRial = 1000L,
                             SalePricePerPartRial = 2190L,
                             TaxRateBp = 1000,
@@ -5188,6 +5188,14 @@ namespace Arte.Core.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Arte.Core.Messaging.SmsLedgerEntry", b =>
+                {
+                    b.HasOne("Arte.Core.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("Arte.Core.Messaging.SmsOrder", b =>
                 {
                     b.HasOne("Arte.Core.Tenancy.Tenant", null)
@@ -5210,14 +5218,6 @@ namespace Arte.Core.Data.Migrations
                         .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
-                });
-
-            modelBuilder.Entity("Arte.Core.Messaging.SmsLedgerEntry", b =>
-                {
-                    b.HasOne("Arte.Core.Tenancy.Tenant", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Arte.Core.Messaging.SmsOutboundMessage", b =>
