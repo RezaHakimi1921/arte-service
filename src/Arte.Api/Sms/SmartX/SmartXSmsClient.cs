@@ -38,9 +38,17 @@ public sealed class SmartXSmsClient
         _logger = logger;
     }
 
-    /// لیست را به بچ‌های حداکثر ۱۰۰ تایی می‌شکند؛ برای هر بچ یک UUID تازه می‌سازد، آن را قبل از ارسال ذخیره
-    /// می‌کند و می‌فرستد. روی timeout/5xx همان UUID دوباره فرستاده می‌شود.
-    /// شماره یا متن نامعتبر ارسال نمی‌شود و در Invalid برمی‌گردد.
+    /// <summary>
+    /// Splits recipients into batches of at most 100. Each batch gets a new UUID logged before the
+    /// first HTTP call; within this request, timeout/5xx/429 retries reuse that same UUID.
+    /// Invalid numbers/bodies are not sent (returned in <see cref="SendResult.Invalid"/>).
+    /// </summary>
+    /// <remarks>
+    /// If the process dies mid-flight, the in-memory batch log is lost. We do not auto-resume after
+    /// restart (see <see cref="ResumePendingAsync"/>). After exhausted in-request retries the batch
+    /// stays <see cref="SmsBatchState.Pending"/> in memory only; callers typically treat non-accept
+    /// as failure and refund wallet parts — so a late SmartX accept can leave an unknown outcome.
+    /// </remarks>
     public async Task<SendResult> SendAsync(IEnumerable<SmsRecipient> recipients, SmsSendOptions? options = null, CancellationToken ct = default)
     {
         _o.Validate();
@@ -75,7 +83,11 @@ public sealed class SmartXSmsClient
         return new SendResult(results, invalid);
     }
 
-    /// بچ‌های نیمه‌کاره (Pending) را با همان UUID دوباره می‌فرستد. هر چند دقیقه یک بار صدا بزن.
+    /// <summary>
+    /// Re-sends in-memory Pending batches with the same UUID. Not called by any hosted service.
+    /// Keep unused in production until SmartX documents that repeating <c>correlationId</c> is idempotent;
+    /// otherwise a resume can duplicate SMS. Available for unit tests and a future explicit job.
+    /// </summary>
     public async Task<IReadOnlyList<SendBatchResult>> ResumePendingAsync(int max = 50, CancellationToken ct = default)
     {
         _o.Validate();
@@ -163,7 +175,8 @@ public sealed class SmartXSmsClient
             }
         }
 
-        // permanent → Failed (دیگر تلاش نمی‌شود)؛ retry تمام شد → Pending (قابل ResumePendingAsync)
+        // permanent → Failed (no further attempt). Exhausted retries → Pending in the in-memory log only
+        // (ResumePendingAsync is not scheduled; see method remarks).
         var state = permanent ? SmsBatchState.Failed : SmsBatchState.Pending;
         await TryUpdateLogAsync(batchId, state, status, error);
         _logger.LogError("SmartX batch {BatchId} not accepted: {State}, {Error}", batchId, state, error);

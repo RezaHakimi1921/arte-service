@@ -22,6 +22,7 @@ public static class SmartXSmsServiceCollectionExtensions
         });
 
         services.AddSingleton<SmartXTokenProvider>();
+        // In-memory only; ResumePendingAsync is not hosted. See ISmsBatchLog remarks / docs/47 R1.
         services.TryAddSingleton<ISmsBatchLog, InMemorySmsBatchLog>();
         services.AddSingleton<SmartXSmsClient>();
         return services;

@@ -2,20 +2,29 @@ using System.Collections.Concurrent;
 
 namespace Arte.Api.Sms.SmartX;
 
-/// ذخیرهٔ UUID هر بچ «قبل از ارسال». اگر برنامه وسط کار بیفتد، بچ در حالت Pending می‌ماند
-/// و با همان UUID دوباره فرستاده می‌شود (ResumePendingAsync).
+/// <summary>
+/// Records each batch UUID before the HTTP call so in-process retries can reuse the same
+/// <c>correlationId</c>. Default implementation is in-memory only.
+/// </summary>
+/// <remarks>
+/// <see cref="SmartXSmsClient.ResumePendingAsync"/> is not scheduled by the host. Do not wire a
+/// background resume until SmartX confirms that repeating the same batch <c>correlationId</c> is
+/// safe (idempotent). After process restart, Pending rows here are gone — outcome of an interrupted
+/// send may stay unknown (Arte may already have refunded parts while SmartX still accepted).
+/// Durable batch log vs accepting that limit is a product choice (docs/47 R1); Phase 0 keeps the limit.
+/// </remarks>
 public interface ISmsBatchLog
 {
-    /// قبل از اولین تماس شبکه‌ای صدا زده می‌شود. بچ ۵ دقیقه قفل است تا Resume همزمان آن را برندارد.
+    /// <summary>Call before the first network attempt. Locks the batch briefly so a concurrent claim skips it.</summary>
     Task BeginAsync(Guid batchId, IReadOnlyList<SmsRecipient> recipients, CancellationToken ct);
 
     Task UpdateAsync(Guid batchId, SmsBatchState state, int? httpStatus, string? error, CancellationToken ct);
 
-    /// بچ‌های Pending بدون قفل را برمی‌دارد و ۵ دقیقه قفل می‌کند.
+    /// <summary>Returns unlocked Pending batches and locks them for a short window. Used only by explicit ResumePendingAsync (tests / future job).</summary>
     Task<IReadOnlyList<PendingBatch>> ClaimPendingAsync(int max, CancellationToken ct);
 }
 
-/// پیش‌فرض: فقط در حافظه (با ری‌استارت برنامه از بین می‌رود). برای ذخیرهٔ پایدار در Postgres باید یک پیاده‌سازی EF جدا نوشت (فاز بعد).
+/// <summary>In-process only; cleared on restart. Not a durable outbox.</summary>
 public sealed class InMemorySmsBatchLog : ISmsBatchLog
 {
     private static readonly TimeSpan LockFor = TimeSpan.FromMinutes(5);
@@ -72,7 +81,7 @@ public sealed class InMemorySmsBatchLog : ISmsBatchLog
         return Task.FromResult<IReadOnlyList<PendingBatch>>(result);
     }
 
-    /// برای تست و عیب‌یابی
+    /// <summary>For tests and diagnostics.</summary>
     public (SmsBatchState State, int? HttpStatus, string? Error)? Get(Guid batchId) =>
         _items.TryGetValue(batchId, out var e) ? (e.State, e.HttpStatus, e.Error) : null;
 }
