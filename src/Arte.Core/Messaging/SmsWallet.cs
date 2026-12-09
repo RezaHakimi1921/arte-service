@@ -15,6 +15,10 @@ public sealed class SmsPlatformSettings
     public long CentralBalanceParts { get; set; }
     /// <summary>Below this the admin panel shows a «شارژ دفتر مرکزی» warning.</summary>
     public long LowCentralParts { get; set; } = 50;
+    /// <summary>VAT rate in basis points (1000 = 10%); snapshotted on each order.</summary>
+    public int TaxRateBp { get; set; } = SmsPackageCatalog.DefaultTaxRateBp;
+    /// <summary>JSON array of <see cref="SmsPackageDefinition"/>.</summary>
+    public string PackagesJson { get; set; } = SmsPackageCatalog.DefaultPackagesJson;
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
@@ -52,6 +56,9 @@ public sealed class SmsLedgerEntry
     public long? AmountRial { get; set; }
     public string? MessageKey { get; set; }
     public string? Note { get; set; }
+    /// <summary>e.g. <see cref="SmsLedgerSourceTypes.SmsOrder"/>; idempotent credit key with <see cref="SourceId"/>.</summary>
+    public string? SourceType { get; set; }
+    public Guid? SourceId { get; set; }
     public Guid? CreatedBy { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }

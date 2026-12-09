@@ -1,4 +1,5 @@
 using Arte.Api.Security;
+using Arte.Core.Common;
 using Arte.Core.Data;
 using Arte.Core.Identity;
 using Arte.Core.Messaging;
@@ -224,6 +225,19 @@ public static class SmsEndpoints
         });
 
         admin.MapPost("/preview/{key}", (string key, TextInput req) => Results.Ok(Preview(key, req.Text ?? "")));
+
+        admin.MapGet("/catalog", async (ArteDbContext db, CancellationToken ct) =>
+            Results.Ok(await SmsCatalogService.ReadAsync(db, ct)));
+
+        admin.MapPatch("/catalog", async (SmsCatalogPatch req, ArteDbContext db, IClock clock, Audit audit, RequestUser me, CancellationToken ct) =>
+        {
+            if (req.TaxRateBp is null && req.Packages is null)
+                return Fail("invalid_body", "نرخ مالیات یا فهرست بسته‌ها را ارسال کنید.");
+            if (await SmsCatalogService.SaveAsync(db, clock, req, ct) is { } error)
+                return Fail("invalid_catalog", error);
+            audit.Record("admin.sms_catalog", null, me.RequiredUserId, "catalog");
+            return Results.Ok(await SmsCatalogService.ReadAsync(db, ct));
+        });
     }
 
     private static object Preview(string key, string text)

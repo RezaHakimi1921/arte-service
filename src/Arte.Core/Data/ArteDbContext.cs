@@ -80,6 +80,8 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
     public DbSet<SmsTemplate> SmsTemplates => Set<SmsTemplate>();
     public DbSet<SmsTemplateChangeRequest> SmsTemplateChangeRequests => Set<SmsTemplateChangeRequest>();
     public DbSet<SmsChargeRequest> SmsChargeRequests => Set<SmsChargeRequest>();
+    public DbSet<SmsOrder> SmsOrders => Set<SmsOrder>();
+    public DbSet<SmsOrderPayment> SmsOrderPayments => Set<SmsOrderPayment>();
     public DbSet<SmsOutboundMessage> SmsOutboundMessages => Set<SmsOutboundMessage>();
     public DbSet<SmsSendLog> SmsSendLogs => Set<SmsSendLog>();
 
@@ -99,7 +101,15 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
         {
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).ValueGeneratedNever();
-            e.HasData(new SmsPlatformSettings { Id = 1, UpdatedAt = new DateTimeOffset(2026, 11, 7, 0, 0, 0, TimeSpan.Zero) });
+            e.Property(x => x.PackagesJson).HasMaxLength(8000);
+            e.Property(x => x.TaxRateBp).HasDefaultValue(SmsPackageCatalog.DefaultTaxRateBp);
+            e.HasData(new SmsPlatformSettings
+            {
+                Id = 1,
+                TaxRateBp = SmsPackageCatalog.DefaultTaxRateBp,
+                PackagesJson = SmsPackageCatalog.DefaultPackagesJson,
+                UpdatedAt = new DateTimeOffset(2026, 11, 7, 0, 0, 0, TimeSpan.Zero),
+            });
         });
         b.Entity<TenantSmsWallet>(e =>
         {
@@ -112,7 +122,11 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
             e.Property(x => x.Kind).HasMaxLength(20);
             e.Property(x => x.MessageKey).HasMaxLength(40);
             e.Property(x => x.Note).HasMaxLength(300);
+            e.Property(x => x.SourceType).HasMaxLength(40);
             e.HasIndex(x => new { x.TenantId, x.CreatedAt });
+            e.HasIndex(x => new { x.SourceType, x.SourceId })
+                .IsUnique()
+                .HasFilter("\"SourceType\" IS NOT NULL AND \"SourceId\" IS NOT NULL");
             e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<SmsSendLog>(e =>
@@ -159,6 +173,37 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
             e.Property(x => x.ReviewNote).HasMaxLength(300);
             e.HasIndex(x => new { x.TenantId, x.Status, x.CreatedAt });
             e.HasIndex(x => new { x.Status, x.CreatedAt });
+            e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<SmsOrder>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.PackageCode).HasMaxLength(40);
+            e.Property(x => x.Status).HasMaxLength(20);
+            e.Property(x => x.Note).HasMaxLength(300);
+            e.Property(x => x.ReviewNote).HasMaxLength(300);
+            e.HasIndex(x => x.ChargeRequestId).IsUnique().HasFilter("\"ChargeRequestId\" IS NOT NULL");
+            e.HasIndex(x => new { x.TenantId, x.Status, x.CreatedAt });
+            e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<SmsOrderPayment>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Method).HasMaxLength(20);
+            e.Property(x => x.Status).HasMaxLength(20);
+            e.Property(x => x.StoragePath).HasMaxLength(260);
+            e.Property(x => x.ContentType).HasMaxLength(80);
+            e.Property(x => x.ReceiptSha256).HasMaxLength(64);
+            e.Property(x => x.Gateway).HasMaxLength(40);
+            e.Property(x => x.GatewayRef).HasMaxLength(120);
+            e.Property(x => x.GatewayTraceNo).HasMaxLength(80);
+            e.Property(x => x.RawResultHash).HasMaxLength(64);
+            e.HasIndex(x => x.ReceiptSha256)
+                .IsUnique()
+                .HasFilter("\"Status\" = 'succeeded' AND \"ReceiptSha256\" IS NOT NULL");
+            e.HasIndex(x => x.GatewayRef).IsUnique().HasFilter("\"GatewayRef\" IS NOT NULL");
+            e.HasIndex(x => new { x.OrderId, x.CreatedAt });
+            e.HasOne<SmsOrder>().WithMany().HasForeignKey(x => x.OrderId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<SmsOutboundMessage>(e =>

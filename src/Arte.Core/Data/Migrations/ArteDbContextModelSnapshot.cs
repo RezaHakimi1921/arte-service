@@ -3517,14 +3517,184 @@ namespace Arte.Core.Data.Migrations
                     b.Property<long>("Parts")
                         .HasColumnType("bigint");
 
+                    b.Property<Guid?>("SourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SourceType")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
                     b.Property<Guid?>("TenantId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
 
+                    b.HasIndex("SourceType", "SourceId")
+                        .IsUnique()
+                        .HasFilter("\"SourceType\" IS NOT NULL AND \"SourceId\" IS NOT NULL");
+
                     b.HasIndex("TenantId", "CreatedAt");
 
                     b.ToTable("SmsLedger");
+                });
+
+            modelBuilder.Entity("Arte.Core.Messaging.SmsOrder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("BaseAmountRial")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid?>("ChargeRequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("LedgerEntryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("PackageCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<long>("Parts")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ReviewNote")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ReviewedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("TaxRateBp")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("TaxRial")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("TotalRial")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("UnitPriceRial")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChargeRequestId")
+                        .IsUnique()
+                        .HasFilter("\"ChargeRequestId\" IS NOT NULL");
+
+                    b.HasIndex("TenantId", "Status", "CreatedAt");
+
+                    b.ToTable("SmsOrders");
+                });
+
+            modelBuilder.Entity("Arte.Core.Messaging.SmsOrderPayment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("AmountRial")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ContentType")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Gateway")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("GatewayRef")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("GatewayTraceNo")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RawResultHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ReceiptSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<long?>("SizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("StoragePath")
+                        .HasMaxLength(260)
+                        .HasColumnType("character varying(260)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("VerifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("VerifiedBy")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GatewayRef")
+                        .IsUnique()
+                        .HasFilter("\"GatewayRef\" IS NOT NULL");
+
+                    b.HasIndex("ReceiptSha256")
+                        .IsUnique()
+                        .HasFilter("\"Status\" = 'succeeded' AND \"ReceiptSha256\" IS NOT NULL");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("OrderId", "CreatedAt");
+
+                    b.ToTable("SmsOrderPayments");
                 });
 
             modelBuilder.Entity("Arte.Core.Messaging.SmsOutboundMessage", b =>
@@ -3624,11 +3794,21 @@ namespace Arte.Core.Data.Migrations
                     b.Property<long>("LowCentralParts")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("PackagesJson")
+                        .IsRequired()
+                        .HasMaxLength(8000)
+                        .HasColumnType("character varying(8000)");
+
                     b.Property<long>("PurchasePricePerPartRial")
                         .HasColumnType("bigint");
 
                     b.Property<long>("SalePricePerPartRial")
                         .HasColumnType("bigint");
+
+                    b.Property<int>("TaxRateBp")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1000);
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -3643,8 +3823,10 @@ namespace Arte.Core.Data.Migrations
                             Id = 1,
                             CentralBalanceParts = 0L,
                             LowCentralParts = 50L,
+                            PackagesJson = "[{\"Code\":\"pkg_100k\",\"Title\":\"\\u06F1\\u06F0\\u06F0 \\u0647\\u0632\\u0627\\u0631 \\u062A\\u0648\\u0645\\u0627\\u0646\",\"AmountToman\":100000,\"IsActive\":true,\"SortOrder\":1},{\"Code\":\"pkg_500k\",\"Title\":\"\\u06F5\\u06F0\\u06F0 \\u0647\\u0632\\u0627\\u0631 \\u062A\\u0648\\u0645\\u0627\\u0646\",\"AmountToman\":500000,\"IsActive\":true,\"SortOrder\":2},{\"Code\":\"pkg_1m\",\"Title\":\"\\u06F1 \\u0645\\u06CC\\u0644\\u06CC\\u0648\\u0646 \\u062A\\u0648\\u0645\\u0627\\u0646\",\"AmountToman\":1000000,\"IsActive\":true,\"SortOrder\":3},{\"Code\":\"pkg_5m\",\"Title\":\"\\u06F5 \\u0645\\u06CC\\u0644\\u06CC\\u0648\\u0646 \\u062A\\u0648\\u0645\\u0627\\u0646\",\"AmountToman\":5000000,\"IsActive\":true,\"SortOrder\":4},{\"Code\":\"pkg_10m\",\"Title\":\"\\u06F1\\u06F0 \\u0645\\u06CC\\u0644\\u06CC\\u0648\\u0646 \\u062A\\u0648\\u0645\\u0627\\u0646\",\"AmountToman\":10000000,\"IsActive\":true,\"SortOrder\":5}]",
                             PurchasePricePerPartRial = 1000L,
                             SalePricePerPartRial = 2190L,
+                            TaxRateBp = 1000,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 11, 7, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                         });
                 });
@@ -5012,6 +5194,30 @@ namespace Arte.Core.Data.Migrations
                         .WithMany()
                         .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Arte.Core.Messaging.SmsOrder", b =>
+                {
+                    b.HasOne("Arte.Core.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Arte.Core.Messaging.SmsOrderPayment", b =>
+                {
+                    b.HasOne("Arte.Core.Messaging.SmsOrder", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Arte.Core.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Arte.Core.Messaging.SmsOutboundMessage", b =>

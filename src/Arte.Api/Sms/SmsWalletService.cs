@@ -159,7 +159,8 @@ public sealed class SmsWalletService(ArteDbContext db, IClock clock, ILogger<Sms
     }
 
     public async Task<(long Balance, Guid LedgerId)> CreditBranchWithLedgerAsync(
-        Guid tenantId, long deltaParts, long? amountRial, string? note, Guid? by, CancellationToken ct)
+        Guid tenantId, long deltaParts, long? amountRial, string? note, Guid? by, CancellationToken ct,
+        string? sourceType = null, Guid? sourceId = null)
     {
         if (deltaParts == 0) throw new SmsWalletException("invalid_parts", "تعداد پارت نباید صفر باشد.");
         if (!await db.Tenants.AnyAsync(t => t.Id == tenantId, ct)) throw new SmsWalletException("not_found", "شعبه پیدا نشد.");
@@ -190,23 +191,24 @@ public sealed class SmsWalletService(ArteDbContext db, IClock clock, ILogger<Sms
             Id = Guid.CreateVersion7(),
             TenantId = tenantId, Kind = SmsLedgerKinds.Credit, Parts = deltaParts, BalanceAfter = wallet.BalanceParts,
             CentralAfter = central, AmountRial = amountRial, Note = Cut(note), CreatedBy = by, CreatedAt = now,
+            SourceType = sourceType, SourceId = sourceId,
         };
         db.SmsLedger.Add(entry);
-        await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
-        if (deltaParts > 0)
+        try
         {
-            try
-            {
-                await db.SmsOutboundMessages.IgnoreQueryFilters([ArteDbContext.TenantFilter])
-                    .Where(x => x.TenantId == tenantId && x.DeletedAt == null && x.Status == SmsOutboundStatuses.Queued)
-                    .ExecuteUpdateAsync(u => u.SetProperty(x => x.NextAttemptAt, now), ct);
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Could not wake SMS outbound queue for tenant {TenantId}", tenantId);
-            }
+            await db.SaveChangesAsync(ct);
         }
+        catch (DbUpdateException) when (sourceType is not null && sourceId is not null)
+        {
+            await tx.RollbackAsync(ct);
+            var existingId = await db.SmsLedger.AsNoTracking()
+                .Where(l => l.SourceType == sourceType && l.SourceId == sourceId)
+                .Select(l => l.Id)
+                .SingleAsync(ct);
+            return (await BranchBalanceAsync(tenantId, ct), existingId);
+        }
+        await tx.CommitAsync(ct);
+        if (deltaParts > 0) await PulseTenantAsync(tenantId, now, ct);
         return (wallet.BalanceParts, entry.Id);
     }
 
@@ -226,6 +228,91 @@ public sealed class SmsWalletService(ArteDbContext db, IClock clock, ILogger<Sms
             return (await BranchBalanceAsync(tenantId, ct), lid);
 
         return await CreditBranchWithLedgerAsync(tenantId, deltaParts, amountRial, marker, by, ct);
+    }
+
+    /// <summary>Credits a branch for one approved <see cref="SmsOrder"/> at most once.</summary>
+    public async Task<(long Balance, Guid LedgerId)> CreditOrderAsync(Guid orderId, Guid? by, CancellationToken ct)
+    {
+        var order = await db.SmsOrders.IgnoreQueryFilters([ArteDbContext.TenantFilter]).AsNoTracking()
+            .SingleOrDefaultAsync(o => o.Id == orderId, ct)
+            ?? throw new SmsWalletException("not_found", "سفارش پیامک پیدا نشد.");
+
+        if (order.Status == SmsOrderStatuses.Rejected)
+            throw new SmsWalletException("order_rejected", "این سفارش رد شده است.");
+        if (order.Status == SmsOrderStatuses.Approved && order.LedgerEntryId is { } done)
+            return (await BranchBalanceAsync(order.TenantId, ct), done);
+
+        var existingId = await db.SmsLedger.AsNoTracking()
+            .Where(l => l.SourceType == SmsLedgerSourceTypes.SmsOrder && l.SourceId == orderId)
+            .Select(l => (Guid?)l.Id)
+            .FirstOrDefaultAsync(ct);
+        if (existingId is { } lid)
+        {
+            await db.SmsOrders.IgnoreQueryFilters([ArteDbContext.TenantFilter])
+                .Where(o => o.Id == orderId && o.LedgerEntryId == null)
+                .ExecuteUpdateAsync(u => u
+                    .SetProperty(o => o.LedgerEntryId, lid)
+                    .SetProperty(o => o.Status, SmsOrderStatuses.Approved), ct);
+            return (await BranchBalanceAsync(order.TenantId, ct), lid);
+        }
+
+        var marker = ChargeRequestLedgerNote(order.ChargeRequestId ?? orderId);
+        var markerId = await db.SmsLedger.AsNoTracking()
+            .Where(l => l.TenantId == order.TenantId && l.Kind == SmsLedgerKinds.Credit && l.Note == marker)
+            .Select(l => (Guid?)l.Id)
+            .FirstOrDefaultAsync(ct);
+        if (markerId is { } mid)
+        {
+            var linkedAt = clock.UtcNow;
+            await db.SmsLedger.Where(l => l.Id == mid && l.SourceType == null)
+                .ExecuteUpdateAsync(u => u
+                    .SetProperty(l => l.SourceType, SmsLedgerSourceTypes.SmsOrder)
+                    .SetProperty(l => l.SourceId, orderId), ct);
+            await db.SmsOrders.IgnoreQueryFilters([ArteDbContext.TenantFilter])
+                .Where(o => o.Id == orderId)
+                .ExecuteUpdateAsync(u => u
+                    .SetProperty(o => o.Status, SmsOrderStatuses.Approved)
+                    .SetProperty(o => o.LedgerEntryId, mid), ct);
+            await db.SmsOrderPayments.IgnoreQueryFilters([ArteDbContext.TenantFilter])
+                .Where(p => p.OrderId == orderId && p.Status == SmsOrderPaymentStatuses.Pending)
+                .ExecuteUpdateAsync(u => u
+                    .SetProperty(p => p.Status, SmsOrderPaymentStatuses.Succeeded)
+                    .SetProperty(p => p.VerifiedBy, by)
+                    .SetProperty(p => p.VerifiedAt, linkedAt), ct);
+            return (await BranchBalanceAsync(order.TenantId, ct), mid);
+        }
+        var (balance, ledgerId) = await CreditBranchWithLedgerAsync(
+            order.TenantId, order.Parts, order.BaseAmountRial, marker, by, ct,
+            SmsLedgerSourceTypes.SmsOrder, orderId);
+
+        var creditedAt = clock.UtcNow;
+        await db.SmsOrders.IgnoreQueryFilters([ArteDbContext.TenantFilter])
+            .Where(o => o.Id == orderId)
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(o => o.Status, SmsOrderStatuses.Approved)
+                .SetProperty(o => o.LedgerEntryId, ledgerId), ct);
+        await db.SmsOrderPayments.IgnoreQueryFilters([ArteDbContext.TenantFilter])
+            .Where(p => p.OrderId == orderId && p.Status == SmsOrderPaymentStatuses.Pending)
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(p => p.Status, SmsOrderPaymentStatuses.Succeeded)
+                .SetProperty(p => p.VerifiedBy, by)
+                .SetProperty(p => p.VerifiedAt, creditedAt), ct);
+
+        return (balance, ledgerId);
+    }
+
+    private async Task PulseTenantAsync(Guid tenantId, DateTimeOffset now, CancellationToken ct)
+    {
+        try
+        {
+            await db.SmsOutboundMessages.IgnoreQueryFilters([ArteDbContext.TenantFilter])
+                .Where(x => x.TenantId == tenantId && x.DeletedAt == null && x.Status == SmsOutboundStatuses.Queued)
+                .ExecuteUpdateAsync(u => u.SetProperty(x => x.NextAttemptAt, now), ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not wake SMS outbound queue for tenant {TenantId}", tenantId);
+        }
     }
 
     public async Task SetPricesAsync(long purchaseRial, long saleRial, long? lowCentralParts, CancellationToken ct)
