@@ -12,8 +12,9 @@ namespace Arte.Tests;
 [Collection(ApiCollection.Name)]
 public sealed class SmsChargeRequestTests(ArteApiFactory api)
 {
-    // Minimal JPEG (SOI + APP0-ish + EOI) accepted by AttachmentEndpoints.Sniff.
-    private static readonly byte[] JpegBytes = [0xFF, 0xD8, 0xFF, 0xD9, 0x00, 0x01, 0x02, 0x03];
+    // Minimal JPEG (SOI + EOI) accepted by AttachmentEndpoints.Sniff; trailing bytes unique per call
+    // so ReceiptSha256 does not collide across tests after a prior approve.
+    private static byte[] UniqueJpeg() => [0xFF, 0xD8, 0xFF, 0xD9, 0x00, 0x01, 0x02, (byte)Random.Shared.Next(1, 255), (byte)Random.Shared.Next(0, 255)];
     private static readonly byte[] NotImage = [0x00, 0x01, 0x02, 0x03];
 
     private async Task<HttpClient> AdminAsync()
@@ -58,7 +59,7 @@ public sealed class SmsChargeRequestTests(ArteApiFactory api)
         var before = await client.GetFromJsonAsync<JsonElement>("/api/v1/sms/wallet");
         var beforeParts = before.GetProperty("parts").GetInt64();
 
-        using var form = ReceiptForm(21_900, JpegBytes); // 2190 rial/part → 10 parts at default sale
+        using var form = ReceiptForm(21_900, UniqueJpeg()); // 2190 rial/part → 10 parts at default sale
         var res = await client.PostAsync("/api/v1/sms/charge-requests", form);
         Assert.Equal(HttpStatusCode.Created, res.StatusCode);
 
@@ -76,7 +77,7 @@ public sealed class SmsChargeRequestTests(ArteApiFactory api)
     public async Task Admin_can_reject_without_crediting()
     {
         var (client, tenantId) = await api.NewBusinessAsync();
-        using (var form = ReceiptForm(50_000, JpegBytes))
+        using (var form = ReceiptForm(50_000, UniqueJpeg()))
             Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/v1/sms/charge-requests", form)).StatusCode);
 
         await using var scope = api.Services.CreateAsyncScope();
@@ -102,7 +103,7 @@ public sealed class SmsChargeRequestTests(ArteApiFactory api)
     public async Task Admin_approve_credits_once_and_second_approve_is_conflict()
     {
         var (client, tenantId) = await api.NewBusinessAsync();
-        using (var form = ReceiptForm(21_900, JpegBytes))
+        using (var form = ReceiptForm(21_900, UniqueJpeg()))
             Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/v1/sms/charge-requests", form)).StatusCode);
 
         await using var scope = api.Services.CreateAsyncScope();
@@ -141,7 +142,7 @@ public sealed class SmsChargeRequestTests(ArteApiFactory api)
     public async Task Other_tenant_cannot_read_receipt()
     {
         var (a, tenantA) = await api.NewBusinessAsync();
-        using (var form = ReceiptForm(30_000, JpegBytes))
+        using (var form = ReceiptForm(30_000, UniqueJpeg()))
             Assert.Equal(HttpStatusCode.Created, (await a.PostAsync("/api/v1/sms/charge-requests", form)).StatusCode);
 
         await using var scope = api.Services.CreateAsyncScope();
@@ -173,7 +174,7 @@ public sealed class SmsChargeRequestTests(ArteApiFactory api)
     public async Task Approve_resume_after_credit_does_not_double_credit()
     {
         var (client, tenantId) = await api.NewBusinessAsync();
-        using (var form = ReceiptForm(21_900, JpegBytes))
+        using (var form = ReceiptForm(21_900, UniqueJpeg()))
             Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/v1/sms/charge-requests", form)).StatusCode);
 
         await using var scope = api.Services.CreateAsyncScope();
@@ -217,7 +218,7 @@ public sealed class SmsChargeRequestTests(ArteApiFactory api)
     public async Task Approve_retry_after_credit_without_link_uses_ledger_marker()
     {
         var (client, tenantId) = await api.NewBusinessAsync();
-        using (var form = ReceiptForm(21_900, JpegBytes))
+        using (var form = ReceiptForm(21_900, UniqueJpeg()))
             Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/v1/sms/charge-requests", form)).StatusCode);
 
         await using var scope = api.Services.CreateAsyncScope();

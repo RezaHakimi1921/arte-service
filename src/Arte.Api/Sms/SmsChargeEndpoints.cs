@@ -160,7 +160,8 @@ public static class SmsChargeEndpoints
         {
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException ex) when (ex.InnerException?.Message.Contains("ReceiptSha256", StringComparison.OrdinalIgnoreCase) == true
+            || ex.InnerException?.Message.Contains("IX_SmsOrderPayments_ReceiptSha256", StringComparison.OrdinalIgnoreCase) == true)
         {
             return Results.Problem(statusCode: 409, title: "این رسید قبلاً برای شارژ دیگری تأیید شده است.",
                 extensions: new Dictionary<string, object?> { ["code"] = "duplicate_receipt" });

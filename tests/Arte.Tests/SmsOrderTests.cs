@@ -12,7 +12,8 @@ namespace Arte.Tests;
 [Collection(ApiCollection.Name)]
 public sealed class SmsOrderTests(ArteApiFactory api)
 {
-    private static readonly byte[] JpegBytes = [0xFF, 0xD8, 0xFF, 0xD9, 0x00, 0x01, 0x02, 0x03];
+    private static byte[] UniqueJpeg() =>
+        [0xFF, 0xD8, 0xFF, 0xD9, 0x00, 0x01, 0x02, (byte)Random.Shared.Next(1, 255), (byte)Random.Shared.Next(0, 255)];
 
     private async Task<HttpClient> AdminAsync()
     {
@@ -77,7 +78,7 @@ public sealed class SmsOrderTests(ArteApiFactory api)
     public async Task Charge_create_dual_writes_order_and_payment()
     {
         var (client, tenantId) = await api.NewBusinessAsync();
-        using var form = ReceiptForm(21_900, JpegBytes);
+        using var form = ReceiptForm(21_900, UniqueJpeg());
         Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/v1/sms/charge-requests", form)).StatusCode);
 
         await using var scope = api.Services.CreateAsyncScope();
@@ -95,8 +96,9 @@ public sealed class SmsOrderTests(ArteApiFactory api)
     [Fact]
     public async Task Duplicate_receipt_is_rejected_on_second_charge()
     {
+        var jpeg = UniqueJpeg();
         var (client, tenantId) = await api.NewBusinessAsync();
-        using var form = ReceiptForm(21_900, JpegBytes);
+        using var form = ReceiptForm(21_900, jpeg);
         Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/v1/sms/charge-requests", form)).StatusCode);
 
         using var admin = await AdminAsync();
@@ -107,7 +109,7 @@ public sealed class SmsOrderTests(ArteApiFactory api)
         Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync($"/api/v1/admin/sms/charge-requests/{charge.Id}/approve", new { })).StatusCode);
 
         var (client2, _) = await api.NewBusinessAsync();
-        using var form2 = ReceiptForm(50_000, JpegBytes);
+        using var form2 = ReceiptForm(50_000, jpeg);
         var res = await client2.PostAsync("/api/v1/sms/charge-requests", form2);
         Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
     }
@@ -116,7 +118,7 @@ public sealed class SmsOrderTests(ArteApiFactory api)
     public async Task CreditOrderAsync_is_idempotent_on_concurrent_approve()
     {
         var (client, tenantId) = await api.NewBusinessAsync();
-        using var form = ReceiptForm(21_900, JpegBytes);
+        using var form = ReceiptForm(21_900, UniqueJpeg());
         Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/v1/sms/charge-requests", form)).StatusCode);
 
         await using var scope = api.Services.CreateAsyncScope();
@@ -134,7 +136,6 @@ public sealed class SmsOrderTests(ArteApiFactory api)
         await Task.WhenAll(t1, t2);
         var statuses = new[] { (await t1).StatusCode, (await t2).StatusCode };
         Assert.Contains(HttpStatusCode.OK, statuses);
-        // Second may be 409 or a no-op 200 (idempotent CreditOrderAsync); wallet must credit once.
 
         var after = await sp.GetRequiredService<Arte.Api.Sms.SmsWalletService>().BranchBalanceAsync(tenantId, default);
         Assert.Equal(before + parts, after);
@@ -147,27 +148,35 @@ public sealed class SmsOrderTests(ArteApiFactory api)
     {
         var (_, tenantA) = await api.NewBusinessAsync();
         var (_, tenantB) = await api.NewBusinessAsync();
-        await using var scope = api.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
-        scope.ServiceProvider.GetRequiredService<TenantContext>().Set(tenantB);
-        db.SmsOrders.Add(new SmsOrder
+
+        await using (var scopeB = api.Services.CreateAsyncScope())
         {
-            TenantId = tenantB,
-            PackageCode = "legacy_amount",
-            Quantity = 1,
-            BaseAmountRial = 1000,
-            TaxRateBp = 0,
-            TaxRial = 0,
-            TotalRial = 1000,
-            UnitPriceRial = 2190,
-            Parts = 1,
-            Status = SmsOrderStatuses.Pending,
-            CreatedBy = Guid.CreateVersion7(),
-            CreatedAt = DateTimeOffset.UtcNow,
-        });
-        await db.SaveChangesAsync();
-        scope.ServiceProvider.GetRequiredService<TenantContext>().Set(tenantA);
-        Assert.Empty(await db.SmsOrders.AsNoTracking().ToListAsync());
+            var db = scopeB.ServiceProvider.GetRequiredService<ArteDbContext>();
+            scopeB.ServiceProvider.GetRequiredService<TenantContext>().Set(tenantB);
+            db.SmsOrders.Add(new SmsOrder
+            {
+                TenantId = tenantB,
+                PackageCode = "legacy_amount",
+                Quantity = 1,
+                BaseAmountRial = 1000,
+                TaxRateBp = 0,
+                TaxRial = 0,
+                TotalRial = 1000,
+                UnitPriceRial = 2190,
+                Parts = 1,
+                Status = SmsOrderStatuses.Pending,
+                CreatedBy = Guid.CreateVersion7(),
+                CreatedAt = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await using (var scopeA = api.Services.CreateAsyncScope())
+        {
+            var db = scopeA.ServiceProvider.GetRequiredService<ArteDbContext>();
+            scopeA.ServiceProvider.GetRequiredService<TenantContext>().Set(tenantA);
+            Assert.Empty(await db.SmsOrders.AsNoTracking().ToListAsync());
+        }
     }
 
     [Fact]
