@@ -554,16 +554,13 @@ public static class CaseServiceEndpoints
             .SingleOrDefaultAsync(p => p.CaseServiceId == serviceId && p.MembershipId == m.Id && p.VoidedAt == null, ct);
         if (performer is null)
         {
-            if (!await TryEnsureActivePerformerAsync(db, c, svc, m.Id, me.RequiredUserId, req.WorkNote, now, ct))
+            // Entity is only Added (not saved yet) — use the returned tracked row, never re-query the DB.
+            performer = await TryEnsureActivePerformerAsync(db, c, svc, m.Id, me.RequiredUserId, req.WorkNote, now, ct);
+            if (performer is null)
                 return Results.Problem(statusCode: 409, title: "ثبت یادداشت بدون شروع کار ممکن نیست.");
-            performer = await db.CaseServicePerformers
-                .SingleAsync(p => p.CaseServiceId == serviceId && p.MembershipId == m.Id && p.VoidedAt == null, ct);
         }
-        else
-        {
-            performer.WorkNote = NullIfEmpty(req.WorkNote);
-            svc.UpdatedAt = now;
-        }
+        performer.WorkNote = NullIfEmpty(req.WorkNote);
+        svc.UpdatedAt = now;
 
         return await SaveServiceOr409(db, ct, () => Task.FromResult<IResult>(Results.Ok(new { performer.WorkNote })));
     }
@@ -787,17 +784,21 @@ public static class CaseServiceEndpoints
                 .Select(m => new { m.Id, Name = m.DisplayName ?? m.User!.Mobile })
                 .ToDictionaryAsync(x => x.Id, x => x.Name, ct);
 
-    /// <summary>Creates an active performer row when missing; skipped on duplicate, delivery grant, or wage cap.</summary>
-    internal static async Task<bool> TryEnsureActivePerformerAsync(ArteDbContext db, Case c, CaseService svc, Guid membershipId,
+    /// <summary>
+    /// Ensures an active performer row exists (Added to the tracker; caller saves).
+    /// Returns the tracked row, or null when blocked by delivery grant / inactive member / wage cap.
+    /// </summary>
+    internal static async Task<CaseServicePerformer?> TryEnsureActivePerformerAsync(ArteDbContext db, Case c, CaseService svc, Guid membershipId,
         Guid recordedBy, string? workNote, DateTimeOffset now, CancellationToken ct)
     {
-        if (await db.CaseServicePerformers.AnyAsync(p => p.CaseServiceId == svc.Id && p.MembershipId == membershipId && p.VoidedAt == null, ct))
-            return true;
+        var existing = await db.CaseServicePerformers
+            .SingleOrDefaultAsync(p => p.CaseServiceId == svc.Id && p.MembershipId == membershipId && p.VoidedAt == null, ct);
+        if (existing is not null) return existing;
         if (await db.CaseServiceWageGrants.AnyAsync(g => g.CaseServiceId == svc.Id, ct))
-            return false;
+            return null;
 
         var member = await db.Memberships.AsNoTracking().SingleOrDefaultAsync(x => x.Id == membershipId && x.IsActive, ct);
-        if (member is null) return false;
+        if (member is null) return null;
 
         var items = await db.CaseItems.AsNoTracking().Where(i => i.CaseServiceId == svc.Id).ToListAsync(ct);
         var terms = await CaseServicePay.ResolveTermsAsync(db, member, svc.CatalogKey, ct);
@@ -805,20 +806,21 @@ public static class CaseServiceEndpoints
         var allocated = await CaseServiceWages.ActiveWageSumAsync(db, svc.Id, null, ct);
         var cap = CaseServiceWages.CapRials(svc, items);
         if (allocated + pay.CommissionRials > cap)
-            return false;
+            return null;
 
-        db.CaseServicePerformers.Add(new CaseServicePerformer
+        var row = new CaseServicePerformer
         {
             TenantId = c.TenantId, CaseServiceId = svc.Id, MembershipId = membershipId,
             WorkNote = NullIfEmpty(workNote), RecordedAt = now, RecordedBy = recordedBy,
             WageBaseRials = pay.BaseRials, ExpectedWageRials = pay.CommissionRials,
             CommissionType = terms.Type, CommissionPercent = terms.Percent,
             CommissionFixedRials = terms.FixedRials, CommissionBase = terms.Base,
-        });
+        };
+        db.CaseServicePerformers.Add(row);
         svc.UpdatedAt = now;
         AddServiceEvent(db, c, svc, CaseServiceEventTypes.PerformerRecorded, recordedBy, now,
             new { MembershipId = membershipId, WorkNote = workNote });
-        return true;
+        return row;
     }
 
     internal static void AddServiceEvent(ArteDbContext db, Case c, CaseService svc, string type, Guid actor, DateTimeOffset at, object data) =>
