@@ -69,4 +69,36 @@ public static class LicensePricing
         if (listRials <= 0 || finalRials >= listRials) return 0;
         return (int)Math.Round(100.0 * (listRials - finalRials) / listRials, MidpointRounding.AwayFromZero);
     }
+
+    /// <summary>
+    /// «معادل X ماه رایگان» from list vs final, floored to half-months (doc 49 §7).
+    /// Null when under half a month of savings.
+    /// </summary>
+    public static decimal? FreeMonthsEquivalent(long listRials, long finalRials, int months)
+    {
+        if (months <= 0 || listRials <= 0 || finalRials >= listRials) return null;
+        var monthlyList = listRials / (decimal)months;
+        if (monthlyList <= 0) return null;
+        var free = (listRials - finalRials) / monthlyList;
+        var halved = Math.Floor(free * 2m) / 2m;
+        return halved >= 0.5m ? halved : null;
+    }
+
+    public const string CoreProductKey = "core";
+    public const string FullProductKey = "core+media_survey";
+}
+
+/// <summary>Display-only comparison row for the public pricing table (doc 49 §7). Never drives access.</summary>
+public sealed class LicenseComparisonRow
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public required string Title { get; set; }
+    public int SortOrder { get; set; }
+    public bool IsActive { get; set; } = true;
+    /// <summary>✓ / ✗ / short Persian text for the free column.</summary>
+    public required string FreeValue { get; set; }
+    public required string CoreValue { get; set; }
+    public required string FullValue { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
 }

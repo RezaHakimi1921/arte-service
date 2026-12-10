@@ -34,11 +34,25 @@ public static class LicenseEndpoints
                 .Take(50).ToListAsync(ct);
             var plans = await db.Plans.AsNoTracking().Where(p => p.IsActive).OrderBy(p => p.SortOrder)
                 .Select(p => new { p.Id, p.Name, p.Months, p.PriceRials }).ToListAsync(ct);
+            // Panel: every package active for purchase (site flag is only for the marketing page).
             var packages = await db.LicensePackages.AsNoTracking()
-                .Where(p => p.IsActiveForPurchase && p.ShowOnSite)
+                .Where(p => p.IsActiveForPurchase)
                 .OrderBy(p => p.SortOrder).ThenBy(p => p.Months)
-                .Select(p => new { p.Id, p.Name, p.Months, p.ListPriceRials, p.FinalPriceRials, p.ProductKey }).ToListAsync(ct);
-            return Results.Ok(new { Status = status, History = history, Plans = plans, Packages = packages, SupportPhone = config["Platform:SupportPhone"] });
+                .ToListAsync(ct);
+            var comparison = await db.LicenseComparisonRows.AsNoTracking()
+                .Where(r => r.IsActive)
+                .OrderBy(r => r.SortOrder).ThenBy(r => r.Title)
+                .Select(r => new { r.Id, r.Title, r.SortOrder, r.FreeValue, r.CoreValue, r.FullValue })
+                .ToListAsync(ct);
+            return Results.Ok(new
+            {
+                Status = status,
+                History = history,
+                Plans = plans,
+                Packages = packages.Select(PublicPricingEndpoints.PackagePublic),
+                Comparison = comparison,
+                SupportPhone = config["Platform:SupportPhone"],
+            });
         }).RequirePermission(Permissions.SettingsManage);
 
         // ───────── platform admin panel ─────────

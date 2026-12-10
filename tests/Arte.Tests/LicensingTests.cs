@@ -70,6 +70,7 @@ public sealed class LicensingTests(ArteApiFactory api)
         Assert.Contains(packages, p => p.GetProperty("months").GetInt32() == 12
             && p.GetProperty("productKey").GetString() == "core"
             && p.GetProperty("finalPriceRials").GetInt64() == 400_000_000);
+        Assert.True(mine.GetProperty("comparison").GetArrayLength() >= 1);
         Assert.Single(mine.GetProperty("history").EnumerateArray());
     }
 

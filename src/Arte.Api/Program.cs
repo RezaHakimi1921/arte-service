@@ -178,9 +178,20 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
     o.KnownProxies.Clear();
 });
 
+// Marketing site (artepersia.com) reads public pricing from this API.
+builder.Services.AddCors(o => o.AddPolicy("landing", p => p
+    .WithOrigins(
+        "https://artepersia.com",
+        "https://www.artepersia.com",
+        "http://localhost:5174",
+        "http://127.0.0.1:5174")
+    .AllowAnyHeader()
+    .AllowAnyMethod()));
+
 var app = builder.Build();
 
 app.UseForwardedHeaders();
+app.UseCors("landing");
 app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseExceptionHandler(e => e.Run(async http =>
 {
@@ -235,6 +246,7 @@ Arte.Api.Cases.VideoTrashEndpoints.MapVideoTrash(app);
 Arte.Api.Surveys.SurveyEndpoints.MapSurveys(app);
 // Public, for the sign-in and tracking pages: how to reach Arte support.
 app.MapGet("/api/v1/public/info", (IConfiguration c) => Results.Ok(new { SupportPhone = c["Platform:SupportPhone"] })).AllowAnonymous();
+Arte.Api.Licensing.PublicPricingEndpoints.MapPublicPricing(app);
 Arte.Api.Licensing.LicenseEndpoints.MapLicensing(app);
 Arte.Api.Licensing.LicenseCatalogEndpoints.MapLicenseCatalog(app);
 Arte.Api.Sms.SmsEndpoints.MapSms(app);

@@ -1,4 +1,33 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+
+const SERVICE = "https://service.artepersia.com";
+const API = import.meta.env.VITE_API_BASE ?? SERVICE;
+const MONTHS = [1, 3, 6, 9, 12] as const;
+const CORE_KEY = "core";
+const FULL_KEY = "core+media_survey";
+const faNum = (n: number) => new Intl.NumberFormat("fa-IR").format(n);
+const toman = (rials: number) => `${faNum(Math.round(rials / 10))} تومان`;
+
+type PublicPackage = {
+  id: string; name: string; months: number; productKey: string;
+  listPriceRials: number; finalPriceRials: number; discountPercent: number; freeMonths: number | null;
+};
+type CompareRow = { id: string; title: string; freeValue: string; coreValue: string; fullValue: string };
+type PublicPricing = { supportPhone: string | null; packages: PublicPackage[]; comparison: CompareRow[] };
+
+function freeMonthsLabel(v: number | null) {
+  if (v == null || v < 0.5) return null;
+  const label = Math.abs(v % 1 - 0.5) < 0.01 ? `${faNum(Math.floor(v))}٫۵` : faNum(Math.round(v));
+  return `معادل ${label} ماه رایگان`;
+}
+
+function signupUrl(opts?: { mobile?: string; packageId?: string }) {
+  const q = new URLSearchParams();
+  q.set("signup", "1");
+  if (opts?.mobile) q.set("mobile", opts.mobile);
+  if (opts?.packageId) q.set("package", opts.packageId);
+  return `${SERVICE}/?${q.toString()}`;
+}
 
 type IconName =
   | "arrow"
@@ -130,14 +159,6 @@ const businesses = [
   { kind: "tire", title: "آپاراتی و تعویض روغن", text: "خدمات سریع، بسته‌های آماده و صف روزانه", symbol: "O" },
 ];
 
-const plans = [
-  { months: "۱ ماهه", price: "۱", suffix: "میلیون" },
-  { months: "۳ ماهه", price: "۲٫۵", suffix: "میلیون" },
-  { months: "۶ ماهه", price: "۵", suffix: "میلیون" },
-  { months: "۹ ماهه", price: "۷٫۵", suffix: "میلیون" },
-  { months: "۱۲ ماهه", price: "۱۰", suffix: "میلیون", featured: true },
-];
-
 const faqs = [
   ["بدون اینترنت چه می‌شود؟", "نوار «اینترنت قطع است» نمایش داده می‌شود و عملیات در انتظار می‌ماند. با برگشت اینترنت ادامه می‌دهید و چیزی گم نمی‌شود."],
   ["باید برنامه نصب کنم؟", "نه؛ آرته سرویس از مرورگر باز می‌شود و می‌توانید آن را روی صفحه اصلی آیفون و اندروید هم اضافه کنید."],
@@ -187,8 +208,8 @@ function App() {
             <a href="#faq" onClick={closeMenu}>سؤال‌ها</a>
           </nav>
           <div className="header-actions">
-            <a className="login-link" href="https://service.artepersia.com">ورود</a>
-            <a className="button button-small" href="https://service.artepersia.com">ثبت‌نام رایگان</a>
+            <a className="login-link" href={SERVICE}>ورود</a>
+            <a className="button button-small" href={signupUrl()}>ثبت‌نام رایگان</a>
             <button className="menu-button" onClick={() => setMenuOpen((value) => !value)} aria-expanded={menuOpen} aria-label="باز کردن منو"><Icon name={menuOpen ? "chevron" : "menu"} /></button>
           </div>
         </div>
@@ -203,7 +224,7 @@ function App() {
               <h1>تعمیرگاه منظم</h1>
               <p className="hero-subtitle reveal">از پذیرش تا تحویل، هر وسیله، هر تومان و هر نظر مشتری در یک برنامه‌ی فارسی روی گوشی شما.</p>
               <div className="hero-actions reveal">
-                <a className="button" href="https://service.artepersia.com">شروع رایگان ۱۴ روزه <Icon name="arrow" /></a>
+                <a className="button" href={signupUrl()}>شروع با ۱۵ پرونده رایگان <Icon name="arrow" /></a>
                 <a className="button button-secondary" href="#journey">ببینید چطور کار می‌کند</a>
               </div>
               <div className="hero-proof reveal"><span><Icon name="check" />بدون نیاز به کارت بانکی</span><span><Icon name="check" />راه‌اندازی در چند دقیقه</span></div>
@@ -297,27 +318,11 @@ function App() {
           </div>
         </section>
 
-        <section className="section pricing-section" id="pricing">
-          <div className="container">
-            <SectionHeading eyebrow="شفاف و بدون هزینه‌ی پنهان" title="۱۴ روز رایگان؛ بعد، انتخاب با شما" text="همه قابلیت‌های اصلی را امتحان کنید. قیمت اشتراک برای هر شعبه است و هر زمان خواستید می‌توانید تمدید کنید." />
-            <div className="pricing-grid">
-              {plans.map((plan) => (
-                <article className={`price-card reveal ${plan.featured ? "featured" : ""}`} key={plan.months}>
-                  {plan.featured && <span className="popular">پیشنهاد ویژه</span>}
-                  <h3>{plan.months}</h3>
-                  <div className="price"><strong>{plan.price}</strong><span>{plan.suffix}<small>تومان</small></span></div>
-                  <ul><li><Icon name="check" />تمام قابلیت‌های مدیریت</li><li><Icon name="check" />پشتیبانی آرته</li><li><Icon name="check" />به‌روزرسانی رایگان</li></ul>
-                  <a className={plan.featured ? "button" : "button button-secondary"} href="https://service.artepersia.com">شروع رایگان</a>
-                </article>
-              ))}
-            </div>
-            <p className="pricing-note">نظرسنجی مشتری امکان جداگانه است و در صورت نیاز به اشتراک اضافه می‌شود.</p>
-          </div>
-        </section>
+        <PricingSection />
 
         <section className="section faq-section" id="faq">
           <div className="container faq-layout">
-            <div className="faq-intro reveal"><span className="mini-label">سؤال‌های پرتکرار</span><h2>اگر هنوز سؤالی دارید، احتمالاً جوابش اینجاست.</h2><p>پاسختان را پیدا نکردید؟ با ما تماس بگیرید؛ آدم واقعی جواب می‌دهد.</p><a href="tel:09362660550">۰۹۳۶۲۶۶۰۵۵۰ <Icon name="arrow" /></a></div>
+            <FaqSupport />
             <div className="faq-list">
               {faqs.map(([question, answer], index) => (
                 // The reveal class sits on a wrapper whose className never changes: React rewrites className when the
@@ -337,7 +342,7 @@ function App() {
           <div className="container cta-card reveal">
             <div className="cta-pattern" />
             <Mechanic className="cta-mechanic" />
-            <div className="cta-copy"><span>وقت شروع است</span><h2>امروز اولین وسیله را پذیرش کنید.</h2><p>۱۴ روز رایگان، بدون کارت بانکی؛ کمتر از چند دقیقه تا یک تعمیرگاه منظم‌تر فاصله دارید.</p><form onSubmit={(event) => { event.preventDefault(); window.location.href = "https://service.artepersia.com"; }}><label><span>شماره موبایل</span><input type="tel" inputMode="numeric" placeholder="۰۹۱۲ ۱۲۳ ۴۵۶۷" aria-label="شماره موبایل" dir="ltr" /></label><button className="button" type="submit">ثبت‌نام رایگان <Icon name="arrow" /></button></form><a className="support-link" href="tel:09362660550">تماس با پشتیبانی: <b>۰۹۳۶۲۶۶۰۵۵۰</b></a></div>
+            <CtaSignup />
           </div>
         </section>
       </main>
@@ -351,7 +356,164 @@ function App() {
         <div className="container copyright"><span>© ۱۴۰۵ آرته پرشیا؛ همه حقوق محفوظ است.</span><span>ساخته‌شده با دقت در ایران</span></div>
       </footer>
 
-      <a className={`mobile-sticky-cta ${heroVisible ? "hidden" : ""}`} href="https://service.artepersia.com">شروع رایگان ۱۴ روزه <Icon name="arrow" /></a>
+      <a className={`mobile-sticky-cta ${heroVisible ? "hidden" : ""}`} href={signupUrl()}>شروع با ۱۵ پرونده رایگان <Icon name="arrow" /></a>
+    </div>
+  );
+}
+
+function PricingSection() {
+  const [months, setMonths] = useState(12);
+  const [data, setData] = useState<PublicPricing | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    fetch(`${API}/api/v1/public/pricing`)
+      .then((r) => { if (!r.ok) throw new Error("bad"); return r.json(); })
+      .then((j: PublicPricing) => setData(j))
+      .catch(() => setFailed(true));
+  }, []);
+
+  const core = data?.packages.find((p) => p.months === months && p.productKey === CORE_KEY) ?? null;
+  const full = data?.packages.find((p) => p.months === months && p.productKey === FULL_KEY) ?? null;
+  const phone = data?.supportPhone ?? null;
+
+  return (
+    <section className="section pricing-section" id="pricing">
+      <div className="container">
+        <SectionHeading
+          eyebrow="شفاف و بدون هزینه‌ی پنهان"
+          title="۱۵ پرونده رایگان؛ بعد، انتخاب با شما"
+          text="مدت را انتخاب کنید و پایه را با کامل مقایسه کنید. قیمت هر شعبه جداست."
+        />
+        <div className="pricing-duration reveal" role="tablist" aria-label="مدت اشتراک">
+          {MONTHS.map((m) => (
+            <button key={m} type="button" role="tab" aria-selected={months === m}
+              className={months === m ? "on" : ""} onClick={() => setMonths(m)}>
+              {faNum(m)} ماهه
+            </button>
+          ))}
+        </div>
+
+        {failed && !data && (
+          <p className="pricing-fallback reveal">برای قیمت تماس بگیرید{phone ? <>: <a href={`tel:${phone}`} dir="ltr">{phone}</a></> : "."}</p>
+        )}
+
+        <div className="pricing-columns">
+          <article className="price-card reveal">
+            <h3>رایگان</h3>
+            <p className="price-badge">{faNum(15)} پرونده</p>
+            <ul>
+              <li><Icon name="check" />پذیرش و پرونده</li>
+              <li><Icon name="check" />نظرسنجی مشتری</li>
+              <li><Icon name="check" />رسانه با سقف محدود</li>
+            </ul>
+            <a className="button button-secondary" href={signupUrl()}>شروع رایگان</a>
+          </article>
+          <PaidCard title="پایه" pkg={core} failed={failed} phone={phone} />
+          <PaidCard title="کامل" pkg={full} failed={failed} phone={phone} featured />
+        </div>
+
+        {data && data.comparison.length > 0 && (
+          <div className="pricing-compare-wrap reveal">
+            <table className="pricing-compare">
+              <thead>
+                <tr><th>امکان</th><th>رایگان</th><th>پایه</th><th>کامل</th></tr>
+              </thead>
+              <tbody>
+                {data.comparison.map((r) => (
+                  <tr key={r.id}>
+                    <th scope="row">{r.title}</th>
+                    <td>{r.freeValue}</td>
+                    <td>{r.coreValue}</td>
+                    <td>{r.fullValue}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="pricing-note">شارژ پیامک جداگانه است.</p>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function PaidCard({ title, pkg, failed, phone, featured }: {
+  title: string; pkg: PublicPackage | null; failed: boolean; phone: string | null; featured?: boolean;
+}) {
+  const free = freeMonthsLabel(pkg?.freeMonths ?? null);
+  return (
+    <article className={`price-card reveal ${featured ? "featured" : ""}`}>
+      {featured && <span className="popular">پایه + رسانه و نظرسنجی</span>}
+      <h3>{title}</h3>
+      {!pkg ? (
+        <p className="pricing-fallback">{failed || !pkg ? "برای قیمت تماس بگیرید" : "…"}</p>
+      ) : (
+        <>
+          {pkg.discountPercent > 0 && (
+            <>
+              <p className="price-list"><s>{toman(pkg.listPriceRials)}</s></p>
+              <p className="price-discount">{faNum(pkg.discountPercent)}٪ تخفیف</p>
+            </>
+          )}
+          <div className="price"><strong>{toman(pkg.finalPriceRials)}</strong></div>
+          <p className="price-month">ماهی {toman(Math.round(pkg.finalPriceRials / pkg.months))}</p>
+          {free && <p className="price-free">{free}</p>}
+        </>
+      )}
+      {pkg ? (
+        <a className={featured ? "button" : "button button-secondary"} href={signupUrl({ packageId: pkg.id })}>شروع با این پلن</a>
+      ) : phone ? (
+        <a className="button button-secondary" href={`tel:${phone}`}>تماس برای قیمت</a>
+      ) : (
+        <a className="button button-secondary" href={signupUrl()}>ثبت‌نام</a>
+      )}
+    </article>
+  );
+}
+
+function FaqSupport() {
+  const [phone, setPhone] = useState<string | null>(null);
+  useEffect(() => {
+    fetch(`${API}/api/v1/public/info`).then((r) => r.json()).then((j: { supportPhone?: string }) => setPhone(j.supportPhone ?? null)).catch(() => {});
+  }, []);
+  const display = phone ?? "09362660550";
+  return (
+    <div className="faq-intro reveal">
+      <span className="mini-label">سؤال‌های پرتکرار</span>
+      <h2>اگر هنوز سؤالی دارید، احتمالاً جوابش اینجاست.</h2>
+      <p>پاسختان را پیدا نکردید؟ با ما تماس بگیرید؛ آدم واقعی جواب می‌دهد.</p>
+      <a href={`tel:${display}`} dir="ltr">{display} <Icon name="arrow" /></a>
+    </div>
+  );
+}
+
+function CtaSignup() {
+  const [mobile, setMobile] = useState("");
+  const [phone, setPhone] = useState<string | null>(null);
+  useEffect(() => {
+    fetch(`${API}/api/v1/public/info`).then((r) => r.json()).then((j: { supportPhone?: string }) => setPhone(j.supportPhone ?? null)).catch(() => {});
+  }, []);
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const digits = mobile.replace(/\D/g, "").slice(0, 11);
+    window.location.href = signupUrl({ mobile: digits || undefined });
+  }
+  const support = phone ?? "09362660550";
+  return (
+    <div className="cta-copy">
+      <span>وقت شروع است</span>
+      <h2>امروز اولین وسیله را پذیرش کنید.</h2>
+      <p>{faNum(15)} پرونده رایگان، بدون کارت بانکی؛ کمتر از چند دقیقه تا یک تعمیرگاه منظم‌تر فاصله دارید.</p>
+      <form onSubmit={submit}>
+        <label>
+          <span>شماره موبایل</span>
+          <input type="tel" inputMode="numeric" maxLength={11} placeholder="09121234567" aria-label="شماره موبایل" dir="ltr"
+            value={mobile} onChange={(e) => setMobile(e.target.value.replace(/\D/g, "").slice(0, 11))} />
+        </label>
+        <button className="button" type="submit">ثبت‌نام رایگان <Icon name="arrow" /></button>
+      </form>
+      <a className="support-link" href={`tel:${support}`}>تماس با پشتیبانی: <b dir="ltr">{support}</b></a>
     </div>
   );
 }

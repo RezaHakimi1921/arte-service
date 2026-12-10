@@ -186,7 +186,8 @@ function CodeField({ value, onChange, length, id }: { value: string; onChange: (
 
 export function Login({ onDone }: { onDone: (s: Session) => void }) {
   const [mode, setMode] = useState<"phone" | "password" | "code" | "reset" | "reset-code">("phone");
-  const [signup, setSignup] = useState(false);
+  const boot = typeof location !== "undefined" ? new URLSearchParams(location.search) : null;
+  const [signup, setSignup] = useState(() => boot?.get("signup") === "1");
   const [supportPhone, setSupportPhone] = useState<string | null>(null);
   // The server is being replaced (a deploy): show the upgrading screen instead of a connection error.
   const [down, setDown] = useState(false);
@@ -196,7 +197,11 @@ export function Login({ onDone }: { onDone: (s: Session) => void }) {
       .catch((e) => { if (isServerDown(e)) setDown(true); });
   }, []);
   useEffect(() => { loadInfo(); }, [loadInfo]);
-  const [phone, setPhone] = useState("");
+  useEffect(() => {
+    const pkg = new URLSearchParams(location.search).get("package");
+    if (pkg) sessionStorage.setItem("arte-pricing-package", pkg);
+  }, []);
+  const [phone, setPhone] = useState(() => (boot?.get("mobile") ?? "").replace(/\D/g, "").slice(0, 11));
   const [password, setPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [code, setCode] = useState("");

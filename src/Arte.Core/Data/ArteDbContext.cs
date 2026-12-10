@@ -41,6 +41,7 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
     public DbSet<LicenseProduct> LicenseProducts => Set<LicenseProduct>();
     public DbSet<LicensePackage> LicensePackages => Set<LicensePackage>();
     public DbSet<LicensePackageProduct> LicensePackageProducts => Set<LicensePackageProduct>();
+    public DbSet<LicenseComparisonRow> LicenseComparisonRows => Set<LicenseComparisonRow>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<Asset> Assets => Set<Asset>();
@@ -297,6 +298,14 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
         {
             e.HasKey(x => new { x.PackageId, x.ProductId });
             e.HasOne(x => x.Product).WithMany().HasForeignKey(x => x.ProductId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<LicenseComparisonRow>(e =>
+        {
+            e.Property(x => x.Title).HasMaxLength(80);
+            e.Property(x => x.FreeValue).HasMaxLength(40);
+            e.Property(x => x.CoreValue).HasMaxLength(40);
+            e.Property(x => x.FullValue).HasMaxLength(40);
+            e.HasIndex(x => x.SortOrder);
         });
         b.Entity<Tenant>().Property(x => x.IsActive).HasDefaultValue(true);
         b.Entity<Organization>(e =>
