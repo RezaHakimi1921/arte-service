@@ -103,7 +103,7 @@ export function LicensePage({ onBack }: { onBack: () => void }) {
             onMonths={setMonths}
             cta={(pkg, column) => {
               if (column === "free") {
-                return { label: "همین الان رایگان هستید", onClick: () => setPicked(null) };
+                return { label: "شروع کنید", onClick: () => setPicked(null) };
               }
               if (!pkg) {
                 return {
@@ -112,7 +112,7 @@ export function LicensePage({ onBack }: { onBack: () => void }) {
                   onClick: data.supportPhone ? undefined : () => {},
                 };
               }
-              return { label: "انتخاب این پلن", onClick: () => setPicked(pkg) };
+              return { label: "خرید اشتراک", onClick: () => setPicked(pkg) };
             }}
           />
 

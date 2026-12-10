@@ -361,6 +361,16 @@ function App() {
   );
 }
 
+function savingVsMonthly(packages: PublicPackage[], months: number, key: string) {
+  if (months <= 1) return null;
+  const one = packages.find((p) => p.months === 1 && p.productKey === key);
+  const cur = packages.find((p) => p.months === months && p.productKey === key);
+  if (!one || !cur) return null;
+  const monthly = cur.finalPriceRials / months;
+  if (monthly >= one.finalPriceRials) return null;
+  return Math.round((1 - monthly / one.finalPriceRials) * 100);
+}
+
 function PricingSection() {
   const [months, setMonths] = useState(12);
   const [data, setData] = useState<PublicPricing | null>(null);
@@ -373,25 +383,31 @@ function PricingSection() {
       .catch(() => setFailed(true));
   }, []);
 
-  const core = data?.packages.find((p) => p.months === months && p.productKey === CORE_KEY) ?? null;
-  const full = data?.packages.find((p) => p.months === months && p.productKey === FULL_KEY) ?? null;
+  const packages = data?.packages ?? [];
+  const core = packages.find((p) => p.months === months && p.productKey === CORE_KEY) ?? null;
+  const full = packages.find((p) => p.months === months && p.productKey === FULL_KEY) ?? null;
   const phone = data?.supportPhone ?? null;
 
   return (
     <section className="section pricing-section" id="pricing">
       <div className="container">
         <SectionHeading
-          eyebrow="شفاف و بدون هزینه‌ی پنهان"
+          eyebrow="قیمت شفاف"
           title="۱۵ پرونده رایگان؛ بعد، انتخاب با شما"
-          text="مدت را انتخاب کنید و پایه را با کامل مقایسه کنید. قیمت هر شعبه جداست."
+          text="مدت را بزنید، قیمت پایه و کامل همان لحظه عوض می‌شود. هر شعبه جدا حساب می‌شود."
         />
-        <div className="pricing-duration reveal" role="tablist" aria-label="مدت اشتراک">
-          {MONTHS.map((m) => (
-            <button key={m} type="button" role="tab" aria-selected={months === m}
-              className={months === m ? "on" : ""} onClick={() => setMonths(m)}>
-              {faNum(m)} ماهه
-            </button>
-          ))}
+
+        <div className="pricing-duration-track reveal" role="tablist" aria-label="مدت اشتراک">
+          {MONTHS.map((m) => {
+            const save = data ? savingVsMonthly(packages, m, CORE_KEY) : null;
+            return (
+              <button key={m} type="button" role="tab" aria-selected={months === m}
+                className={months === m ? "on" : ""} onClick={() => setMonths(m)}>
+                <span>{m === 1 ? "ماهانه" : `${faNum(m)} ماهه`}</span>
+                {save != null && save > 0 && <em>{faNum(save)}٪ کمتر از ماهانه</em>}
+              </button>
+            );
+          })}
         </div>
 
         {failed && !data && (
@@ -401,35 +417,56 @@ function PricingSection() {
         <div className="pricing-columns">
           <article className="price-card reveal">
             <h3>رایگان</h3>
-            <p className="price-badge">{faNum(15)} پرونده</p>
-            <ul>
-              <li><Icon name="check" />پذیرش و پرونده</li>
-              <li><Icon name="check" />نظرسنجی مشتری</li>
-              <li><Icon name="check" />رسانه با سقف محدود</li>
-            </ul>
-            <a className="button button-secondary" href={signupUrl()}>شروع رایگان</a>
+            <p className="price-desc">برای شروع کار تعمیرگاه، بدون تاریخ پایان دوره.</p>
+            <div className="price-hero">
+              <strong className="font-num">۰</strong>
+              <span>تومان<br /><small>تا {faNum(15)} پرونده</small></span>
+            </div>
+            <a className="button" href={signupUrl()}>شروع کنید</a>
           </article>
-          <PaidCard title="پایه" pkg={core} failed={failed} phone={phone} />
-          <PaidCard title="کامل" pkg={full} failed={failed} phone={phone} featured />
+
+          <PaidCard
+            title="پایه"
+            desc="پذیرش، پرونده، خسارت بدون رسانه، کارکنان و حقوق."
+            pkg={core}
+            failed={failed}
+            phone={phone}
+          />
+          <PaidCard
+            title="کامل"
+            desc="همهٔ پایه به‌علاوهٔ عکس، فیلم و نظرسنجی مشتری."
+            pkg={full}
+            failed={failed}
+            phone={phone}
+            featured
+          />
         </div>
 
         {data && data.comparison.length > 0 && (
-          <div className="pricing-compare-wrap reveal">
-            <table className="pricing-compare">
-              <thead>
-                <tr><th>امکان</th><th>رایگان</th><th>پایه</th><th>کامل</th></tr>
-              </thead>
-              <tbody>
-                {data.comparison.map((r) => (
-                  <tr key={r.id}>
-                    <th scope="row">{r.title}</th>
-                    <td>{r.freeValue}</td>
-                    <td>{r.coreValue}</td>
-                    <td>{r.fullValue}</td>
+          <div className="pricing-compare-block reveal">
+            <h3>مقایسه کامل</h3>
+            <div className="pricing-compare-wrap">
+              <table className="pricing-compare">
+                <thead>
+                  <tr>
+                    <th scope="col">امکان</th>
+                    <th scope="col">رایگان</th>
+                    <th scope="col">پایه</th>
+                    <th scope="col">کامل</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {data.comparison.map((r) => (
+                    <tr key={r.id}>
+                      <th scope="row">{r.title}</th>
+                      <td>{compareCell(r.freeValue)}</td>
+                      <td>{compareCell(r.coreValue)}</td>
+                      <td>{compareCell(r.fullValue)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
             <p className="pricing-note">شارژ پیامک جداگانه است.</p>
           </div>
         )}
@@ -438,35 +475,46 @@ function PricingSection() {
   );
 }
 
-function PaidCard({ title, pkg, failed, phone, featured }: {
-  title: string; pkg: PublicPackage | null; failed: boolean; phone: string | null; featured?: boolean;
+function compareCell(value: string) {
+  if (value === "✓") return <span className="cmp-yes" aria-label="دارد"><Icon name="check" /></span>;
+  if (value === "✗") return <span className="cmp-no" aria-label="ندارد">—</span>;
+  return <span className="cmp-text font-num">{value}</span>;
+}
+
+function PaidCard({ title, desc, pkg, failed, phone, featured }: {
+  title: string; desc: string; pkg: PublicPackage | null; failed: boolean; phone: string | null; featured?: boolean;
 }) {
   const free = freeMonthsLabel(pkg?.freeMonths ?? null);
+  const monthly = pkg ? Math.round(pkg.finalPriceRials / pkg.months / 10) : null;
   return (
     <article className={`price-card reveal ${featured ? "featured" : ""}`}>
-      {featured && <span className="popular">پایه + رسانه و نظرسنجی</span>}
+      {featured && <span className="popular">پیشنهاد ما</span>}
       <h3>{title}</h3>
+      <p className="price-desc">{desc}</p>
       {!pkg ? (
-        <p className="pricing-fallback">{failed || !pkg ? "برای قیمت تماس بگیرید" : "…"}</p>
+        <p className="pricing-fallback">{failed ? "برای قیمت تماس بگیرید" : "…"}</p>
       ) : (
         <>
-          {pkg.discountPercent > 0 && (
-            <>
-              <p className="price-list"><s>{toman(pkg.listPriceRials)}</s></p>
-              <p className="price-discount">{faNum(pkg.discountPercent)}٪ تخفیف</p>
-            </>
+          <div className="price-hero">
+            <strong className="font-num">{faNum(monthly!)}</strong>
+            <span>تومان<br /><small>در ماه</small></span>
+          </div>
+          {pkg.months > 1 && (
+            <p className="price-period">
+              جمع دوره: {pkg.discountPercent > 0 && <s className="font-num">{toman(pkg.listPriceRials)}</s>}{" "}
+              <b className="font-num">{toman(pkg.finalPriceRials)}</b>
+              {pkg.discountPercent > 0 && <span className="price-discount"> · {faNum(pkg.discountPercent)}٪ تخفیف</span>}
+            </p>
           )}
-          <div className="price"><strong>{toman(pkg.finalPriceRials)}</strong></div>
-          <p className="price-month">ماهی {toman(Math.round(pkg.finalPriceRials / pkg.months))}</p>
           {free && <p className="price-free">{free}</p>}
         </>
       )}
       {pkg ? (
-        <a className={featured ? "button" : "button button-secondary"} href={signupUrl({ packageId: pkg.id })}>شروع با این پلن</a>
+        <a className={featured ? "button button-on-dark" : "button"} href={signupUrl({ packageId: pkg.id })}>خرید اشتراک</a>
       ) : phone ? (
-        <a className="button button-secondary" href={`tel:${phone}`}>تماس برای قیمت</a>
+        <a className={featured ? "button button-on-dark" : "button"} href={`tel:${phone}`}>تماس برای قیمت</a>
       ) : (
-        <a className="button button-secondary" href={signupUrl()}>ثبت‌نام</a>
+        <a className={featured ? "button button-on-dark" : "button"} href={signupUrl()}>ثبت‌نام</a>
       )}
     </article>
   );

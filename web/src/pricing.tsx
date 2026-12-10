@@ -39,7 +39,17 @@ export function packageFor(packages: PricingPackage[], months: number, productKe
   return packages.find((p) => p.months === months && p.productKey === productKey) ?? null;
 }
 
-/** Shared pricing board: duration chips, free/core/full columns, comparison table (doc 49 §7). */
+function savingVsMonthly(packages: PricingPackage[], months: number, key: string) {
+  if (months <= 1) return null;
+  const one = packageFor(packages, 1, key);
+  const cur = packageFor(packages, months, key);
+  if (!one || !cur) return null;
+  const monthly = cur.finalPriceRials / months;
+  if (monthly >= one.finalPriceRials) return null;
+  return Math.round((1 - monthly / one.finalPriceRials) * 100);
+}
+
+/** Shared pricing board: duration pills, free/core/full cards, full comparison (doc 49 §7). */
 export function PricingBoard({
   packages,
   comparison,
@@ -58,32 +68,40 @@ export function PricingBoard({
 
   return (
     <div className="pricing-board">
-      <div className="chips" role="tablist" aria-label="مدت اشتراک">
-        {PRICING_MONTHS.map((m) => (
-          <button key={m} type="button" role="tab" aria-selected={months === m}
-            className={`chip-button${months === m ? " active" : ""}`} onClick={() => onMonths(m)}>
-            {formatNumber(m)} ماهه
-          </button>
-        ))}
+      <div className="pricing-duration-track" role="tablist" aria-label="مدت اشتراک">
+        {PRICING_MONTHS.map((m) => {
+          const save = savingVsMonthly(packages, m, CORE_KEY);
+          return (
+            <button key={m} type="button" role="tab" aria-selected={months === m}
+              className={months === m ? "on" : ""} onClick={() => onMonths(m)}>
+              <span>{m === 1 ? "ماهانه" : `${formatNumber(m)} ماهه`}</span>
+              {save != null && save > 0 && <em>{formatNumber(save)}٪ کمتر از ماهانه</em>}
+            </button>
+          );
+        })}
       </div>
 
       <div className="pricing-columns">
         <PriceColumn
           title="رایگان"
-          badge="۱۵ پرونده"
-          body={<p className="muted small">تا {formatNumber(15)} پرونده رایگان؛ نظرسنجی فعال.</p>}
+          desc={`برای شروع کار تعمیرگاه تا ${formatNumber(15)} پرونده.`}
+          body={
+            <div className="price-hero">
+              <strong className="font-num">۰</strong>
+              <span>تومان<br /><small>تا {formatNumber(15)} پرونده</small></span>
+            </div>
+          }
           action={cta(null, "free")}
         />
         <PriceColumn
           title="پایه"
-          badge={core ? null : "قیمت به‌زودی"}
+          desc="پذیرش، پرونده، خسارت بدون رسانه، کارکنان و حقوق."
           body={core ? <PaidBody pkg={core} /> : <p className="muted small">برای قیمت تماس بگیرید.</p>}
           action={cta(core, "core")}
-          featured={false}
         />
         <PriceColumn
           title="کامل"
-          badge={full ? "پایه + رسانه و نظرسنجی" : "قیمت به‌زودی"}
+          desc="همهٔ پایه به‌علاوهٔ عکس، فیلم و نظرسنجی مشتری."
           body={full ? <PaidBody pkg={full} /> : <p className="muted small">برای قیمت تماس بگیرید.</p>}
           action={cta(full, "full")}
           featured
@@ -91,8 +109,8 @@ export function PricingBoard({
       </div>
 
       {comparison.length > 0 && (
-        <>
-          <h3 className="pricing-compare-title">مقایسه امکانات</h3>
+        <div className="pricing-compare-block">
+          <h3 className="pricing-compare-title">مقایسه کامل</h3>
           <div className="pricing-compare-wrap">
             <table className="pricing-compare">
               <thead>
@@ -116,43 +134,47 @@ export function PricingBoard({
             </table>
           </div>
           <p className="muted small pricing-sms-note">شارژ پیامک جداگانه است.</p>
-        </>
+        </div>
       )}
     </div>
   );
 }
 
 function PaidBody({ pkg }: { pkg: PricingPackage }) {
-  const monthly = Math.round(pkg.finalPriceRials / pkg.months);
+  const monthly = Math.round(pkg.finalPriceRials / pkg.months / 10);
   const free = freeMonthsLabel(pkg.freeMonths);
   return (
     <div className="price-body">
-      {pkg.discountPercent > 0 && (
-        <>
-          <p className="price-list font-num"><s>{toman(pkg.listPriceRials)}</s></p>
-          <p className="price-discount muted small">{formatNumber(pkg.discountPercent)}٪ تخفیف</p>
-        </>
+      <div className="price-hero">
+        <strong className="font-num">{formatNumber(monthly)}</strong>
+        <span>تومان<br /><small>در ماه</small></span>
+      </div>
+      {pkg.months > 1 && (
+        <p className="price-period muted small">
+          جمع دوره: {pkg.discountPercent > 0 && <s className="font-num">{toman(pkg.listPriceRials)}</s>}{" "}
+          <b className="font-num">{toman(pkg.finalPriceRials)}</b>
+          {pkg.discountPercent > 0 && <> · {formatNumber(pkg.discountPercent)}٪ تخفیف</>}
+        </p>
       )}
-      <p className="price-final font-num"><strong>{toman(pkg.finalPriceRials)}</strong></p>
-      <p className="muted small">ماهی {toman(monthly)}</p>
       {free && <p className="plan-saving small">{free}</p>}
     </div>
   );
 }
 
-function PriceColumn({ title, badge, body, action, featured }: {
-  title: string; badge: string | null; body: ReactNode;
+function PriceColumn({ title, desc, body, action, featured }: {
+  title: string; desc: string; body: ReactNode;
   action: { href?: string; label: string; onClick?: () => void }; featured?: boolean;
 }) {
   return (
     <article className={`price-column${featured ? " featured" : ""}`}>
+      {featured && <span className="price-suggest">پیشنهاد ما</span>}
       <h3>{title}</h3>
-      {badge && <p className="muted small">{badge}</p>}
+      <p className="muted small price-desc">{desc}</p>
       {body}
       {action.href ? (
-        <a className={featured ? "button primary block" : "button secondary block"} href={action.href}>{action.label}</a>
+        <a className={featured ? "button primary block on-dark" : "button secondary block"} href={action.href}>{action.label}</a>
       ) : (
-        <button type="button" className={featured ? "primary block" : "secondary block"} onClick={action.onClick}>{action.label}</button>
+        <button type="button" className={featured ? "primary block on-dark" : "secondary block"} onClick={action.onClick}>{action.label}</button>
       )}
     </article>
   );
@@ -160,6 +182,6 @@ function PriceColumn({ title, badge, body, action, featured }: {
 
 function cell(value: string) {
   if (value === "✓") return <span className="compare-yes" aria-label="دارد">✓</span>;
-  if (value === "✗") return <span className="compare-no" aria-label="ندارد">✗</span>;
+  if (value === "✗") return <span className="compare-no" aria-label="ندارد">—</span>;
   return <span className="font-num">{value}</span>;
 }
