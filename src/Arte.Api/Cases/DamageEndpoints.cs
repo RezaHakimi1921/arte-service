@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Arte.Api.Licensing;
 using Arte.Api.Security;
 using Arte.Core.Billing;
 using Arte.Core.Cases;
@@ -213,6 +214,11 @@ public static class DamageEndpoints
 
         var report = await db.CustomerDamageReports.SingleOrDefaultAsync(x => x.Id == reportId && x.CaseId == caseId && x.VoidedAt == null, ct);
         if (report is null) return Results.NotFound();
+
+        var access = await LicenseService.AccessAsync(db, m.TenantId, clock.UtcNow, ct);
+        if (!access.CanGrow)
+            return Results.Problem(statusCode: 402, title: access.LockMessage,
+                extensions: new Dictionary<string, object?> { ["code"] = access.LockCode });
 
         var existing = await db.CaseAttachments.AsNoTracking().Where(a => a.DamageReportId == reportId && a.DeletedAt == null).ToListAsync(ct);
         var imageCount = existing.Count(a => !a.ContentType.StartsWith("video/"));
