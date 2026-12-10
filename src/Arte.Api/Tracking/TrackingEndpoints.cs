@@ -194,11 +194,18 @@ public static class TrackingEndpoints
                         new { Key = "waze", Name = "ویز", Url = t.MapWazeUrl },
                         new { Key = "balad", Name = "بلد", Url = t.MapBaladUrl },
                     }.Where(x => !string.IsNullOrEmpty(x.Url)).ToList(),
+                    Website = t.WebsiteUrl,
                 },
                 Pay = new
                 {
                     Card = await db.BankCards.AsNoTracking().Where(x => x.IsActive && x.ShowOnTracking)
-                        .Select(x => new { x.CardNumber, x.HolderName, x.Bank }).FirstOrDefaultAsync(ct),
+                        .Select(x => new
+                        {
+                            x.CardNumber,
+                            x.HolderName,
+                            x.Bank,
+                            Sheba = x.ShowShebaOnTracking && x.Sheba != null ? x.Sheba : null,
+                        }).FirstOrDefaultAsync(ct),
                     Receipts = await db.CustomerReceipts.AsNoTracking().Where(x => x.CaseId == c.Id).OrderBy(x => x.CreatedAt)
                         .Select(x => new { x.Status, x.ClaimedRials, x.CreatedAt, Note = x.Status == ReceiptStatuses.Rejected ? x.ReviewNote : null }).ToListAsync(ct),
                 },

@@ -7,11 +7,18 @@ import { Field, NumberInput, formatNumber } from "./ui";
 import { Skeleton } from "./design";
 
 export type Terminal = { id: string; name: string; bank: string | null; isActive: boolean };
-export type BankCard = { id: string; cardNumber: string; holderName: string; bank: string | null; isActive: boolean; showOnTracking: boolean };
+export type BankCard = { id: string; cardNumber: string; holderName: string; bank: string | null; isActive: boolean; showOnTracking: boolean; sheba: string | null; showShebaOnTracking: boolean };
 export type CustomerReceipt = { id: string; attachmentId: string; claimedRials: number | null; status: string; createdAt: string; reviewNote: string | null; paidRials?: number | null };
 
 /** 6037 9971 1234 5678, always left-to-right so the groups do not flip in an RTL page. */
 export function cardText(n: string) { return n.replace(/(\d{4})(?=\d)/g, "$1 "); }
+
+function shebaInput(raw: string) {
+  const up = raw.toUpperCase().replace(/\s+/g, "");
+  const ir = up.startsWith("IR") ? "IR" : "";
+  const digits = up.replace(/\D/g, "").slice(0, 24);
+  return (ir + digits).slice(0, 26);
+}
 
 function useAct(reload: () => Promise<unknown>) {
   const { notify } = useFeedback();
@@ -102,10 +109,14 @@ function CardsBlock() {
   const [number, setNumber] = useState("");
   const [holder, setHolder] = useState("");
   const [bank, setBank] = useState("");
+  const [sheba, setSheba] = useState("");
+  const [showSheba, setShowSheba] = useState(false);
   const [edit, setEdit] = useState<BankCard | null>(null);
   const [eNumber, setENumber] = useState("");
   const [eHolder, setEHolder] = useState("");
   const [eBank, setEBank] = useState("");
+  const [eSheba, setESheba] = useState("");
+  const [eShowSheba, setEShowSheba] = useState(false);
   const load = () => api<BankCard[]>("/api/v1/bank-cards?includeInactive=true").then(setRows).catch(() => setRows([]));
   useEffect(() => { load(); }, []);
   const { busy, act } = useAct(load);
@@ -117,13 +128,14 @@ function CardsBlock() {
       <ul className="opt-list">
         {rows.map((r) => (
           <RowCard key={r.id} off={!r.isActive} busy={busy} label={`کارت ${r.holderName}`}
-            onEdit={() => { setEdit(r); setENumber(r.cardNumber); setEHolder(r.holderName); setEBank(r.bank ?? ""); }}
+            onEdit={() => { setEdit(r); setENumber(r.cardNumber); setEHolder(r.holderName); setEBank(r.bank ?? ""); setESheba(r.sheba ?? ""); setEShowSheba(r.showShebaOnTracking); }}
             onRestore={() => act(() => api(`/api/v1/bank-cards/${r.id}`, { method: "PATCH", body: { isActive: true } }), "بازگردانی شد")}>
             <strong dir="ltr" className="font-num">{cardText(r.cardNumber)}</strong>
             <span className="opt-badges">
               <span className="badge subtle">{r.holderName}</span>
               {r.bank && <span className="badge subtle">{r.bank}</span>}
               {r.showOnTracking && <span className="badge good">نمایش در لینک مشتری</span>}
+              {r.showShebaOnTracking && <span className="badge good">شبا در لینک مشتری</span>}
               {!r.isActive && <span className="badge subtle">حذف‌شده</span>}
             </span>
           </RowCard>
@@ -131,10 +143,16 @@ function CardsBlock() {
       </ul>
       <BottomSheet open={edit !== null} title="ویرایش کارت" onClose={() => setEdit(null)}>
         <form className="stack" onSubmit={(e) => { e.preventDefault(); if (eNumber.length !== 16 || !eHolder.trim() || !edit) return;
-          act(async () => { await api(`/api/v1/bank-cards/${edit.id}`, { method: "PATCH", body: { cardNumber: eNumber, holderName: eHolder.trim(), bank: eBank.trim() } }); setEdit(null); }, "ذخیره شد"); }}>
+          act(async () => { await api(`/api/v1/bank-cards/${edit.id}`, { method: "PATCH", body: { cardNumber: eNumber, holderName: eHolder.trim(), bank: eBank.trim(), sheba: eSheba.trim() || "", showShebaOnTracking: eShowSheba && !!eSheba.trim() } }); setEdit(null); }, "ذخیره شد"); }}>
           <Field label="شماره کارت (۱۶ رقم)"><input inputMode="numeric" dir="ltr" value={eNumber} maxLength={16} onChange={(e) => setENumber(e.target.value.replace(/\D/g, "").slice(0, 16))} /></Field>
+          <Field label="شماره شبا"><input dir="ltr" inputMode="text" value={eSheba} maxLength={34} placeholder="IR…" onChange={(e) => { const v = shebaInput(e.target.value); setESheba(v); if (!v) setEShowSheba(false); }} /></Field>
           <Field label="نام صاحب کارت"><input value={eHolder} onChange={(e) => setEHolder(e.target.value)} maxLength={80} /></Field>
           <Field label="بانک (اختیاری)"><input value={eBank} onChange={(e) => setEBank(e.target.value)} maxLength={60} /></Field>
+          <label className="setting-row">
+            <span><strong>نمایش شبا در لینک مشتری</strong><span className="muted small">زیر شماره کارت در صفحهٔ پرداخت مشتری.</span></span>
+            <input type="checkbox" role="switch" className="switch" checked={eShowSheba} disabled={busy || !eSheba.trim()}
+              onChange={() => setEShowSheba((v) => !v)} />
+          </label>
           {edit && <label className="setting-row">
             <span><strong>نمایش در لینک مشتری</strong><span className="muted small">فقط یک کارت در لینک نشان داده می‌شود.</span></span>
             <input type="checkbox" role="switch" className="switch" checked={edit.showOnTracking} disabled={busy}
@@ -145,10 +163,15 @@ function CardsBlock() {
         {edit && <DeleteZone busy={busy} what={cardText(edit.cardNumber)} onDelete={() => act(async () => { await api(`/api/v1/bank-cards/${edit.id}`, { method: "PATCH", body: { isActive: false } }); setEdit(null); }, "حذف شد")} />}
       </BottomSheet>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); if (number.length !== 16 || !holder.trim()) return;
-        act(async () => { await api("/api/v1/bank-cards", { body: { cardNumber: number, holderName: holder.trim(), bank: bank.trim() || undefined, showOnTracking: rows.every((r) => !r.showOnTracking) } }); setNumber(""); setHolder(""); setBank(""); }, "کارت اضافه شد"); }}>
+        act(async () => { await api("/api/v1/bank-cards", { body: { cardNumber: number, holderName: holder.trim(), bank: bank.trim() || undefined, sheba: sheba.trim() || undefined, showShebaOnTracking: showSheba && !!sheba.trim(), showOnTracking: rows.every((r) => !r.showOnTracking) } }); setNumber(""); setHolder(""); setBank(""); setSheba(""); setShowSheba(false); }, "کارت اضافه شد"); }}>
         <Field label="شماره کارت (۱۶ رقم)">
           <input inputMode="numeric" dir="ltr" value={number} maxLength={16} onChange={(e) => setNumber(e.target.value.replace(/\D/g, "").slice(0, 16))} />
         </Field>
+        <Field label="شماره شبا"><input dir="ltr" inputMode="text" value={sheba} maxLength={34} placeholder="IR…" onChange={(e) => { const v = shebaInput(e.target.value); setSheba(v); if (!v) setShowSheba(false); }} /></Field>
+        <label className="setting-row">
+          <span><strong>نمایش شبا در لینک مشتری</strong><span className="muted small">زیر شماره کارت در صفحهٔ پرداخت مشتری.</span></span>
+          <input type="checkbox" role="switch" className="switch" checked={showSheba} disabled={busy || !sheba.trim()} onChange={() => setShowSheba((v) => !v)} />
+        </label>
         <Field label="نام صاحب کارت"><input value={holder} onChange={(e) => setHolder(e.target.value)} maxLength={80} /></Field>
         <Field label="بانک (اختیاری)"><input value={bank} onChange={(e) => setBank(e.target.value)} maxLength={60} /></Field>
         <button type="submit" className="primary" disabled={busy || number.length !== 16 || !holder.trim()} aria-busy={busy}>افزودن کارت</button>

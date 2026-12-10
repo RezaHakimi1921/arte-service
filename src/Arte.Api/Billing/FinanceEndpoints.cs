@@ -15,7 +15,7 @@ namespace Arte.Api.Billing;
 public static class FinanceEndpoints
 {
     public sealed record TerminalInput(string? Name, string? Bank, bool? IsActive);
-    public sealed record CardInput(string? CardNumber, string? HolderName, string? Bank, bool? IsActive, bool? ShowOnTracking);
+    public sealed record CardInput(string? CardNumber, string? HolderName, string? Bank, bool? IsActive, bool? ShowOnTracking, string? Sheba, bool? ShowShebaOnTracking);
     public sealed record ApproveInput(long? AmountRials, string? Note);
     public sealed record RejectInput(string? Note);
 
@@ -63,13 +63,14 @@ public static class FinanceEndpoints
             if (includeInactive == true && !m.Has(Permissions.SettingsManage)) return Results.Problem(statusCode: 403, title: "دسترسی لازم را ندارید.");
             var q = db.BankCards.AsNoTracking().AsQueryable();
             if (includeInactive != true) q = q.Where(x => x.IsActive);
-            return Results.Ok(await q.OrderBy(x => x.HolderName).Select(x => new { x.Id, x.CardNumber, x.HolderName, x.Bank, x.IsActive, x.ShowOnTracking }).ToListAsync(ct));
+            return Results.Ok(await q.OrderBy(x => x.HolderName).Select(x => new { x.Id, x.CardNumber, x.HolderName, x.Bank, x.IsActive, x.ShowOnTracking, x.Sheba, x.ShowShebaOnTracking }).ToListAsync(ct));
         });
         cards.MapPost("/", async (CardInput req, ArteDbContext db, IClock clock, CancellationToken ct) =>
         {
-            var errors = ValidateCard(req, isNew: true);
+            var errors = ValidateCard(req, isNew: true, currentSheba: null);
             if (errors.Count > 0) return Results.ValidationProblem(errors);
             var item = new BankCard { CardNumber = Digits(req.CardNumber!), HolderName = req.HolderName!.Trim(), Bank = Clean(req.Bank), CreatedAt = clock.UtcNow };
+            ApplySheba(req, item);
             db.BankCards.Add(item);
             if (req.ShowOnTracking == true) await OnlyOneShown(db, item, ct);
             await db.SaveChangesAsync(ct);
@@ -79,7 +80,7 @@ public static class FinanceEndpoints
         {
             var item = await db.BankCards.SingleOrDefaultAsync(x => x.Id == id, ct);
             if (item is null) return Results.NotFound();
-            var errors = ValidateCard(req, isNew: false);
+            var errors = ValidateCard(req, isNew: false, currentSheba: item.Sheba);
             if (errors.Count > 0) return Results.ValidationProblem(errors);
             if (req.CardNumber is not null) item.CardNumber = Digits(req.CardNumber);
             if (req.HolderName is not null) item.HolderName = req.HolderName.Trim();
@@ -91,6 +92,7 @@ public static class FinanceEndpoints
                 item.ShowOnTracking = show;
                 if (show) await OnlyOneShown(db, item, ct);
             }
+            if (req.Sheba is not null || req.ShowShebaOnTracking is not null) ApplySheba(req, item);
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         }).RequirePermission(Permissions.SettingsManage);
@@ -114,7 +116,7 @@ public static class FinanceEndpoints
         return e;
     }
 
-    private static Dictionary<string, string[]> ValidateCard(CardInput req, bool isNew)
+    private static Dictionary<string, string[]> ValidateCard(CardInput req, bool isNew, string? currentSheba)
     {
         var e = new Dictionary<string, string[]>();
         if (isNew && string.IsNullOrWhiteSpace(req.CardNumber)) e["cardNumber"] = ["شماره کارت لازم است."];
@@ -122,7 +124,42 @@ public static class FinanceEndpoints
         if (isNew && string.IsNullOrWhiteSpace(req.HolderName)) e["holderName"] = ["نام صاحب کارت لازم است."];
         if (req.HolderName is { } h && (h.Trim().Length is 0 or > 80)) e["holderName"] = ["نام ۱ تا ۸۰ حرف."];
         if (req.Bank is { Length: > 60 }) e["bank"] = ["نام بانک حداکثر ۶۰ حرف."];
+        string? shebaAfter = currentSheba;
+        if (req.Sheba is { } raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) shebaAfter = null;
+            else if (!TryNormalizeSheba(raw, out shebaAfter)) e["sheba"] = ["شماره شبا معتبر نیست (IR و ۲۴ رقم)."];
+        }
+        if (req.ShowShebaOnTracking == true && string.IsNullOrEmpty(shebaAfter))
+            e["showShebaOnTracking"] = ["بدون شماره شبا نمی‌شود در لینک مشتری نشان داد."];
         return e;
+    }
+
+    private static void ApplySheba(CardInput req, BankCard item)
+    {
+        if (req.Sheba is not null)
+        {
+            if (string.IsNullOrWhiteSpace(req.Sheba)) { item.Sheba = null; item.ShowShebaOnTracking = false; }
+            else if (TryNormalizeSheba(req.Sheba, out var normalized)) item.Sheba = normalized;
+        }
+        if (req.ShowShebaOnTracking is { } show)
+            item.ShowShebaOnTracking = show && item.Sheba is not null;
+    }
+
+    /// <summary>IR + 24 digits, uppercase IR, no spaces.</summary>
+    internal static bool TryNormalizeSheba(string raw, out string? normalized)
+    {
+        normalized = null;
+        var compact = new string(raw.Where(c => !char.IsWhiteSpace(c)).Select(ch => ch switch
+        {
+            >= '۰' and <= '۹' => (char)('0' + (ch - '۰')),
+            >= '٠' and <= '٩' => (char)('0' + (ch - '٠')),
+            _ => char.ToUpperInvariant(ch),
+        }).ToArray());
+        compact = compact.StartsWith("IR", StringComparison.Ordinal) ? "IR" + Digits(compact[2..]) : "IR" + Digits(compact);
+        if (compact.Length != 26 || compact[2..].Length != 24 || !compact[2..].All(char.IsAsciiDigit)) return false;
+        normalized = compact;
+        return true;
     }
 
     /// <summary>Latin digits only: Persian and Arabic digits are converted, everything else is dropped.</summary>

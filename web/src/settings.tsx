@@ -320,7 +320,7 @@ type BusinessSettings = {
   trackShowStages: boolean; trackShowItems: boolean; trackShowAmounts: boolean; photosVisibleByDefault: boolean;
   surveyEnabled: boolean; surveySendOn: boolean; surveyDelayMinutes: number; surveyAlertBelow: number; requireTransferReceipt: boolean;
   requirePaymentBeforeWork: boolean; trackShowPhone: boolean; instagramId: string | null; hasLogo?: boolean;
-  mapNeshanUrl: string | null; mapGoogleUrl: string | null; mapWazeUrl: string | null; mapBaladUrl: string | null;
+  mapNeshanUrl: string | null; mapGoogleUrl: string | null; mapWazeUrl: string | null; mapBaladUrl: string | null; websiteUrl: string | null;
   smsOnWaitingPart: boolean; smsToMasterOnFinished: boolean;
 };
 
@@ -476,15 +476,16 @@ export function BusinessPage({ onBack, onSaved }: { onBack: () => void; onSaved:
   return (
     <SubPage title="اطلاعات کسب‌وکار" onBack={onBack}>
       {!s ? <Skeleton /> : (
-        <form className="plain-form" onSubmit={(e) => { e.preventDefault(); save({ name: s.name, phone: s.phone ?? "", address: s.address ?? "", instagramId: s.instagramId ?? "", mapNeshanUrl: s.mapNeshanUrl ?? "", mapGoogleUrl: s.mapGoogleUrl ?? "", mapWazeUrl: s.mapWazeUrl ?? "", mapBaladUrl: s.mapBaladUrl ?? "" }); }}>
+        <form className="plain-form" onSubmit={(e) => { e.preventDefault(); save({ name: s.name, phone: s.phone ?? "", address: s.address ?? "", websiteUrl: s.websiteUrl ?? "", instagramId: s.instagramId ?? "", mapNeshanUrl: s.mapNeshanUrl ?? "", mapGoogleUrl: s.mapGoogleUrl ?? "", mapWazeUrl: s.mapWazeUrl ?? "", mapBaladUrl: s.mapBaladUrl ?? "" }); }}>
           <Field label="نام کسب‌وکار"><input value={s.name} onChange={(e) => setS({ ...s, name: e.target.value })} maxLength={120} /></Field>
           <LogoField has={!!s.hasLogo} onChange={(v) => setS({ ...s, hasLogo: v })} />
           <Field label="تلفن"><input type="tel" inputMode="tel" dir="ltr" value={s.phone ?? ""} onChange={(e) => setS({ ...s, phone: e.target.value })} maxLength={20} /></Field>
           <Field label="نشانی"><textarea rows={2} value={s.address ?? ""} onChange={(e) => setS({ ...s, address: e.target.value })} maxLength={300} /></Field>
           <Switch title="نمایش شماره‌ی تلفن در لینک مشتری" sub="با دکمه‌ی تماس پایین صفحه‌ی پیگیری نشان داده می‌شود." checked={s.trackShowPhone} disabled={busy}
             onChange={(v) => save({ trackShowPhone: v })} />
-          <h3>اینستاگرام و نقشه</h3>
-          <p className="hint">فقط مواردی که پر کنید در لینک مشتری نشان داده می‌شود. لینک نقشه باید از خود همان برنامه (https) باشد.</p>
+          <h3>وب، اینستاگرام و نقشه</h3>
+          <p className="hint">فقط مواردی که پر کنید در لینک مشتری نشان داده می‌شود. آدرس سایت و لینک نقشه باید با https باشند.</p>
+          <Field label="آدرس سایت"><input dir="ltr" inputMode="url" value={s.websiteUrl ?? ""} onChange={(e) => setS({ ...s, websiteUrl: e.target.value })} maxLength={300} placeholder="https://example.ir" /></Field>
           <Field label="آیدی اینستاگرام"><input dir="ltr" value={s.instagramId ?? ""} onChange={(e) => setS({ ...s, instagramId: e.target.value })} maxLength={30} placeholder="my_shop" /></Field>
           <Field label="لینک نشان"><input dir="ltr" inputMode="url" value={s.mapNeshanUrl ?? ""} onChange={(e) => setS({ ...s, mapNeshanUrl: e.target.value })} maxLength={300} /></Field>
           <Field label="لینک گوگل‌مپ"><input dir="ltr" inputMode="url" value={s.mapGoogleUrl ?? ""} onChange={(e) => setS({ ...s, mapGoogleUrl: e.target.value })} maxLength={300} /></Field>

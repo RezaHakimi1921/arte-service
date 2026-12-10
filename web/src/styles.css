@@ -3522,7 +3522,7 @@ button.danger-outline { color: var(--danger); background: transparent; border: 1
 .tk-connect-icon.pink { background: color-mix(in srgb, #d62976 12%, var(--surface)); }
 .tk-connect-icon.orange { color: #c2610c; background: color-mix(in srgb, #f59e0b 16%, var(--surface)); }
 .tk-connect-icon.plain { background: var(--surface); border: 1px solid var(--border); }
-.tk-connect-text { display: flex; flex: 1; flex-direction: column; gap: var(--sp-0-5); min-width: 0; }
+.tk-connect-text { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: var(--sp-0-5); min-width: 0; }
 .tk-connect-text strong { font-size: var(--t-md); }
 .tk-connect-text span { color: var(--muted); font-size: var(--t-xs); text-align: start; overflow: hidden; text-overflow: ellipsis; }
 .tk-connect-go { color: var(--soft-text, var(--muted)); }
@@ -3536,6 +3536,7 @@ button.danger-outline { color: var(--danger); background: transparent; border: 1
 .tk-bankcard strong { font-size: var(--t-xl); font-weight: 700; letter-spacing: 0; text-align: center; word-spacing: 0.25em; }
 .tk-bankcard-bank { font-size: var(--t-sm); opacity: 0.85; }
 .tk-bankcard-holder { font-size: var(--t-sm); opacity: 0.9; }
+.tk-bankcard-sheba { font-size: var(--t-sm); font-weight: 700; opacity: 0.95; text-align: center; word-spacing: 0.15em; }
 .tk-copy, .tk-upload { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); min-height: 52px; border-radius: var(--r-lg); font-size: var(--t-md); font-weight: 700; cursor: pointer; }
 .tk-copy svg, .tk-upload svg { width: 20px; height: 20px; }
 .tk-copy { border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); }
