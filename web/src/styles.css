@@ -1994,8 +1994,16 @@ a.button.primary { background: var(--accent); color: var(--on-brand); }
 .card.blocked h2, .card.blocked p { margin: 0; }
 
 /* ── platform admin ── */
-.admin-tools { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin-bottom: var(--sp-2); }
+.admin-tools { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin-bottom: var(--sp-2); align-items: center; }
 .admin-tools input { flex: 1 1 200px; }
+.admin-menu-row { position: relative; display: inline-flex; align-items: center; gap: var(--sp-2); }
+.admin-menu-badge {
+  min-width: 1.25rem; height: 1.25rem; padding: 0 0.35rem; border-radius: 999px;
+  background: var(--danger); color: #fff; font-size: var(--t-xs); font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.sms-package-edit { display: flex; flex-direction: column; gap: var(--sp-3); }
+.sms-package-edit .card { display: flex; flex-direction: column; gap: var(--sp-2); }
 .admin-row-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; }
 .status-chip {
   display: inline-block; padding: var(--sp-0-5) var(--sp-2); border-radius: 999px; font-size: var(--t-xs); font-weight: 700;

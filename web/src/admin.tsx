@@ -14,8 +14,10 @@ type Plan = { id: string; name: string; months: number; priceRials: number; isAc
 type BusinessRow = {
   id: string; name: string; phone: string | null; createdAt: string; isActive: boolean; brand?: string | null; mine?: boolean;
   owner: { displayName: string | null; mobile: string } | null; staff: number; cases: number; lastCaseAt: string | null;
+  smsParts?: number; smsValueRial?: number;
   license: LicenseStatus;
 };
+type SmsAdminPending = { pendingChargeRequests?: number; pendingTemplateRequests?: number };
 type BusinessDetail = {
   id: string; name: string; phone: string | null; address: string | null; createdAt: string; isActive: boolean;
   deactivatedReason: string | null; status: LicenseStatus; surveyEnabled: boolean; businessType: string; vehicleKinds: string[]; brandId: string | null; brand: string | null; mine: boolean;
@@ -80,12 +82,13 @@ function AdminPage({ title, back, onBack, children }: { title: string; back: str
 
 /** Platform admin panel: every business (branch), its subscription and switch, and the price list. */
 export function AdminPanel({ onBack }: { onBack?: () => void }) {
-  const [view, setView] = useState<{ page: "list" } | { page: "business"; id: string } | { page: "plans" } | { page: "survey" } | { page: "catalog" } | { page: "brands" } | { page: "sms" } | { page: "sms-logs" }>({ page: "list" });
+  const [view, setView] = useState<{ page: "list" } | { page: "business"; id: string } | { page: "plans" } | { page: "survey" } | { page: "catalog" } | { page: "brands" } | { page: "sms"; openCharges?: boolean } | { page: "sms-logs" }>({ page: "list" });
   useEffect(() => { window.scrollTo(0, 0); }, [view]);
   if (view.page === "business") return <AdminBusiness id={view.id} onBack={() => setView({ page: "list" })} />;
   if (view.page === "plans") return <AdminPlans onBack={() => setView({ page: "list" })} />;
   if (view.page === "brands") return <AdminBrands onBack={() => setView({ page: "list" })} onOpen={(id) => setView({ page: "business", id })} />;
-  if (view.page === "sms") return <AdminSmsPage onBack={() => setView({ page: "list" })} onOpen={(id) => setView({ page: "business", id })} onOpenLogs={() => setView({ page: "sms-logs" })} />;
+  if (view.page === "sms") return <AdminSmsPage onBack={() => setView({ page: "list" })} onOpen={(id) => setView({ page: "business", id })}
+    onOpenLogs={() => setView({ page: "sms-logs" })} openChargesOnMount={view.openCharges} />;
   if (view.page === "sms-logs") return <AdminSmsSendLogPage onBack={() => setView({ page: "sms" })} />;
   if (view.page === "catalog") return <AdminStandardCatalog onBack={() => setView({ page: "list" })} />;
   if (view.page === "survey")
@@ -95,15 +98,24 @@ export function AdminPanel({ onBack }: { onBack?: () => void }) {
         <SurveyQuestions />
       </AdminPage>
     );
-  return <AdminList onBack={onBack} onOpen={(id) => setView({ page: "business", id })} onPlans={() => setView({ page: "plans" })} onSurvey={() => setView({ page: "survey" })} onCatalog={() => setView({ page: "catalog" })} onSms={() => setView({ page: "sms" })} onBrands={() => setView({ page: "brands" })} />;
+  return <AdminList onBack={onBack} onOpen={(id) => setView({ page: "business", id })} onPlans={() => setView({ page: "plans" })} onSurvey={() => setView({ page: "survey" })}
+    onCatalog={() => setView({ page: "catalog" })} onSms={() => setView({ page: "sms" })} onSmsCharges={() => setView({ page: "sms", openCharges: true })}
+    onSmsLogs={() => setView({ page: "sms-logs" })} onBrands={() => setView({ page: "brands" })} />;
 }
 
-function AdminList({ onBack, onOpen, onPlans, onSurvey, onCatalog, onSms, onBrands }: {
-  onBack?: () => void; onOpen: (id: string) => void; onPlans: () => void; onSurvey: () => void; onCatalog: () => void; onSms: () => void; onBrands: () => void;
+function AdminMenuBadge({ count }: { count: number }) {
+  if (count <= 0) return null;
+  return <span className="admin-menu-badge font-num" aria-label={`${count} در انتظار`}>{formatNumber(count)}</span>;
+}
+
+function AdminList({ onBack, onOpen, onPlans, onSurvey, onCatalog, onSms, onSmsCharges, onSmsLogs, onBrands }: {
+  onBack?: () => void; onOpen: (id: string) => void; onPlans: () => void; onSurvey: () => void; onCatalog: () => void;
+  onSms: () => void; onSmsCharges: () => void; onSmsLogs: () => void; onBrands: () => void;
 }) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [rows, setRows] = useState<BusinessRow[] | null>(null);
+  const [smsPending, setSmsPending] = useState<SmsAdminPending | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -114,8 +126,20 @@ function AdminList({ onBack, onOpen, onPlans, onSurvey, onCatalog, onSms, onBran
     return () => window.clearTimeout(t);
   }, [q]);
 
+  useEffect(() => {
+    api<SmsAdminPending>("/api/v1/admin/sms")
+      .then((d) => setSmsPending(d))
+      .catch(() => setSmsPending(null));
+  }, []);
+
   const match = FILTERS.find((f) => f.key === filter)!.match;
-  const shown = rows?.filter(match) ?? [];
+  const shown = rows?.filter(match).sort((a, b) => {
+    if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
+    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+  }) ?? [];
+  const pendingCharges = smsPending?.pendingChargeRequests ?? 0;
+  const pendingTemplates = smsPending?.pendingTemplateRequests ?? 0;
+  const pendingSmsAll = pendingCharges + pendingTemplates;
   return (
     <AdminPage title={onBack ? "پنل مدیریت آرته" : "کسب‌وکارها"} back="تنظیمات" onBack={onBack}>
       {onBack && (
@@ -129,7 +153,15 @@ function AdminList({ onBack, onOpen, onPlans, onSurvey, onCatalog, onSms, onBran
         <button onClick={onPlans}>پلن‌ها و قیمت‌ها</button>
         <button onClick={onSurvey}>سؤال‌های نظرسنجی</button>
         <button onClick={onCatalog}>کالا و خدمات پرمصرف</button>
-        <button onClick={onSms}>پیامک و شارژ</button>
+        <button type="button" className="admin-menu-row" onClick={onSms}>
+          پیامک و شارژ
+          <AdminMenuBadge count={pendingSmsAll} />
+        </button>
+        <button type="button" className="admin-menu-row" onClick={onSmsCharges}>
+          درخواست‌های شارژ
+          <AdminMenuBadge count={pendingCharges} />
+        </button>
+        <button type="button" onClick={onSmsLogs}>لاگ پیامک</button>
       </div>
       <div className="chips" role="tablist" aria-label="وضعیت">
         {FILTERS.map((f) => (
@@ -158,6 +190,11 @@ function AdminList({ onBack, onOpen, onPlans, onSurvey, onCatalog, onSms, onBran
                     : `${formatNumber(b.license.daysLeft)} روز مانده`}
                 {" · "}{formatNumber(b.cases)} پرونده · {formatNumber(b.staff)} نفر
                 {b.lastCaseAt && <> · آخرین پذیرش {jalaliDate.format(new Date(b.lastCaseAt))}</>}
+                {typeof b.smsParts === "number" && (
+                  <> · شارژ: <span className="font-num">{formatNumber(Math.round((b.smsValueRial ?? 0) / 10))}</span> تومان
+                    {" · "}<span className="font-num">{formatNumber(b.smsParts)}</span> پارت پیامک
+                  </>
+                )}
               </span>
             </span>
             <span className="muted" aria-hidden="true">‹</span>

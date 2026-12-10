@@ -52,9 +52,10 @@ public static class LicenseEndpoints
                 tenants = tenants.Where(t => t.Name.Contains(term) || (t.Phone != null && t.Phone.Contains(term)) || byOwner.Contains(t.Id));
             }
 
-            var rows = await tenants.OrderByDescending(t => t.CreatedAt).Take(300).Select(t => new
+            var rows = await tenants.OrderByDescending(t => t.IsActive).ThenByDescending(t => t.CreatedAt).Take(300).Select(t => new
             {
                 t.Id, t.Name, t.Phone, t.CreatedAt, t.IsActive,
+                SmsParts = db.SmsWallets.Where(w => w.TenantId == t.Id).Select(w => (long?)w.BalanceParts).FirstOrDefault() ?? 0L,
                 Brand = db.Organizations.Where(o => o.Id == t.OrganizationId).Select(o => o.Name).FirstOrDefault(),
                 // The admin is a member here (owner or staff): the panel offers «ورود به شعبه».
                 Mine = allMembers.Any(m => m.TenantId == t.Id && m.UserId == me.UserId && m.IsActive),
@@ -69,6 +70,8 @@ public static class LicenseEndpoints
                     .Select(l => new { l.Kind, l.EndsAt }).FirstOrDefault(),
             }).ToListAsync(ct);
 
+            var salePricePerPartRial = await db.SmsSettings.AsNoTracking()
+                .Where(s => s.Id == 1).Select(s => s.SalePricePerPartRial).SingleAsync(ct);
             return Results.Ok(rows.Select(r =>
             {
                 var used = r.Cases;
@@ -81,9 +84,11 @@ public static class LicenseEndpoints
                     if (used >= limit) { state = LicenseStates.Expired; days = 0; }
                     else if (left <= 3) state = LicenseStates.Expiring;
                 }
+                var smsValueRial = r.SmsParts * salePricePerPartRial;
                 return new
                 {
                     r.Id, r.Name, r.Phone, r.CreatedAt, r.IsActive, r.Brand, r.Mine, r.Owner, r.Staff, r.Cases, r.LastCaseAt,
+                    r.SmsParts, SmsValueRial = smsValueRial, SalePricePerPartRial = salePricePerPartRial,
                     License = new LicenseStatus(state, days, r.License?.EndsAt, r.License?.Kind, used, limit, left, onTrial),
                 };
             }));

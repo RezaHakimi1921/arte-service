@@ -99,8 +99,8 @@ public static class SmsEndpoints
                 }),
             };
             var pendingTemplateRequests = await templates.PendingRequestCountAsync(ct);
-            var pendingChargeRequests = await db.SmsChargeRequests.IgnoreQueryFilters([ArteDbContext.TenantFilter])
-                .CountAsync(x => x.DeletedAt == null && (x.Status == SmsChargeRequestStates.Pending || x.Status == SmsChargeRequestStates.Approving), ct);
+            var pendingChargeRequests = await db.SmsOrders.IgnoreQueryFilters([ArteDbContext.TenantFilter])
+                .CountAsync(x => x.Status == SmsOrderStatuses.Pending, ct);
             return Results.Ok(new
             {
                 Status = status, Branches = branches, Ledger = ledger, Report = report,

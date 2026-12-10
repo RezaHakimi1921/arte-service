@@ -6,7 +6,7 @@ import { Field, JalaliDateField, MobileInput, NumberInput, formatNumber, toLatin
 import { resetWorkflow } from "./workflow";
 import { SMS_PATTERNS, fillSms, type SmsKey } from "./smsTexts";
 
-export type SettingsPage = "account" | "business" | "services" | "intake" | "workshop" | "checklistBindings" | "videotrash" | "finance" | "customer" | "catalog" | "receivables" | "staff" | "appearance" | "reports" | "license" | "admin";
+export type SettingsPage = "account" | "business" | "services" | "intake" | "workshop" | "checklistBindings" | "videotrash" | "finance" | "smsCredit" | "customer" | "catalog" | "receivables" | "staff" | "appearance" | "reports" | "license" | "admin";
 
 export { ROLE_NAMES } from "./labels";
 import { ROLE_NAMES } from "./labels";
@@ -67,6 +67,15 @@ export function SettingsHome({ name, mobile, role, can, onOpen, onSignOut, openM
   serviceProfileSub?: string;
   serviceProfileConfigured?: boolean;
 }) {
+  const [smsCreditSub, setSmsCreditSub] = useState("موجودی و درخواست شارژ");
+  useEffect(() => {
+    let alive = true;
+    api<{ parts: number }>("/api/v1/sms/wallet")
+      .then((w) => { if (alive) setSmsCreditSub(`${formatNumber(w.parts)} پارت`); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
   async function logout() {
     await api("/api/v1/auth/logout", { method: "POST" }).catch(() => {});
     onSignOut();
@@ -88,6 +97,7 @@ export function SettingsHome({ name, mobile, role, can, onOpen, onSignOut, openM
           <Row icon="rules" title="فهرست‌ها و چک‌لیست" sub="ایراد، خدمات و چک‌لیست بازدید موتور" onClick={() => onOpen("workshop")} />
           <Row icon="rules" title="چک‌لیست نوع درخواست" sub="آچارکشی، عیب‌یابی و تعمیرات" onClick={() => onOpen("checklistBindings")} />
           <Row icon="rules" title="فیلم‌های حذف‌شده" sub="تا ۳ روز قابل دیدن و بازگردانی" onClick={() => onOpen("videotrash")} />
+          <Row icon="credit" title="شارژ پیامک" sub={smsCreditSub} onClick={() => onOpen("smsCredit")} />
           <Row icon="sms" title="پیامک و پیگیری مشتری" sub="لینک وضعیت پرونده و پیامک به مشتری" onClick={() => onOpen("customer")} />
           <Row icon="rules" title="قوانین پذیرش و روند کار" sub="مسئول الزامی، بررسی استاد، تأیید مشتری" onClick={() => onOpen("intake")} />
         </Group>
@@ -530,13 +540,220 @@ type ShopTemplate = {
 };
 
 type SmsWalletInfo = { parts: number; salePricePerPartRial: number; valueRial: number };
-type SmsChargeRow = {
-  id: string; amountRial: number; parts: number; salePricePerPartRial: number;
-  status: string; note: string | null; createdAt: string; reviewedAt: string | null; reviewNote: string | null;
+type SmsOrderRow = {
+  id: string; packageCode: string; quantity: number; baseAmountRial: number; taxRial: number; totalRial: number;
+  parts: number; unitPriceRial: number; status: string; note: string | null; createdAt: string;
+  reviewedAt: string | null; reviewNote: string | null;
 };
-const CHARGE_STATUS: Record<string, string> = {
+type SmsCatalogPackage = { code: string; title: string; amountToman: number; isActive: boolean; sortOrder: number };
+type ShopSmsCatalog = { taxRateBp: number; salePricePerPartRial: number; packages: SmsCatalogPackage[] };
+const ORDER_STATUS: Record<string, string> = {
   pending: "در انتظار بررسی", approved: "تأیید شد", rejected: "رد شد",
 };
+
+function orderAmounts(pkg: SmsCatalogPackage, quantity: number, taxRateBp: number, salePricePerPartRial: number) {
+  const q = Math.max(1, Math.min(20, quantity));
+  const base = pkg.amountToman * 10 * q;
+  const tax = taxRateBp <= 0 ? 0 : Math.floor((base * taxRateBp) / 10_000);
+  const parts = salePricePerPartRial > 0 ? Math.floor(base / salePricePerPartRial) : 0;
+  return { base, tax, total: base + tax, parts, quantity: q };
+}
+
+/** موجودی و درخواست شارژ با بسته — جدا از تنظیمات پیامک به مشتری. */
+export function SmsCreditPage({ onBack }: { onBack: () => void }) {
+  const { notify } = useFeedback();
+  const [wallet, setWallet] = useState<SmsWalletInfo | null>(null);
+  const [catalog, setCatalog] = useState<ShopSmsCatalog | null>(null);
+  const [orders, setOrders] = useState<SmsOrderRow[] | null>(null);
+  const [packageCode, setPackageCode] = useState<string | null>(null);
+  const [quantity, setQuantity] = useState("1");
+  const [orderNote, setOrderNote] = useState("");
+  const [orderFile, setOrderFile] = useState<File | null>(null);
+  const [draft, setDraft] = useState<{ file: File; url: string } | null>(null);
+  const [busyOrder, setBusyOrder] = useState(false);
+  const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
+  const [openingReceipt, setOpeningReceipt] = useState(false);
+  const [pkgSheet, setPkgSheet] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const reload = useCallback(() => {
+    api<SmsWalletInfo>("/api/v1/sms/wallet").then(setWallet).catch(() => setWallet(null));
+    api<ShopSmsCatalog>("/api/v1/sms/catalog").then((c) => {
+      setCatalog(c);
+      setPackageCode((prev) => prev ?? c.packages[0]?.code ?? null);
+    }).catch(() => setCatalog(null));
+    api<SmsOrderRow[]>("/api/v1/sms/orders").then(setOrders).catch(() => setOrders([]));
+  }, []);
+
+  useEffect(() => { reload(); }, [reload]);
+  useEffect(() => () => {
+    if (draft?.url) URL.revokeObjectURL(draft.url);
+    if (receiptUrl) URL.revokeObjectURL(receiptUrl);
+  }, [draft?.url, receiptUrl]);
+
+  const selectedPkg = catalog?.packages.find((p) => p.code === packageCode) ?? null;
+  const qtyNum = Number(toLatinDigits(quantity)) || 0;
+  const amounts = selectedPkg && catalog
+    ? orderAmounts(selectedPkg, qtyNum, catalog.taxRateBp, catalog.salePricePerPartRial)
+  : null;
+  const taxPercent = catalog ? catalog.taxRateBp / 100 : 10;
+
+  const packageOptions = catalog?.packages.map((p) => ({ value: p.code, label: `${p.title} · ${formatNumber(p.amountToman)} تومان` })) ?? [];
+
+  function pickReceipt(files: FileList | null) {
+    const file = files?.[0];
+    if (!file) return;
+    if (draft?.url) URL.revokeObjectURL(draft.url);
+    setDraft({ file, url: URL.createObjectURL(file) });
+  }
+
+  function cancelDraft() {
+    if (draft?.url) URL.revokeObjectURL(draft.url);
+    setDraft(null);
+  }
+
+  function confirmDraft() {
+    if (!draft) return;
+    setOrderFile(draft.file);
+    cancelDraft();
+  }
+
+  async function submitOrder() {
+    if (!orderFile || !packageCode || !amounts || amounts.parts < 1 || amounts.quantity < 1) return;
+    setBusyOrder(true);
+    try {
+      const form = new FormData();
+      form.append("file", orderFile);
+      form.append("packageCode", packageCode);
+      form.append("quantity", String(amounts.quantity));
+      if (orderNote.trim()) form.append("note", orderNote.trim());
+      await api("/api/v1/sms/orders", { body: form });
+      notify("سفارش شارژ ثبت شد؛ پس از بررسی آرته اعتبار اضافه می‌شود.");
+      setOrderNote(""); setOrderFile(null); setQuantity("1");
+      reload();
+    } catch (e) {
+      notify(e instanceof ApiError ? e.message : "ثبت سفارش انجام نشد", "error");
+    } finally {
+      setBusyOrder(false);
+    }
+  }
+
+  async function openOrderReceipt(id: string) {
+    if (openingReceipt) return;
+    setOpeningReceipt(true);
+    try {
+      if (receiptUrl) URL.revokeObjectURL(receiptUrl);
+      setReceiptUrl(URL.createObjectURL(await apiBlob(`/api/v1/sms/orders/${id}/receipt`)));
+    } catch (e) {
+      notify(e instanceof ApiError ? e.message : "رسید باز نشد", "error");
+    } finally {
+      setOpeningReceipt(false);
+    }
+  }
+
+  return (
+    <SubPage title="شارژ پیامک" onBack={onBack}>
+      {!wallet && orders === null ? <Skeleton /> : (
+        <>
+          <div className="card">
+            <p className="muted small">اعتبار پیامک همین کسب‌وکار برای پیامک مشتری و استاد مصرف می‌شود. بستهٔ شارژ را انتخاب کنید، رسید واریز را بفرستید تا آرته بررسی کند.</p>
+            {wallet && (
+              <p>
+                <span className="muted">موجودی فعلی:</span>{" "}
+                <strong className="font-num">{formatNumber(wallet.parts)}</strong> پارت
+                <span className="muted small"> · حدود {formatNumber(Math.round(wallet.valueRial / 10))} تومان</span>
+              </p>
+            )}
+          </div>
+
+          <h3>سفارش شارژ</h3>
+          <div className="card plain-form">
+            {!catalog ? <Skeleton /> : catalog.packages.length === 0 ? (
+              <p className="muted">بستهٔ شارژ فعالی تعریف نشده؛ با پشتیبانی آرته تماس بگیرید.</p>
+            ) : (
+              <>
+                <Field label="بستهٔ شارژ">
+                  <SelectField label={selectedPkg?.title} placeholder="انتخاب بسته" onOpen={() => setPkgSheet(true)} />
+                </Field>
+                <Field label="تعداد بسته">
+                  <NumberInput value={quantity} onChange={setQuantity} max={2} suffix="عدد" />
+                </Field>
+                {amounts && amounts.parts > 0 && (
+                  <div className="card admin-facts" style={{ margin: 0 }}>
+                    <p><span className="muted">مبلغ بسته:</span> <strong className="font-num">{formatNumber(Math.round(amounts.base / 10))}</strong> تومان</p>
+                    <p><span className="muted">مالیات {formatNumber(taxPercent)}٪:</span> <strong className="font-num">{formatNumber(Math.round(amounts.tax / 10))}</strong> تومان</p>
+                    <p><span className="muted">جمع کل واریز:</span> <strong className="font-num">{formatNumber(Math.round(amounts.total / 10))}</strong> تومان</p>
+                    <p><span className="muted">معادل اعتبار:</span> <strong className="font-num">{formatNumber(amounts.parts)}</strong> پارت</p>
+                  </div>
+                )}
+                <Field label="یادداشت (اختیاری)">
+                  <input value={orderNote} onChange={(e) => setOrderNote(e.target.value)} maxLength={300} />
+                </Field>
+                <Field label="عکس رسید واریز">
+                  <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" hidden disabled={busyOrder || !!draft}
+                    onChange={(e) => { pickReceipt(e.target.files); e.target.value = ""; }} />
+                  <button type="button" className="secondary block" disabled={busyOrder || !!draft}
+                    onClick={() => fileRef.current?.click()}>
+                    {orderFile ? "تغییر عکس رسید" : "انتخاب عکس رسید"}
+                  </button>
+                </Field>
+                {orderFile && !draft && <p className="muted small">عکس انتخاب‌شده: {orderFile.name}</p>}
+                <button type="button" className="primary block" disabled={busyOrder || !orderFile || !amounts || amounts.parts < 1} aria-busy={busyOrder}
+                  onClick={() => void submitOrder()}>
+                  {busyOrder ? "در حال ثبت سفارش…" : "ثبت سفارش شارژ"}
+                </button>
+              </>
+            )}
+          </div>
+
+          {orders && orders.length > 0 && (
+            <>
+              <h3>سفارش‌های قبلی</h3>
+              <div className="settings-list">
+                {orders.map((o) => {
+                  const title = catalog?.packages.find((p) => p.code === o.packageCode)?.title ?? o.packageCode;
+                  return (
+                    <div key={o.id} className="settings-row static">
+                      <span className="settings-row-text">
+                        <strong>{ORDER_STATUS[o.status] ?? o.status}</strong>
+                        <span className="muted small">{title} × <span className="font-num">{formatNumber(o.quantity)}</span></span>
+                        <span className="muted small font-num">جمع {formatNumber(Math.round(o.totalRial / 10))} تومان · {formatNumber(o.parts)} پارت</span>
+                        {o.reviewNote && <span className="muted small">{o.reviewNote}</span>}
+                      </span>
+                      <button type="button" className="link" disabled={openingReceipt} aria-busy={openingReceipt}
+                        onClick={() => void openOrderReceipt(o.id)}>رسید</button>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </>
+      )}
+
+      <SelectSheet open={pkgSheet} title="بستهٔ شارژ" items={packageOptions} value={packageCode}
+        onSelect={(v) => { setPackageCode(v); setPkgSheet(false); }} onClose={() => setPkgSheet(false)} />
+
+      <BottomSheet open={!!draft} title="تأیید عکس رسید" onClose={cancelDraft}>
+        {draft && (
+          <>
+            <img className="receipt-image" src={draft.url} alt="پیش‌نمایش رسید" />
+            <p className="hint">اگر درست است تأیید کنید؛ در غیر این صورت لغو کنید و دوباره انتخاب کنید.</p>
+            <SheetOption label="تأیید این عکس" tone="primary" onClick={confirmDraft} />
+            <SheetOption label="لغو" onClick={cancelDraft} />
+          </>
+        )}
+      </BottomSheet>
+
+      <BottomSheet open={!!receiptUrl} title="رسید واریز" onClose={() => {
+        if (receiptUrl) URL.revokeObjectURL(receiptUrl);
+        setReceiptUrl(null);
+      }}>
+        {receiptUrl && <img className="receipt-image" src={receiptUrl} alt="رسید واریز شارژ پیامک" />}
+      </BottomSheet>
+    </SubPage>
+  );
+}
 
 export function CustomerPage({ onBack, onSaved }: { onBack: () => void; onSaved: () => void }) {
   const { s, save } = useBusinessSettings(onSaved);
@@ -550,22 +767,9 @@ export function CustomerPage({ onBack, onSaved }: { onBack: () => void; onSaved:
   const [proposed, setProposed] = useState("");
   const [requestNote, setRequestNote] = useState("");
   const [busyReq, setBusyReq] = useState(false);
-  const [wallet, setWallet] = useState<SmsWalletInfo | null>(null);
-  const [charges, setCharges] = useState<SmsChargeRow[] | null>(null);
-  const [chargeAmount, setChargeAmount] = useState("");
-  const [chargeNote, setChargeNote] = useState("");
-  const [chargeFile, setChargeFile] = useState<File | null>(null);
-  const [busyCharge, setBusyCharge] = useState(false);
-
-  const reloadCharges = useCallback(() => {
-    api<SmsWalletInfo>("/api/v1/sms/wallet").then(setWallet).catch(() => setWallet(null));
-    api<SmsChargeRow[]>("/api/v1/sms/charge-requests").then(setCharges).catch(() => setCharges([]));
-  }, []);
-
   useEffect(() => {
     api<{ templates: ShopTemplate[] }>("/api/v1/sms/templates").then((t) => setTemplates(t.templates)).catch(() => setTemplates(null));
-    reloadCharges();
-  }, [reloadCharges]);
+  }, []);
 
   const previewText = (key: SmsKey) => {
     const fromApi = templates?.find((t) => t.key === key);
@@ -587,91 +791,11 @@ export function CustomerPage({ onBack, onSaved }: { onBack: () => void; onSaved:
     }
   }
 
-  const saleRial = wallet?.salePricePerPartRial ?? 0;
-  const chargeParts = chargeAmount && saleRial > 0
-    ? Math.floor((Number(toLatinDigits(chargeAmount)) * 10) / saleRial) : 0;
-
-  async function submitCharge() {
-    if (!chargeFile || !chargeAmount || chargeParts < 1) return;
-    setBusyCharge(true);
-    try {
-      const form = new FormData();
-      form.append("file", chargeFile);
-      form.append("amountRials", String(Number(toLatinDigits(chargeAmount)) * 10));
-      if (chargeNote.trim()) form.append("note", chargeNote.trim());
-      await api("/api/v1/sms/charge-requests", { body: form });
-      notify("درخواست شارژ ثبت شد؛ پس از بررسی آرته اعتبار اضافه می‌شود.");
-      setChargeAmount(""); setChargeNote(""); setChargeFile(null);
-      reloadCharges();
-    } catch (e) {
-      notify(e instanceof ApiError ? e.message : "ثبت درخواست انجام نشد", "error");
-    } finally {
-      setBusyCharge(false);
-    }
-  }
-
-  async function openChargeReceipt(id: string) {
-    try {
-      const blob = await apiBlob(`/api/v1/sms/charge-requests/${id}/receipt`);
-      const url = URL.createObjectURL(blob);
-      window.open(url, "_blank", "noopener");
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } catch (e) {
-      notify(e instanceof ApiError ? e.message : "رسید باز نشد", "error");
-    }
-  }
-
   return (
     <SubPage title="پیامک و پیگیری مشتری" onBack={onBack}>
       {!s ? <Skeleton /> : (
         <>
-          <div className="card">
-            <p className="muted small">هزینهٔ پیامک مشتری و استاد از اعتبار پیامک همین کسب‌وکار کم می‌شود. برای شارژ، رسید واریز را بفرستید تا آرته بررسی کند.</p>
-            {wallet && (
-              <p>
-                <span className="muted">موجودی:</span>{" "}
-                <strong className="font-num">{formatNumber(wallet.parts)}</strong> پارت
-                <span className="muted small"> · حدود {formatNumber(Math.round(wallet.valueRial / 10))} تومان</span>
-              </p>
-            )}
-          </div>
-
-          <h3>درخواست شارژ پیامک</h3>
-          <div className="card">
-            <Field label="مبلغ واریزی">
-              <NumberInput value={chargeAmount} onChange={setChargeAmount} max={12} suffix="تومان" />
-            </Field>
-            {chargeAmount && saleRial > 0 && (
-              <p className="muted small">معادل <strong className="font-num">{formatNumber(chargeParts)}</strong> پارت با نرخ فعلی {formatNumber(Math.round(saleRial / 10))} تومان.</p>
-            )}
-            <Field label="یادداشت (اختیاری)">
-              <input value={chargeNote} onChange={(e) => setChargeNote(e.target.value)} maxLength={300} />
-            </Field>
-            <Field label="عکس رسید واریز">
-              <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busyCharge}
-                onChange={(e) => { setChargeFile(e.target.files?.[0] ?? null); e.target.value = ""; }} />
-            </Field>
-            {chargeFile && <p className="muted small">{chargeFile.name}</p>}
-            <button type="button" className="primary block" disabled={busyCharge || !chargeFile || chargeParts < 1} aria-busy={busyCharge}
-              onClick={() => void submitCharge()}>
-              {busyCharge ? "در حال ثبت درخواست…" : "ثبت درخواست شارژ"}
-            </button>
-          </div>
-          {charges && charges.length > 0 && (
-            <div className="settings-list">
-              {charges.map((c) => (
-                <div key={c.id} className="settings-row static">
-                  <span className="settings-row-text">
-                    <strong>{CHARGE_STATUS[c.status] ?? c.status}</strong>
-                    <span className="muted small font-num">{formatNumber(Math.round(c.amountRial / 10))} تومان · {formatNumber(c.parts)} پارت</span>
-                    {c.reviewNote && <span className="muted small">{c.reviewNote}</span>}
-                  </span>
-                  <button type="button" className="link" onClick={() => void openChargeReceipt(c.id)}>رسید</button>
-                </div>
-              ))}
-            </div>
-          )}
-
+          <p className="hint">هزینهٔ پیامک از اعتبار همین کسب‌وکار کم می‌شود. برای شارژ به تنظیمات → <strong>شارژ پیامک</strong> بروید.</p>
           <p className="hint">
             هر پرونده یک لینک اختصاصی دارد که مشتری بدون ورود، وضعیت کارش را در آن می‌بیند. لینک را از صفحه‌ی پرونده هم
             می‌توانید بفرستید (مثلاً در واتساپ).
