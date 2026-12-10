@@ -37,6 +37,10 @@ public sealed class License : ISoftDeletable
     public Guid TenantId { get; set; }
     public required string Kind { get; set; }
     public Guid? PlanId { get; set; }
+    /// <summary>Snapshot of the plan/package name at grant time so later renames do not rewrite history (doc 49 ب۴).</summary>
+    public string? PlanName { get; set; }
+    /// <summary>Optional link to a catalog package (new purchases); old grants keep only <see cref="PlanId"/>.</summary>
+    public Guid? PackageId { get; set; }
     public DateTimeOffset StartsAt { get; set; }
     public DateTimeOffset EndsAt { get; set; }
     /// <summary>What was paid for it (0 for trial and gifts).</summary>

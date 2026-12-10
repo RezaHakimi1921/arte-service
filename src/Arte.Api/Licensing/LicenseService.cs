@@ -116,4 +116,75 @@ public static class LicenseService
             db.Plans.Add(new Plan { Name = p.Name, Months = p.Months, PriceRials = p.Toman * 10, SortOrder = order++, CreatedAt = now, UpdatedAt = now });
         await db.SaveChangesAsync(ct);
     }
+
+    /// <summary>
+    /// Product + package catalog (doc 49 §3). Old <see cref="Plan"/> rows stay for history but are switched off
+    /// once the catalog exists. Idempotent.
+    /// </summary>
+    public static async Task SeedLicenseCatalogAsync(ArteDbContext db, DateTimeOffset now, CancellationToken ct)
+    {
+        LicenseProduct core, addon;
+        if (!await db.LicenseProducts.AnyAsync(ct))
+        {
+            core = new LicenseProduct
+            {
+                Code = LicenseFeatureCodes.Core, NameFa = "پایه", MonthlyPriceRials = 4_000_000L * 10,
+                SortOrder = 0, CreatedAt = now, UpdatedAt = now,
+            };
+            addon = new LicenseProduct
+            {
+                Code = LicenseFeatureCodes.MediaSurvey, NameFa = "افزونه رسانه و نظرسنجی", MonthlyPriceRials = 2_000_000L * 10,
+                SortOrder = 1, CreatedAt = now, UpdatedAt = now,
+            };
+            db.LicenseProducts.AddRange(core, addon);
+            await db.SaveChangesAsync(ct);
+        }
+        else
+        {
+            core = await db.LicenseProducts.SingleAsync(p => p.Code == LicenseFeatureCodes.Core, ct);
+            addon = await db.LicenseProducts.SingleAsync(p => p.Code == LicenseFeatureCodes.MediaSurvey, ct);
+        }
+
+        if (!await db.LicensePackages.AnyAsync(ct))
+        {
+            // Final prices from doc 49 (million toman → rials).
+            (string Name, int Months, long FinalToman, bool WithAddon, int Sort)[] rows =
+            [
+                ("پایه یک‌ماهه", 1, 4_000_000, false, 10),
+                ("کامل یک‌ماهه", 1, 6_000_000, true, 11),
+                ("پایه سه‌ماهه", 3, 10_000_000, false, 20),
+                ("کامل سه‌ماهه", 3, 15_000_000, true, 21),
+                ("پایه شش‌ماهه", 6, 20_000_000, false, 30),
+                ("کامل شش‌ماهه", 6, 30_000_000, true, 31),
+                ("پایه نه‌ماهه", 9, 30_000_000, false, 40),
+                ("کامل نه‌ماهه", 9, 45_000_000, true, 41),
+                ("پایه یک‌ساله", 12, 40_000_000, false, 50),
+                ("کامل یک‌ساله", 12, 50_000_000, true, 51),
+            ];
+            foreach (var row in rows)
+            {
+                var products = row.WithAddon ? new[] { core, addon } : new[] { core };
+                var key = LicensePricing.ProductKeyOf(products.Select(p => p.Code));
+                var list = LicensePricing.ListPriceRials(products.Select(p => p.MonthlyPriceRials), row.Months);
+                var pkg = new LicensePackage
+                {
+                    Name = row.Name, Months = row.Months, ListPriceRials = list,
+                    FinalPriceRials = row.FinalToman * 10, ShowOnSite = true, IsActiveForPurchase = true,
+                    SortOrder = row.Sort, ProductKey = key, CreatedAt = now, UpdatedAt = now,
+                };
+                foreach (var p in products)
+                    pkg.Products.Add(new LicensePackageProduct { ProductId = p.Id });
+                db.LicensePackages.Add(pkg);
+            }
+            await db.SaveChangesAsync(ct);
+        }
+
+        // Legacy plans are kept for old grants; new sales go through packages.
+        var legacy = await db.Plans.Where(p => p.IsActive).ToListAsync(ct);
+        if (legacy.Count > 0)
+        {
+            foreach (var p in legacy) { p.IsActive = false; p.UpdatedAt = now; }
+            await db.SaveChangesAsync(ct);
+        }
+    }
 }

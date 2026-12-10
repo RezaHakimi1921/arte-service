@@ -9,6 +9,7 @@ using Arte.Core.Surveys;
 using Arte.Core.Tenancy;
 using Arte.Core.Workflows;
 using Arte.Core.Workshop;
+using Arte.Core.Licensing;
 using Microsoft.EntityFrameworkCore;
 
 namespace Arte.Core.Data;
@@ -35,8 +36,11 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
     public DbSet<StaffPaySettlement> StaffPaySettlements => Set<StaffPaySettlement>();
     public DbSet<OtpChallenge> OtpChallenges => Set<OtpChallenge>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
-    public DbSet<Arte.Core.Licensing.Plan> Plans => Set<Arte.Core.Licensing.Plan>();
-    public DbSet<Arte.Core.Licensing.License> Licenses => Set<Arte.Core.Licensing.License>();
+    public DbSet<Plan> Plans => Set<Plan>();
+    public DbSet<License> Licenses => Set<License>();
+    public DbSet<LicenseProduct> LicenseProducts => Set<LicenseProduct>();
+    public DbSet<LicensePackage> LicensePackages => Set<LicensePackage>();
+    public DbSet<LicensePackageProduct> LicensePackageProducts => Set<LicensePackageProduct>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<Asset> Assets => Set<Asset>();
@@ -259,18 +263,40 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
             e.Property(x => x.Version).IsRowVersion();
         });
 
-        b.Entity<Arte.Core.Licensing.Plan>(e =>
+        b.Entity<Plan>(e =>
         {
             e.Property(x => x.Name).HasMaxLength(60);
             e.HasIndex(x => x.SortOrder);
         });
-        b.Entity<Arte.Core.Licensing.License>(e =>
+        b.Entity<License>(e =>
         {
             e.Property(x => x.Kind).HasMaxLength(16);
+            e.Property(x => x.PlanName).HasMaxLength(80);
             e.Property(x => x.Note).HasMaxLength(500);
             e.HasIndex(x => new { x.TenantId, x.EndsAt });
             e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId);
-            e.HasOne<Arte.Core.Licensing.Plan>().WithMany().HasForeignKey(x => x.PlanId);
+            e.HasOne<Plan>().WithMany().HasForeignKey(x => x.PlanId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<LicensePackage>().WithMany().HasForeignKey(x => x.PackageId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<LicenseProduct>(e =>
+        {
+            e.Property(x => x.Code).HasMaxLength(40);
+            e.Property(x => x.NameFa).HasMaxLength(80);
+            e.HasIndex(x => x.Code).IsUnique();
+            e.HasIndex(x => x.SortOrder);
+        });
+        b.Entity<LicensePackage>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(80);
+            e.Property(x => x.ProductKey).HasMaxLength(80);
+            e.HasIndex(x => new { x.ProductKey, x.Months }).IsUnique().HasFilter("\"IsActiveForPurchase\"");
+            e.HasIndex(x => x.SortOrder);
+            e.HasMany(x => x.Products).WithOne(x => x.Package!).HasForeignKey(x => x.PackageId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<LicensePackageProduct>(e =>
+        {
+            e.HasKey(x => new { x.PackageId, x.ProductId });
+            e.HasOne(x => x.Product).WithMany().HasForeignKey(x => x.ProductId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<Tenant>().Property(x => x.IsActive).HasDefaultValue(true);
         b.Entity<Organization>(e =>

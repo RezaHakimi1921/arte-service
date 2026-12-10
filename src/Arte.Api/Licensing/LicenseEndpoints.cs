@@ -14,7 +14,7 @@ namespace Arte.Api.Licensing;
 /// </summary>
 public static class LicenseEndpoints
 {
-    public sealed record GrantLicense(string? Kind, Guid? PlanId, int? Months, int? Days, long? PriceRials, string? Note);
+    public sealed record GrantLicense(string? Kind, Guid? PlanId, Guid? PackageId, int? Months, int? Days, long? PriceRials, string? Note);
     public sealed record UpdateBusiness(bool? IsActive, string? Reason, bool? SurveyEnabled = null, string[]? VehicleKinds = null);
     public sealed record PlanInput(string? Name, int? Months, long? PriceRials, bool? IsActive, int? SortOrder);
 
@@ -26,11 +26,19 @@ public static class LicenseEndpoints
             var tenantId = me.RequiredMembership.TenantId;
             var status = await LicenseService.StatusAsync(db, tenantId, clock.UtcNow, ct);
             var history = await db.Licenses.AsNoTracking().Where(l => l.TenantId == tenantId).OrderByDescending(l => l.EndsAt)
-                .Select(l => new { l.Id, l.Kind, l.StartsAt, l.EndsAt, Plan = db.Plans.Where(p => p.Id == l.PlanId).Select(p => p.Name).FirstOrDefault() })
+                .Select(l => new
+                {
+                    l.Id, l.Kind, l.StartsAt, l.EndsAt,
+                    Plan = l.PlanName ?? db.Plans.Where(p => p.Id == l.PlanId).Select(p => p.Name).FirstOrDefault(),
+                })
                 .Take(50).ToListAsync(ct);
             var plans = await db.Plans.AsNoTracking().Where(p => p.IsActive).OrderBy(p => p.SortOrder)
                 .Select(p => new { p.Id, p.Name, p.Months, p.PriceRials }).ToListAsync(ct);
-            return Results.Ok(new { Status = status, History = history, Plans = plans, SupportPhone = config["Platform:SupportPhone"] });
+            var packages = await db.LicensePackages.AsNoTracking()
+                .Where(p => p.IsActiveForPurchase && p.ShowOnSite)
+                .OrderBy(p => p.SortOrder).ThenBy(p => p.Months)
+                .Select(p => new { p.Id, p.Name, p.Months, p.ListPriceRials, p.FinalPriceRials, p.ProductKey }).ToListAsync(ct);
+            return Results.Ok(new { Status = status, History = history, Plans = plans, Packages = packages, SupportPhone = config["Platform:SupportPhone"] });
         }).RequirePermission(Permissions.SettingsManage);
 
         // ───────── platform admin panel ─────────
@@ -103,7 +111,7 @@ public static class LicenseEndpoints
                 .Select(l => new
                 {
                     l.Id, l.Kind, l.StartsAt, l.EndsAt, l.PriceRials, l.Note, l.CreatedAt, Revoked = l.DeletedAt != null,
-                    Plan = db.Plans.Where(p => p.Id == l.PlanId).Select(p => p.Name).FirstOrDefault(),
+                    Plan = l.PlanName ?? db.Plans.Where(p => p.Id == l.PlanId).Select(p => p.Name).FirstOrDefault(),
                 })
                 .ToListAsync(ct);
             var members = await db.Memberships.IgnoreQueryFilters([ArteDbContext.TenantFilter]).AsNoTracking()
@@ -226,17 +234,24 @@ public static class LicenseEndpoints
             var kind = req.Kind ?? LicenseKinds.Paid;
             if (kind is not (LicenseKinds.Paid or LicenseKinds.Gift)) errors["kind"] = ["نوع باید خرید یا هدیه باشد."];
             Plan? plan = null;
+            LicensePackage? package = null;
+            if (req.PackageId is { } packageId)
+            {
+                package = await db.LicensePackages.AsNoTracking().SingleOrDefaultAsync(p => p.Id == packageId, ct);
+                if (package is null) errors["packageId"] = ["پکیج پیدا نشد."];
+            }
             if (req.PlanId is { } planId)
             {
                 plan = await db.Plans.AsNoTracking().SingleOrDefaultAsync(p => p.Id == planId, ct);
                 if (plan is null) errors["planId"] = ["پلن پیدا نشد."];
             }
-            if (kind == LicenseKinds.Paid && req.PlanId is null) errors["planId"] = ["برای خرید، پلن را انتخاب کنید."];
-            var months = plan?.Months ?? req.Months ?? 0;
+            if (kind == LicenseKinds.Paid && package is null && plan is null)
+                errors["packageId"] = ["برای خرید، پکیج را انتخاب کنید."];
+            var months = package?.Months ?? plan?.Months ?? req.Months ?? 0;
             var days = req.Days ?? 0;
-            if (plan is null && (months is < 0 or > 36 || days is < 0 or > 366 || months + days == 0))
+            if (package is null && plan is null && (months is < 0 or > 36 || days is < 0 or > 366 || months + days == 0))
                 errors["months"] = ["مدت را مشخص کنید (تا ۳۶ ماه یا ۳۶۶ روز)."];
-            var price = req.PriceRials ?? (kind == LicenseKinds.Paid ? plan?.PriceRials ?? 0 : 0);
+            var price = req.PriceRials ?? (kind == LicenseKinds.Paid ? package?.FinalPriceRials ?? plan?.PriceRials ?? 0 : 0);
             if (price is < 0 or > 100_000_000_000) errors["priceRials"] = ["مبلغ نامعتبر است."];
             if (req.Note is { Length: > 500 }) errors["note"] = ["یادداشت حداکثر ۵۰۰ حرف."];
             if (errors.Count > 0) return Results.ValidationProblem(errors);
@@ -245,14 +260,17 @@ public static class LicenseEndpoints
             // Trial EndsAt is far away for the case quota; paid/gift stack only on real periods (doc 49 ب۱).
             var latest = await LicenseService.LatestPaidOrGiftAsync(db, id, ct);
             var start = LicensePolicy.NextStart(latest?.EndsAt, now);
+            var label = package?.Name ?? plan?.Name ?? (kind == LicenseKinds.Gift ? $"هدیه {months}م{days}د" : null);
             var license = new License
             {
-                TenantId = id, Kind = kind, PlanId = plan?.Id, StartsAt = start, EndsAt = start.AddMonths(months).AddDays(days),
+                TenantId = id, Kind = kind, PlanId = plan?.Id, PackageId = package?.Id,
+                PlanName = label,
+                StartsAt = start, EndsAt = start.AddMonths(months).AddDays(days),
                 PriceRials = price, Note = string.IsNullOrWhiteSpace(req.Note) ? null : req.Note.Trim(),
                 CreatedBy = me.RequiredUserId, CreatedAt = now,
             };
             db.Licenses.Add(license);
-            audit.Record("admin.license_granted", id, me.RequiredUserId, $"{kind} {plan?.Name ?? $"{months}m{days}d"} → {license.EndsAt:yyyy-MM-dd}");
+            audit.Record("admin.license_granted", id, me.RequiredUserId, $"{kind} {label ?? $"{months}m{days}d"} → {license.EndsAt:yyyy-MM-dd}");
             await db.SaveChangesAsync(ct);
             return Results.Created($"/api/v1/admin/licenses/{license.Id}", new { license.Id, license.StartsAt, license.EndsAt });
         });

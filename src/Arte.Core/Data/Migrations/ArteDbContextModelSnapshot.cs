@@ -3349,8 +3349,15 @@ namespace Arte.Core.Data.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<Guid?>("PackageId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("PlanId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("PlanName")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
 
                     b.Property<long>("PriceRials")
                         .HasColumnType("bigint");
@@ -3363,11 +3370,120 @@ namespace Arte.Core.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("PackageId");
+
                     b.HasIndex("PlanId");
 
                     b.HasIndex("TenantId", "EndsAt");
 
                     b.ToTable("Licenses");
+                });
+
+            modelBuilder.Entity("Arte.Core.Licensing.LicensePackage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("FinalPriceRials")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsActiveForPurchase")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("ListPriceRials")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Months")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("ProductKey")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<bool>("ShowOnSite")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SortOrder");
+
+                    b.HasIndex("ProductKey", "Months")
+                        .IsUnique()
+                        .HasFilter("\"IsActiveForPurchase\"");
+
+                    b.ToTable("LicensePackages");
+                });
+
+            modelBuilder.Entity("Arte.Core.Licensing.LicensePackageProduct", b =>
+                {
+                    b.Property<Guid>("PackageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("PackageId", "ProductId");
+
+                    b.HasIndex("ProductId");
+
+                    b.ToTable("LicensePackageProducts");
+                });
+
+            modelBuilder.Entity("Arte.Core.Licensing.LicenseProduct", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("MonthlyPriceRials")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("NameFa")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("SortOrder");
+
+                    b.ToTable("LicenseProducts");
                 });
 
             modelBuilder.Entity("Arte.Core.Licensing.Plan", b =>
@@ -5168,15 +5284,40 @@ namespace Arte.Core.Data.Migrations
 
             modelBuilder.Entity("Arte.Core.Licensing.License", b =>
                 {
+                    b.HasOne("Arte.Core.Licensing.LicensePackage", null)
+                        .WithMany()
+                        .HasForeignKey("PackageId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Arte.Core.Licensing.Plan", null)
                         .WithMany()
-                        .HasForeignKey("PlanId");
+                        .HasForeignKey("PlanId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Arte.Core.Tenancy.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Arte.Core.Licensing.LicensePackageProduct", b =>
+                {
+                    b.HasOne("Arte.Core.Licensing.LicensePackage", "Package")
+                        .WithMany("Products")
+                        .HasForeignKey("PackageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Arte.Core.Licensing.LicenseProduct", "Product")
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Package");
+
+                    b.Navigation("Product");
                 });
 
             modelBuilder.Entity("Arte.Core.Messaging.SmsChargeRequest", b =>
@@ -5384,6 +5525,11 @@ namespace Arte.Core.Data.Migrations
             modelBuilder.Entity("Arte.Core.Customers.Customer", b =>
                 {
                     b.Navigation("Assets");
+                });
+
+            modelBuilder.Entity("Arte.Core.Licensing.LicensePackage", b =>
+                {
+                    b.Navigation("Products");
                 });
 
             modelBuilder.Entity("Arte.Core.Workflows.Workflow", b =>

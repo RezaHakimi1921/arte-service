@@ -11,6 +11,14 @@ import { Field, MobileInput, NumberInput, formatNumber, toLatinDigits } from "./
 import { Skeleton } from "./design";
 
 type Plan = { id: string; name: string; months: number; priceRials: number; isActive: boolean; sortOrder: number };
+type LicenseProductRow = { id: string; code: string; nameFa: string; monthlyPriceRials: number; isActive: boolean; sortOrder: number };
+type LicensePackageRow = {
+  id: string; name: string; months: number; listPriceRials: number; finalPriceRials: number;
+  discountPercent: number; showOnSite: boolean; isActiveForPurchase: boolean; sortOrder: number; productKey: string;
+  products: { productId: string; code: string; nameFa: string; monthlyPriceRials: number }[];
+};
+const PACKAGE_MONTHS = [1, 3, 6, 9, 12];
+const FEATURE_LABELS: Record<string, string> = { core: "پایه", media_survey: "رسانه و نظرسنجی" };
 type BusinessRow = {
   id: string; name: string; phone: string | null; createdAt: string; isActive: boolean; brand?: string | null; mine?: boolean;
   owner: { displayName: string | null; mobile: string } | null; staff: number; cases: number; lastCaseAt: string | null;
@@ -82,10 +90,11 @@ function AdminPage({ title, back, onBack, children }: { title: string; back: str
 
 /** Platform admin panel: every business (branch), its subscription and switch, and the price list. */
 export function AdminPanel({ onBack }: { onBack?: () => void }) {
-  const [view, setView] = useState<{ page: "list" } | { page: "business"; id: string } | { page: "plans" } | { page: "survey" } | { page: "catalog" } | { page: "brands" } | { page: "sms"; openCharges?: boolean } | { page: "sms-logs" }>({ page: "list" });
+  const [view, setView] = useState<{ page: "list" } | { page: "business"; id: string } | { page: "plans" } | { page: "license-catalog" } | { page: "survey" } | { page: "catalog" } | { page: "brands" } | { page: "sms"; openCharges?: boolean } | { page: "sms-logs" }>({ page: "list" });
   useEffect(() => { window.scrollTo(0, 0); }, [view]);
   if (view.page === "business") return <AdminBusiness id={view.id} onBack={() => setView({ page: "list" })} />;
-  if (view.page === "plans") return <AdminPlans onBack={() => setView({ page: "list" })} />;
+  if (view.page === "license-catalog") return <AdminLicenseCatalog onBack={() => setView({ page: "list" })} onLegacyPlans={() => setView({ page: "plans" })} />;
+  if (view.page === "plans") return <AdminPlans onBack={() => setView({ page: "license-catalog" })} />;
   if (view.page === "brands") return <AdminBrands onBack={() => setView({ page: "list" })} onOpen={(id) => setView({ page: "business", id })} />;
   if (view.page === "sms") return <AdminSmsPage onBack={() => setView({ page: "list" })} onOpen={(id) => setView({ page: "business", id })}
     onOpenLogs={() => setView({ page: "sms-logs" })} openChargesOnMount={view.openCharges} />;
@@ -98,7 +107,7 @@ export function AdminPanel({ onBack }: { onBack?: () => void }) {
         <SurveyQuestions />
       </AdminPage>
     );
-  return <AdminList onBack={onBack} onOpen={(id) => setView({ page: "business", id })} onPlans={() => setView({ page: "plans" })} onSurvey={() => setView({ page: "survey" })}
+  return <AdminList onBack={onBack} onOpen={(id) => setView({ page: "business", id })} onLicenseCatalog={() => setView({ page: "license-catalog" })} onSurvey={() => setView({ page: "survey" })}
     onCatalog={() => setView({ page: "catalog" })} onSms={() => setView({ page: "sms" })} onSmsCharges={() => setView({ page: "sms", openCharges: true })}
     onSmsLogs={() => setView({ page: "sms-logs" })} onBrands={() => setView({ page: "brands" })} />;
 }
@@ -108,8 +117,8 @@ function AdminMenuBadge({ count }: { count: number }) {
   return <span className="admin-menu-badge font-num" aria-label={`${count} در انتظار`}>{formatNumber(count)}</span>;
 }
 
-function AdminList({ onBack, onOpen, onPlans, onSurvey, onCatalog, onSms, onSmsCharges, onSmsLogs, onBrands }: {
-  onBack?: () => void; onOpen: (id: string) => void; onPlans: () => void; onSurvey: () => void; onCatalog: () => void;
+function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSms, onSmsCharges, onSmsLogs, onBrands }: {
+  onBack?: () => void; onOpen: (id: string) => void; onLicenseCatalog: () => void; onSurvey: () => void; onCatalog: () => void;
   onSms: () => void; onSmsCharges: () => void; onSmsLogs: () => void; onBrands: () => void;
 }) {
   const [q, setQ] = useState("");
@@ -150,7 +159,7 @@ function AdminList({ onBack, onOpen, onPlans, onSurvey, onCatalog, onSms, onSmsC
       <div className="admin-tools">
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="نام تعمیرگاه، نام یا موبایل مالک" aria-label="جستجوی کسب‌وکار" />
         <button onClick={onBrands}>برندها و شعب</button>
-        <button onClick={onPlans}>پلن‌ها و قیمت‌ها</button>
+        <button onClick={onLicenseCatalog}>محصولات و پکیج‌ها</button>
         <button onClick={onSurvey}>سؤال‌های نظرسنجی</button>
         <button onClick={onCatalog}>کالا و خدمات پرمصرف</button>
         <button type="button" className="admin-menu-row" onClick={onSms}>
@@ -210,7 +219,7 @@ function AdminList({ onBack, onOpen, onPlans, onSurvey, onCatalog, onSms, onSmsC
 function AdminBusiness({ id, onBack }: { id: string; onBack: () => void }) {
   const { notify } = useFeedback();
   const [b, setB] = useState<BusinessDetail | null>(null);
-  const [plans, setPlans] = useState<Plan[]>([]);
+  const [packages, setPackages] = useState<LicensePackageRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [sheet, setSheet] = useState<null | "grant" | "deactivate" | { revoke: string }>(null);
   const [busy, setBusy] = useState(false);
@@ -218,9 +227,12 @@ function AdminBusiness({ id, onBack }: { id: string; onBack: () => void }) {
 
   const load = useCallback(async () => {
     try {
-      const [detail, p] = await Promise.all([api<BusinessDetail>(`/api/v1/admin/businesses/${id}`), api<Plan[]>("/api/v1/admin/plans")]);
+      const [detail, pkgs] = await Promise.all([
+        api<BusinessDetail>(`/api/v1/admin/businesses/${id}`),
+        api<LicensePackageRow[]>("/api/v1/admin/license-packages"),
+      ]);
       setB(detail);
-      setPlans(p.filter((x) => x.isActive));
+      setPackages(pkgs.filter((x) => x.isActiveForPurchase));
     } catch (e) {
       setError(errorText(e));
     }
@@ -337,7 +349,7 @@ function AdminBusiness({ id, onBack }: { id: string; onBack: () => void }) {
         ))}
       </div>
 
-      <GrantSheet open={sheet === "grant"} plans={plans} currentEnd={b.status.state === "expired" ? null : b.status.endsAt} busy={busy}
+      <GrantSheet open={sheet === "grant"} packages={packages} currentEnd={b.status.state === "expired" ? null : b.status.endsAt} busy={busy}
         onClose={() => setSheet(null)}
         onGrant={(body) => run(() => api(`/api/v1/admin/businesses/${id}/licenses`, { body }), "اشتراک ثبت شد")} />
 
@@ -404,13 +416,13 @@ function BusinessActivity({ id }: { id: string }) {
   );
 }
 
-/** Paid: pick a plan (price prefilled, editable for a discount). Gift: a number of days. Both start where the current one ends. */
-function GrantSheet({ open, plans, currentEnd, busy, onClose, onGrant }: {
-  open: boolean; plans: Plan[]; currentEnd: string | null; busy: boolean; onClose: () => void; onGrant: (body: Record<string, unknown>) => void;
+/** Paid: pick a package (price prefilled, editable for a discount). Gift: a number of days. Both start where the current one ends. */
+function GrantSheet({ open, packages, currentEnd, busy, onClose, onGrant }: {
+  open: boolean; packages: LicensePackageRow[]; currentEnd: string | null; busy: boolean; onClose: () => void; onGrant: (body: Record<string, unknown>) => void;
 }) {
   const [kind, setKind] = useState<"paid" | "gift">("paid");
-  const [planId, setPlanId] = useState<string | null>(null);
-  const [pickPlan, setPickPlan] = useState(false);
+  const [packageId, setPackageId] = useState<string | null>(null);
+  const [pickPackage, setPickPackage] = useState(false);
   const [price, setPrice] = useState("");
   const [days, setDays] = useState("14");
   const [note, setNote] = useState("");
@@ -418,16 +430,16 @@ function GrantSheet({ open, plans, currentEnd, busy, onClose, onGrant }: {
 
   useEffect(() => {
     if (!open) return;
-    setKind("paid"); setPlanId(null); setPrice(""); setDays("14"); setNote(""); setError(null);
+    setKind("paid"); setPackageId(null); setPrice(""); setDays("14"); setNote(""); setError(null);
   }, [open]);
 
-  const plan = plans.find((p) => p.id === planId);
+  const pkg = packages.find((p) => p.id === packageId);
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (kind === "paid" && !plan) { setError("پلن را انتخاب کنید."); return; }
+    if (kind === "paid" && !pkg) { setError("پکیج را انتخاب کنید."); return; }
     if (kind === "gift" && !(Number(days) > 0)) { setError("تعداد روز را بنویسید."); return; }
     onGrant(kind === "paid"
-      ? { kind, planId, priceRials: Number(price || 0) * 10, note: note.trim() || undefined }
+      ? { kind, packageId, priceRials: Number(price || 0) * 10, note: note.trim() || undefined }
       : { kind, days: Number(days), note: note.trim() || undefined });
   }
 
@@ -440,8 +452,8 @@ function GrantSheet({ open, plans, currentEnd, busy, onClose, onGrant }: {
         </div>
         {kind === "paid" ? (
           <>
-            <Field label="پلن" error={error}>
-              <SelectField label={plan ? `${plan.name} · ${toman(plan.priceRials)}` : undefined} placeholder="انتخاب پلن" invalid={!!error} onOpen={() => setPickPlan(true)} />
+            <Field label="پکیج" error={error}>
+              <SelectField label={pkg ? `${pkg.name} · ${toman(pkg.finalPriceRials)}` : undefined} placeholder="انتخاب پکیج" invalid={!!error} onOpen={() => setPickPackage(true)} />
             </Field>
             <Field label="مبلغ دریافتی (برای تخفیف تغییر دهید)">
               <NumberInput value={price} onChange={setPrice} max={11} suffix="تومان" />
@@ -465,11 +477,230 @@ function GrantSheet({ open, plans, currentEnd, busy, onClose, onGrant }: {
         <p className="hint">{currentEnd ? `از پایان اشتراک فعلی (${jalaliDate.format(new Date(currentEnd))}) اضافه می‌شود.` : "از امروز شروع می‌شود."}</p>
         <button className="primary block" disabled={busy} aria-busy={busy}>{busy ? "در حال ثبت…" : "ثبت"}</button>
       </form>
-      <SelectSheet open={pickPlan} title="پلن" value={planId}
-        items={plans.map((p) => ({ value: p.id, label: p.name, hint: toman(p.priceRials) }))}
-        onClose={() => setPickPlan(false)}
-        onSelect={(v) => { setPlanId(v); setPickPlan(false); setError(null); const p = plans.find((x) => x.id === v); if (p) setPrice(String(Math.round(p.priceRials / 10))); }} />
+      <SelectSheet open={pickPackage} title="پکیج" value={packageId}
+        items={packages.map((p) => ({ value: p.id, label: p.name, hint: toman(p.finalPriceRials) }))}
+        onClose={() => setPickPackage(false)}
+        onSelect={(v) => { setPackageId(v); setPickPackage(false); setError(null); const p = packages.find((x) => x.id === v); if (p) setPrice(String(Math.round(p.finalPriceRials / 10))); }} />
     </BottomSheet>
+  );
+}
+
+/** Platform catalog: products (fixed feature codes) and packages with list/final price (doc 49 §3). */
+function AdminLicenseCatalog({ onBack, onLegacyPlans }: { onBack: () => void; onLegacyPlans: () => void }) {
+  const { notify } = useFeedback();
+  const [products, setProducts] = useState<LicenseProductRow[] | null>(null);
+  const [packages, setPackages] = useState<LicensePackageRow[] | null>(null);
+  const [editingProduct, setEditingProduct] = useState<LicenseProductRow | null>(null);
+  const [editingPackage, setEditingPackage] = useState<LicensePackageRow | "new" | null>(null);
+  const [prodName, setProdName] = useState("");
+  const [prodPrice, setProdPrice] = useState("");
+  const [prodActive, setProdActive] = useState(true);
+  const [pkgName, setPkgName] = useState("");
+  const [pkgMonths, setPkgMonths] = useState("1");
+  const [pkgFinal, setPkgFinal] = useState("");
+  const [pkgDiscount, setPkgDiscount] = useState("");
+  const [pkgShowSite, setPkgShowSite] = useState(true);
+  const [pkgActive, setPkgActive] = useState(true);
+  const [pkgProductIds, setPkgProductIds] = useState<string[]>([]);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    const [prods, pkgs] = await Promise.all([
+      api<LicenseProductRow[]>("/api/v1/admin/license-products"),
+      api<LicensePackageRow[]>("/api/v1/admin/license-packages"),
+    ]);
+    setProducts(prods);
+    setPackages(pkgs);
+  }, []);
+  useEffect(() => { load().catch(() => { setProducts([]); setPackages([]); }); }, [load]);
+
+  const activeProducts = (products ?? []).filter((p) => p.isActive);
+  const listPriceRials = (() => {
+    const months = Number(pkgMonths) || 0;
+    const monthly = activeProducts.filter((p) => pkgProductIds.includes(p.id)).reduce((s, p) => s + p.monthlyPriceRials, 0);
+    return monthly * months;
+  })();
+
+  function openProduct(p: LicenseProductRow) {
+    setEditingProduct(p);
+    setProdName(p.nameFa);
+    setProdPrice(String(Math.round(p.monthlyPriceRials / 10)));
+    setProdActive(p.isActive);
+    setErrors({});
+  }
+
+  function openPackage(row: LicensePackageRow | "new") {
+    setEditingPackage(row);
+    if (row === "new") {
+      const core = activeProducts.find((p) => p.code === "core");
+      setPkgName(""); setPkgMonths("1"); setPkgFinal(""); setPkgDiscount("");
+      setPkgShowSite(true); setPkgActive(true); setPkgProductIds(core ? [core.id] : []);
+    } else {
+      setPkgName(row.name); setPkgMonths(String(row.months));
+      setPkgFinal(String(Math.round(row.finalPriceRials / 10)));
+      setPkgDiscount(row.discountPercent > 0 ? String(row.discountPercent) : "");
+      setPkgShowSite(row.showOnSite); setPkgActive(row.isActiveForPurchase);
+      setPkgProductIds(row.products.map((p) => p.productId));
+    }
+    setErrors({});
+  }
+
+  function applyDiscount(raw: string) {
+    setPkgDiscount(raw);
+    const pct = Number(toLatinDigits(raw));
+    if (!(pct >= 0 && pct <= 100) || listPriceRials <= 0) return;
+    setPkgFinal(String(Math.round((listPriceRials * (100 - pct) / 100) / 10)));
+  }
+
+  function applyFinal(raw: string) {
+    setPkgFinal(raw);
+    const finalRials = Number(toLatinDigits(raw) || 0) * 10;
+    if (listPriceRials <= 0 || finalRials >= listPriceRials) { setPkgDiscount(""); return; }
+    setPkgDiscount(String(Math.round(100 * (listPriceRials - finalRials) / listPriceRials)));
+  }
+
+  async function saveProduct(e: FormEvent) {
+    e.preventDefault();
+    if (!editingProduct) return;
+    setBusy(true);
+    try {
+      await api(`/api/v1/admin/license-products/${editingProduct.id}`, {
+        method: "PATCH",
+        body: { nameFa: prodName.trim(), monthlyPriceRials: Number(prodPrice || 0) * 10, isActive: prodActive },
+      });
+      notify("محصول ذخیره شد");
+      setEditingProduct(null);
+      await load();
+    } catch (err) {
+      const f = err instanceof ApiError ? err.fields : {};
+      setErrors(Object.keys(f).length ? Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v[0]])) : { form: errorText(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function savePackage(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const body = {
+        name: pkgName.trim(), months: Number(pkgMonths), finalPriceRials: Number(pkgFinal || 0) * 10,
+        showOnSite: pkgShowSite, isActiveForPurchase: pkgActive, productIds: pkgProductIds,
+      };
+      if (editingPackage === "new") await api("/api/v1/admin/license-packages", { body });
+      else if (editingPackage) await api(`/api/v1/admin/license-packages/${editingPackage.id}`, { method: "PATCH", body });
+      notify("پکیج ذخیره شد");
+      setEditingPackage(null);
+      await load();
+    } catch (err) {
+      const f = err instanceof ApiError ? err.fields : {};
+      setErrors(Object.keys(f).length ? Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v[0]])) : { form: errorText(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AdminPage title="محصولات و پکیج‌ها" back="فهرست" onBack={onBack}>
+      <p className="muted small">قیمت ماهانهٔ محصول و پکیج‌های قابل خرید. پلن‌های قدیمی فقط برای سابقه نگه‌داری می‌شوند.</p>
+
+      <h3>محصولات</h3>
+      {!products ? <Skeleton /> : (
+        <div className="settings-list">
+          {products.map((p) => (
+            <button type="button" key={p.id} className={`settings-row${p.isActive ? "" : " inactive"}`} onClick={() => openProduct(p)}>
+              <span className="settings-row-text">
+                <span>{p.nameFa} <span className="muted small">· {FEATURE_LABELS[p.code] ?? p.code}</span>{!p.isActive && <span className="muted small"> · غیرفعال</span>}</span>
+                <span className="muted small">ماهی {toman(p.monthlyPriceRials)}</span>
+              </span>
+              <strong className="font-num">{toman(p.monthlyPriceRials)}</strong>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <h3>پکیج‌ها</h3>
+      {!packages ? <Skeleton /> : (
+        <div className="settings-list">
+          {packages.map((p) => (
+            <button type="button" key={p.id} className={`settings-row${p.isActiveForPurchase ? "" : " inactive"}`} onClick={() => openPackage(p)}>
+              <span className="settings-row-text">
+                <span>{p.name}{!p.isActiveForPurchase && <span className="muted small"> · غیرفعال برای خرید</span>}</span>
+                <span className="muted small">
+                  {formatNumber(p.months)} ماه · {p.products.map((x) => x.nameFa).join(" + ")}
+                  {p.discountPercent > 0 ? ` · ${formatNumber(p.discountPercent)}٪ تخفیف` : ""}
+                  {p.showOnSite ? " · سایت" : ""}
+                </span>
+              </span>
+              <strong className="font-num">{toman(p.finalPriceRials)}</strong>
+            </button>
+          ))}
+        </div>
+      )}
+      <button type="button" onClick={() => openPackage("new")}>+ پکیج تازه</button>
+      <button type="button" className="secondary" onClick={onLegacyPlans}>پلن‌های قدیمی</button>
+
+      <BottomSheet open={!!editingProduct} title="ویرایش محصول" onClose={() => setEditingProduct(null)}>
+        {editingProduct && (
+          <form onSubmit={saveProduct} noValidate>
+            <p className="muted small">کد امکان: <span className="font-num" dir="ltr">{editingProduct.code}</span> (ثابت است)</p>
+            <Field label="نام" error={errors.nameFa}><input value={prodName} onChange={(e) => setProdName(e.target.value)} maxLength={80} /></Field>
+            <Field label="قیمت ماهانه" error={errors.monthlyPriceRials ?? errors.form}>
+              <NumberInput value={prodPrice} onChange={setProdPrice} max={11} suffix="تومان" />
+            </Field>
+            <label className="setting-row">
+              <span><strong>فعال</strong><span className="muted small">خاموش: در پکیج تازه انتخاب نمی‌شود.</span></span>
+              <input type="checkbox" role="switch" className="switch" checked={prodActive} onChange={(e) => setProdActive(e.target.checked)} />
+            </label>
+            <button className="primary block" disabled={busy} aria-busy={busy}>{busy ? "در حال ذخیره…" : "ذخیره"}</button>
+          </form>
+        )}
+      </BottomSheet>
+
+      <BottomSheet open={!!editingPackage} title={editingPackage === "new" ? "پکیج تازه" : "ویرایش پکیج"} onClose={() => setEditingPackage(null)}>
+        <form onSubmit={savePackage} noValidate>
+          <Field label="نام" error={errors.name}><input value={pkgName} onChange={(e) => setPkgName(e.target.value)} maxLength={80} /></Field>
+          <Field label="مدت" error={errors.months}>
+            <div className="chips" role="group" aria-label="مدت">
+              {PACKAGE_MONTHS.map((m) => (
+                <button type="button" key={m} className={`chip-button${pkgMonths === String(m) ? " active" : ""}`}
+                  onClick={() => setPkgMonths(String(m))}>{formatNumber(m)} ماه</button>
+              ))}
+            </div>
+          </Field>
+          <Field label="محصولات" error={errors.productIds}>
+            <div className="chips" role="group" aria-label="محصولات">
+              {activeProducts.map((p) => {
+                const on = pkgProductIds.includes(p.id);
+                return (
+                  <button type="button" key={p.id} className={`chip-button${on ? " active" : ""}`} aria-pressed={on}
+                    onClick={() => setPkgProductIds(on ? pkgProductIds.filter((x) => x !== p.id) : [...pkgProductIds, p.id])}>
+                    {p.nameFa}
+                  </button>
+                );
+              })}
+            </div>
+          </Field>
+          <p className="muted small">قیمت اصلی: <strong className="font-num">{toman(listPriceRials)}</strong></p>
+          <Field label="تخفیف (٪)" error={errors.discount}>
+            <NumberInput value={pkgDiscount} onChange={applyDiscount} max={3} suffix="٪" />
+          </Field>
+          <Field label="قیمت نهایی" error={errors.finalPriceRials ?? errors.form}>
+            <NumberInput value={pkgFinal} onChange={applyFinal} max={11} suffix="تومان" />
+          </Field>
+          <label className="setting-row">
+            <span><strong>نمایش در سایت</strong><span className="muted small">صفحهٔ عمومی قیمت‌ها.</span></span>
+            <input type="checkbox" role="switch" className="switch" checked={pkgShowSite} onChange={(e) => setPkgShowSite(e.target.checked)} />
+          </label>
+          <label className="setting-row">
+            <span><strong>فعال برای خرید</strong><span className="muted small">خاموش: خرید جدید نمی‌پذیرد؛ سابقه می‌ماند.</span></span>
+            <input type="checkbox" role="switch" className="switch" checked={pkgActive} onChange={(e) => setPkgActive(e.target.checked)} />
+          </label>
+          <button className="primary block" disabled={busy} aria-busy={busy}>{busy ? "در حال ذخیره…" : "ذخیره"}</button>
+        </form>
+      </BottomSheet>
+    </AdminPage>
   );
 }
 
@@ -515,7 +746,8 @@ function AdminPlans({ onBack }: { onBack: () => void }) {
   }
 
   return (
-    <AdminPage title="پلن‌ها و قیمت‌ها" back="فهرست" onBack={onBack}>
+    <AdminPage title="پلن‌های قدیمی" back="محصولات" onBack={onBack}>
+      <p className="muted small">فقط برای سابقه و موارد خاص. فروش جدید از «محصولات و پکیج‌ها» است.</p>
       {!plans ? <Skeleton /> : (
         <div className="settings-list">
           {plans.map((p) => (

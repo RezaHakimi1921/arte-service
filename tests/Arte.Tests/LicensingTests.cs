@@ -66,8 +66,10 @@ public sealed class LicensingTests(ArteApiFactory api)
         Assert.True((await Me(owner)).GetProperty("business").GetProperty("surveyEnabled").GetBoolean());
 
         var mine = await Json(await owner.GetAsync("/api/v1/license"));
-        var plans = mine.GetProperty("plans").EnumerateArray().ToList();
-        Assert.Contains(plans, p => p.GetProperty("months").GetInt32() == 12 && p.GetProperty("priceRials").GetInt64() == 100_000_000);
+        var packages = mine.GetProperty("packages").EnumerateArray().ToList();
+        Assert.Contains(packages, p => p.GetProperty("months").GetInt32() == 12
+            && p.GetProperty("productKey").GetString() == "core"
+            && p.GetProperty("finalPriceRials").GetInt64() == 400_000_000);
         Assert.Single(mine.GetProperty("history").EnumerateArray());
     }
 
@@ -149,9 +151,11 @@ public sealed class LicensingTests(ArteApiFactory api)
         await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/items", new { kind = "labor", title = "اجرت", unitPriceRials = 1_000_000 }));
         await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/payments", new { amountRials = 1_000_000, method = "cash" }));
 
-        // A paid plan brings intake back.
-        var plan = (await Json(await admin.GetAsync("/api/v1/admin/plans"))).EnumerateArray().First(p => p.GetProperty("months").GetInt32() == 3);
-        await Json(await admin.PostAsJsonAsync($"/api/v1/admin/businesses/{tenantId}/licenses", new { kind = "paid", planId = plan.GetProperty("id").GetGuid() }));
+        // A paid package brings intake back.
+        var package = (await Json(await admin.GetAsync("/api/v1/admin/license-packages"))).EnumerateArray()
+            .First(p => p.GetProperty("months").GetInt32() == 3 && p.GetProperty("productKey").GetString() == "core");
+        await Json(await admin.PostAsJsonAsync($"/api/v1/admin/businesses/{tenantId}/licenses",
+            new { kind = "paid", packageId = package.GetProperty("id").GetGuid() }));
         Assert.Equal(HttpStatusCode.Created, (await owner.PostAsJsonAsync("/api/v1/cases", new { mobile = ArteApiFactory.NewMobile(), request = "y" })).StatusCode);
     }
 
@@ -164,9 +168,10 @@ public sealed class LicensingTests(ArteApiFactory api)
         var trialEnd = (await Me(owner)).GetProperty("business").GetProperty("license").GetProperty("endsAt").GetDateTimeOffset();
         Assert.True(trialEnd > before.AddYears(40), "trial still uses a far EndsAt for the case quota");
 
-        var plan = (await Json(await admin.GetAsync("/api/v1/admin/plans"))).EnumerateArray().First(p => p.GetProperty("months").GetInt32() == 1);
+        var package = (await Json(await admin.GetAsync("/api/v1/admin/license-packages"))).EnumerateArray()
+            .First(p => p.GetProperty("months").GetInt32() == 1 && p.GetProperty("productKey").GetString() == "core");
         var granted = await Json(await admin.PostAsJsonAsync($"/api/v1/admin/businesses/{tenantId}/licenses",
-            new { kind = "paid", planId = plan.GetProperty("id").GetGuid(), note = "کارت به کارت" }));
+            new { kind = "paid", packageId = package.GetProperty("id").GetGuid(), note = "کارت به کارت" }));
         var start = granted.GetProperty("startsAt").GetDateTimeOffset();
         var end = granted.GetProperty("endsAt").GetDateTimeOffset();
         Assert.InRange(start, before.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(1));
@@ -179,6 +184,11 @@ public sealed class LicensingTests(ArteApiFactory api)
 
         var bad = await admin.PostAsJsonAsync($"/api/v1/admin/businesses/{tenantId}/licenses", new { kind = "paid" });
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+
+        // PlanName snapshot stays even if the package is later renamed.
+        var detail = await Json(await admin.GetAsync($"/api/v1/admin/businesses/{tenantId}"));
+        var paid = detail.GetProperty("licenses").EnumerateArray().First(l => l.GetProperty("kind").GetString() == "paid");
+        Assert.Equal(package.GetProperty("name").GetString(), paid.GetProperty("plan").GetString());
     }
 
     [Fact]
