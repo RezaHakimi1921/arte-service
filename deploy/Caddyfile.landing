@@ -13,7 +13,8 @@
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		Permissions-Policy "camera=(), geolocation=(), microphone=(), payment=()"
-		Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'none'; object-src 'none'"
+		# connect-src must allow the API: landing fetches /api/v1/public/pricing (and /info) from service.
+		Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' https://service.artepersia.com; frame-ancestors 'none'; base-uri 'self'; form-action 'none'; object-src 'none'"
 		-Server
 	}
 
