@@ -5,6 +5,7 @@ import { BottomSheet, SelectField, SelectSheet, SheetOption } from "./sheet";
 import { Skeleton } from "./design";
 import { compress } from "./photos";
 import { Field, NumberInput, formatNumber, toLatinDigits } from "./ui";
+import { CustomerReceipts } from "./finance";
 
 /* ───────── types ───────── */
 
@@ -22,6 +23,7 @@ type DamageOption = { id: string; amountRials: number; remainingRials: number; i
 export type PaymentRow = {
   id: string; amountRials: number; method: string; paidAt: string; note: string | null; receiptId: string | null;
   terminalId?: string | null; cardId?: string | null; voidedAt?: string | null;
+  voidReason?: string | null; keepForShop?: boolean;
 };
 export type TechServiceBillingRow = {
   id: string; title: string; agreedPriceRials: number; expectedWageRials: number | null; status: string;
@@ -147,9 +149,9 @@ const purchaseTotal = (i: Item) => (i.unitCostRials == null ? null : i.unitCostR
 
 /* ───────── items + payments section ───────── */
 
-export function BillingSection({ caseId, billing, onChange, canAssignLabor, paySignal, vehicleKind, caseAssigneeId, canCompensate, services = [] }: {
+export function BillingSection({ caseId, billing, onChange, canAssignLabor, paySignal, vehicleKind, caseAssigneeId, canCompensate, services = [], onReceiptsChange }: {
   caseId: string; billing: Billing; onChange: (b: Billing) => void; canAssignLabor: boolean; paySignal: number; vehicleKind: string | null;
-  caseAssigneeId?: string | null; canCompensate?: boolean; services?: ServiceLinkOption[];
+  caseAssigneeId?: string | null; canCompensate?: boolean; services?: ServiceLinkOption[]; onReceiptsChange?: () => void;
 }) {
   const [standard, setStandard] = useState<Standard | null>(null);
   const [packages, setPackages] = useState(false);
@@ -172,6 +174,9 @@ export function BillingSection({ caseId, billing, onChange, canAssignLabor, payS
   }
   const [busy, setBusy] = useState(false);
   const [voidPayment, setVoidPayment] = useState<PaymentRow | null>(null);
+  const [voidReason, setVoidReason] = useState("");
+  const [voidKeep, setVoidKeep] = useState(true);
+  const [voidError, setVoidError] = useState<string | null>(null);
 
   async function run(work: () => Promise<Billing>, ok: string, undo?: () => Promise<Billing>) {
     if (busy) return;
@@ -302,24 +307,24 @@ export function BillingSection({ caseId, billing, onChange, canAssignLabor, payS
       </section>
 
       {showMoney && (
-        <details className="card inv-section collapsible" open={billing.payments.length > 0}>
+        <details className="card inv-section collapsible" open={billing.payments.length > 0 || billing.canRecordPayments}>
           <summary className="inv-section-head">
             <div>
-              <h2 className="inv-section-title">پرداخت‌ها</h2>
+              <h2 className="inv-section-title">پرداخت و رسید</h2>
             </div>
             <span className="inv-section-meta">
               {voidedPayments.length > 0 && (
-                <span className="inv-pill void">{formatNumber(voidedPayments.length)} مورد باطل</span>
+                <span className="inv-pill void">{formatNumber(voidedPayments.length)} باطل</span>
               )}
               <span className="inv-fold" aria-hidden="true" />
             </span>
           </summary>
           <div className="collapsible-body">
             <div className="inv-pay-summary">
-              <span>پرداخت تأییدشده در این پرونده</span>
+              <span>تأییدشده</span>
               <strong className="font-num">{toman(m.paidRials)}</strong>
             </div>
-            {billing.payments.length === 0 && <p className="muted">پرداختی ثبت نشده. بیعانه یا پرداخت نهایی را این‌جا ثبت کنید.</p>}
+            {billing.payments.length === 0 && <p className="muted">هنوز پرداختی نیست.</p>}
             <ul className="inv-pay-list">
               {[...activePayments, ...voidedPayments].map((p) => (
                 <li key={p.id} className={p.voidedAt ? "is-void" : undefined}>
@@ -327,6 +332,8 @@ export function BillingSection({ caseId, billing, onChange, canAssignLabor, payS
                     <strong className="font-num">{toman(p.amountRials)}</strong>
                     <span> — {METHOD_LABELS[p.method] ?? p.method}</span>
                     <span className="muted small"> · {faDate.format(new Date(p.paidAt))}{p.note ? `، ${p.note}` : ""}</span>
+                    {p.voidedAt && p.voidReason && <span className="muted small"> · علت: {p.voidReason}</span>}
+                    {p.voidedAt && p.keepForShop && <span className="muted small"> · نگه برای مجموعه</span>}
                   </div>
                   <div className="inv-pay-actions">
                     {p.voidedAt
@@ -334,21 +341,27 @@ export function BillingSection({ caseId, billing, onChange, canAssignLabor, payS
                       : (
                         <>
                           {p.receiptId && <button type="button" className="link" onClick={() => openReceipt(p.receiptId!)}>رسید</button>}
-                          <button type="button" className="link danger" disabled={busy} onClick={() => setVoidPayment(p)}>باطل</button>
+                          <button type="button" className="link danger" disabled={busy} onClick={() => { setVoidPayment(p); setVoidReason(""); setVoidKeep(true); setVoidError(null); }}>باطل</button>
                         </>
                       )}
                   </div>
                 </li>
               ))}
             </ul>
-            {voidedPayments.length > 0 && (
-              <p className="muted small">رسیدهای باطل در جمع پرداخت پرونده حساب نمی‌شوند.</p>
-            )}
             {canAddPayment
               ? <button type="button" className="primary block" onClick={() => setPaying(true)}>ثبت پرداخت</button>
               : m.totalRials > 0 && activePayments.length > 0 && m.balanceRials <= 0 && (
-                <p className="muted small">صورت‌حساب تسویه شده؛ پرداخت تازه ثبت نمی‌شود.</p>
+                <p className="muted small">تسویه شده.</p>
               )}
+            {billing.canRecordPayments && (
+              <CustomerReceipts
+                caseId={caseId}
+                balanceRials={m.balanceRials}
+                totalRials={m.totalRials}
+                embedded
+                onChange={() => onReceiptsChange?.()}
+              />
+            )}
           </div>
         </details>
       )}
@@ -403,16 +416,25 @@ export function BillingSection({ caseId, billing, onChange, canAssignLabor, payS
           <div className="stack">
             <p>
               پرداخت <strong className="font-num">{toman(voidPayment.amountRials)}</strong>
-              {" "}({METHOD_LABELS[voidPayment.method] ?? voidPayment.method}) باطل شود؟
+              {" "}({METHOD_LABELS[voidPayment.method] ?? voidPayment.method})
             </p>
-            <p className="muted small">اگر پرونده تسویه باشد، ممکن است دوباره نسیه شود. این کار از تاریخچه پاک نمی‌شود.</p>
+            <Field label="علت ابطال" error={voidError ?? undefined}>
+              <input value={voidReason} onChange={(e) => { setVoidReason(e.target.value); setVoidError(null); }} maxLength={200} placeholder="مثلاً مبلغ اشتباه" />
+            </Field>
+            <label className="setting-row">
+              <span><strong>برای مجموعه نگه داشته شود</strong></span>
+              <input type="checkbox" checked={voidKeep} onChange={() => setVoidKeep((v) => !v)} />
+            </label>
             <button type="button" className="danger block" disabled={busy} aria-busy={busy}
               onClick={() => {
+                const reason = voidReason.trim();
+                if (!reason) { setVoidError("علت ابطال لازم است."); return; }
                 const id = voidPayment.id;
+                const keep = voidKeep;
                 setVoidPayment(null);
-                run(() => api<Billing>(`/api/v1/cases/${caseId}/payments/${id}`, { method: "DELETE" }), "پرداخت باطل شد");
+                run(() => api<Billing>(`/api/v1/cases/${caseId}/payments/${id}/void`, { body: { reason, keepForShop: keep } }), "پرداخت باطل شد");
               }}>
-              {busy ? "در حال ابطال…" : "بله، باطل شود"}
+              {busy ? "در حال ابطال…" : "باطل شود"}
             </button>
             <button type="button" className="block" disabled={busy} onClick={() => setVoidPayment(null)}>انصراف</button>
           </div>

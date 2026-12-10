@@ -141,19 +141,21 @@ export function PricingBoard({
 }
 
 function PaidBody({ pkg }: { pkg: PricingPackage }) {
-  const monthly = Math.round(pkg.finalPriceRials / pkg.months / 10);
+  const periodToman = Math.round(pkg.finalPriceRials / 10);
+  const monthlyToman = Math.round(periodToman / pkg.months / 1000) * 1000;
   const free = freeMonthsLabel(pkg.freeMonths);
   return (
     <div className="price-body">
       <div className="price-hero">
-        <strong className="font-num">{formatNumber(monthly)}</strong>
-        <span>تومان<br /><small>در ماه</small></span>
+        <strong className="font-num">{formatNumber(periodToman)}</strong>
+        <span>تومان<br /><small>{pkg.months === 1 ? "ماهانه" : `برای ${formatNumber(pkg.months)} ماه`}</small></span>
       </div>
       {pkg.months > 1 && (
         <p className="price-period muted small">
-          جمع دوره: {pkg.discountPercent > 0 && <s className="font-num">{toman(pkg.listPriceRials)}</s>}{" "}
-          <b className="font-num">{toman(pkg.finalPriceRials)}</b>
-          {pkg.discountPercent > 0 && <> · {formatNumber(pkg.discountPercent)}٪ تخفیف</>}
+          ماهی حدود {formatNumber(monthlyToman)} تومان
+          {pkg.discountPercent > 0 && (
+            <> · <s className="font-num">{toman(pkg.listPriceRials)}</s> {formatNumber(pkg.discountPercent)}٪ تخفیف</>
+          )}
         </p>
       )}
       {free && <p className="plan-saving small">{free}</p>}

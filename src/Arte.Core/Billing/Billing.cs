@@ -115,6 +115,10 @@ public sealed class Payment : ITenantOwned, ISoftDeletable
     /// Unique per tenant while the payment is active (see partial index).
     /// </summary>
     public string? IdempotencyKey { get; set; }
+    /// <summary>Set when the payment is voided; shown on the invoice timeline.</summary>
+    public string? VoidReason { get; set; }
+    /// <summary>When voiding, keep the receipt/note visible for the shop's own records.</summary>
+    public bool KeepForShop { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
     public Guid? DeletedBy { get; set; }
 }
