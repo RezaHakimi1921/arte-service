@@ -88,6 +88,8 @@ public sealed class Tenant
     public string? MapGoogleUrl { get; set; }
     public string? MapWazeUrl { get; set; }
     public string? MapBaladUrl { get; set; }
+    /// <summary>https URL of the shop's website; shown on the customer tracking contact list.</summary>
+    public string? WebsiteUrl { get; set; }
 
     // ── Automatic messages beyond the three customer SMS ──
     /// <summary>SMS to the customer when the case waits for a part the customer brings.</summary>

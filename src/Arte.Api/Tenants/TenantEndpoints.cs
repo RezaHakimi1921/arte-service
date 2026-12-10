@@ -21,7 +21,7 @@ public static class TenantEndpoints
         bool? TrackShowStages = null, bool? TrackShowItems = null, bool? TrackShowAmounts = null, bool? PhotosVisibleByDefault = null,
         bool? SurveySendOn = null, int? SurveyDelayMinutes = null, int? SurveyAlertBelow = null, bool? RequireTransferReceipt = null,
         bool? RequirePaymentBeforeWork = null, bool? TrackShowPhone = null, string? InstagramId = null, string? MapNeshanUrl = null,
-        string? MapGoogleUrl = null, string? MapWazeUrl = null, string? MapBaladUrl = null, bool? SmsOnWaitingPart = null, bool? SmsToMasterOnFinished = null,
+        string? MapGoogleUrl = null, string? MapWazeUrl = null, string? MapBaladUrl = null, string? WebsiteUrl = null, bool? SmsOnWaitingPart = null, bool? SmsToMasterOnFinished = null,
         string[]? OfferedServiceKeys = null);
 
     /// <summary>Rejects obvious URL / long-digit patterns in a user-supplied shop name (SMS phishing).</summary>
@@ -50,6 +50,10 @@ public static class TenantEndpoints
     internal static bool ValidMapUrl(string url, string[] hosts) =>
         url.Length <= 300 && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps
         && hosts.Any(h => u.Host.Equals(h, StringComparison.OrdinalIgnoreCase) || u.Host.EndsWith("." + h, StringComparison.OrdinalIgnoreCase));
+
+    internal static bool ValidWebsiteUrl(string url) =>
+        url.Length <= 300 && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps
+        && !string.IsNullOrEmpty(u.Host) && u.Host.Contains('.');
 
     /// <summary>The logo file for a stored relative path, or 404 when none is set or the file is missing.</summary>
     internal static IResult LogoFile(string? relative, IConfiguration config, IHostEnvironment env)
@@ -120,7 +124,7 @@ public static class TenantEndpoints
                 t.BusinessType, t.VehicleKinds, t.OfferedServiceKeys, ServiceProfile = ServiceCatalog.ProfileDto(t.OfferedServiceKeys),
                 t.CustomerSmsEnabled, t.SmsOnOpened, t.SmsOnReady, t.SmsOnDelivered,
                 t.TrackShowStages, t.TrackShowItems, t.TrackShowAmounts, t.PhotosVisibleByDefault,
-                t.SurveyEnabled, t.SurveySendOn, t.SurveyDelayMinutes, t.SurveyAlertBelow, t.RequireTransferReceipt, t.RequirePaymentBeforeWork, t.TrackShowPhone, t.InstagramId, t.MapNeshanUrl, t.MapGoogleUrl, t.MapWazeUrl, t.MapBaladUrl, t.SmsOnWaitingPart, t.SmsToMasterOnFinished, HasLogo = t.LogoPath != null,
+                t.SurveyEnabled, t.SurveySendOn, t.SurveyDelayMinutes, t.SurveyAlertBelow, t.RequireTransferReceipt, t.RequirePaymentBeforeWork, t.TrackShowPhone, t.InstagramId, t.MapNeshanUrl, t.MapGoogleUrl, t.MapWazeUrl, t.MapBaladUrl, t.WebsiteUrl, t.SmsOnWaitingPart, t.SmsToMasterOnFinished, HasLogo = t.LogoPath != null,
             });
         }).RequirePermission(Permissions.SettingsManage);
 
@@ -193,6 +197,8 @@ public static class TenantEndpoints
                 ("mapWazeUrl", req.MapWazeUrl, ["waze.com"]), ("mapBaladUrl", req.MapBaladUrl, ["balad.ir"]),
             })
                 if (!string.IsNullOrWhiteSpace(url) && !ValidMapUrl(url.Trim(), hosts)) errors[field] = ["لینک معتبر (https) از همین برنامه وارد کنید."];
+            if (req.WebsiteUrl is { } web && !string.IsNullOrWhiteSpace(web) && !ValidWebsiteUrl(web.Trim()))
+                errors["websiteUrl"] = ["آدرس سایت باید لینک https معتبر باشد."];
             if (errors.Count > 0) return Results.ValidationProblem(errors);
 
             var t = await db.Tenants.SingleAsync(x => x.Id == me.RequiredMembership.TenantId, ct);
@@ -234,6 +240,7 @@ public static class TenantEndpoints
             if (req.MapGoogleUrl is not null) t.MapGoogleUrl = string.IsNullOrWhiteSpace(req.MapGoogleUrl) ? null : req.MapGoogleUrl.Trim();
             if (req.MapWazeUrl is not null) t.MapWazeUrl = string.IsNullOrWhiteSpace(req.MapWazeUrl) ? null : req.MapWazeUrl.Trim();
             if (req.MapBaladUrl is not null) t.MapBaladUrl = string.IsNullOrWhiteSpace(req.MapBaladUrl) ? null : req.MapBaladUrl.Trim();
+            if (req.WebsiteUrl is not null) t.WebsiteUrl = string.IsNullOrWhiteSpace(req.WebsiteUrl) ? null : req.WebsiteUrl.Trim();
             if (req.SmsOnWaitingPart is { } swp) t.SmsOnWaitingPart = swp;
             if (req.SmsToMasterOnFinished is { } smf) t.SmsToMasterOnFinished = smf;
             audit.Record("settings.business_updated", t.Id, me.RequiredUserId);
@@ -247,7 +254,7 @@ public static class TenantEndpoints
                 t.BusinessType, t.VehicleKinds, t.OfferedServiceKeys, ServiceProfile = ServiceCatalog.ProfileDto(t.OfferedServiceKeys),
                 t.CustomerSmsEnabled, t.SmsOnOpened, t.SmsOnReady, t.SmsOnDelivered,
                 t.TrackShowStages, t.TrackShowItems, t.TrackShowAmounts, t.PhotosVisibleByDefault,
-                    t.SurveyEnabled, t.SurveySendOn, t.SurveyDelayMinutes, t.SurveyAlertBelow, t.RequireTransferReceipt, t.RequirePaymentBeforeWork, t.TrackShowPhone, t.InstagramId, t.MapNeshanUrl, t.MapGoogleUrl, t.MapWazeUrl, t.MapBaladUrl, t.SmsOnWaitingPart, t.SmsToMasterOnFinished,
+                    t.SurveyEnabled, t.SurveySendOn, t.SurveyDelayMinutes, t.SurveyAlertBelow, t.RequireTransferReceipt, t.RequirePaymentBeforeWork, t.TrackShowPhone, t.InstagramId, t.MapNeshanUrl, t.MapGoogleUrl, t.MapWazeUrl, t.MapBaladUrl, t.WebsiteUrl, t.SmsOnWaitingPart, t.SmsToMasterOnFinished,
             });
         }).RequirePermission(Permissions.SettingsManage);
 

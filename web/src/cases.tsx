@@ -18,7 +18,7 @@ import { ServicePicker } from "./services";
 import { FUEL_LEVELS, problemsFor } from "./vehicles";
 import {
   IconCamera, IconCheck, IconClipboard, IconClock, IconGear, IconGrid, IconPencil, IconPlus,
-  IconReceipt, IconTools, IconUser, IconWrench,
+  IconReceipt, IconUser, IconWrench,
 } from "./caseIcons";
 
 /* ───────── types ───────── */
@@ -518,17 +518,11 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
   const step4: StepState = photos.length > 0 ? (isReady || isDelivered ? "done" : "current") : step3 !== "todo" ? "current" : "todo";
 
   const actionRail = c.transitions.length > 0 ? (
-    <div className="case-action-rail" data-tour="next-action">
-      <div className="case-action-rail-icon" aria-hidden="true"><IconTools size={28} /></div>
-      <span className="case-money-kicker">اقدام بعدی</span>
+    <div className="case-action-rail compact" data-tour="next-action" aria-label="اقدام بعدی">
       {primary && (
-        <>
-          <h2 className="case-action-title">{primary.label}</h2>
-          <p className="muted small case-action-hint">مرحله بعد: {primary.toStage.name}</p>
-          <button className="primary block big" disabled={busy} aria-busy={busy} onClick={() => run(primary)}>
-            {busy ? "در حال انجام…" : primary.label}
-          </button>
-        </>
+        <button className="primary block" disabled={busy} aria-busy={busy} onClick={() => run(primary)}>
+          {busy ? "در حال انجام…" : primary.label}
+        </button>
       )}
       <button type="button" className="secondary block" onClick={() => setSheet("actions")}>اقدام‌های دیگر</button>
     </div>
@@ -598,7 +592,6 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
         {canSeeMoney && (
           <MoneyBar money={c.billing.money} onDetails={openInvoice} embedded />
         )}
-        {actionRail}
       </header>
 
       {(c.stage.key === "delivered" || c.returnMarkedAt) && (
@@ -663,6 +656,7 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
 
       {tab === "overview" && (
         <div className="case-tab-panel" role="tabpanel" id="case-panel-overview" aria-labelledby="case-tab-overview">
+          {actionRail}
           {c.survey && <SurveySection caseId={c.id} survey={c.survey} canFollowUp={c.canFollowUp} focus={focusSurvey} onChange={load} />}
 
           <ol className="case-process" aria-label="سلسله‌مراتب پرونده">
@@ -1396,57 +1390,70 @@ function CaseServicesBlock({
                   </div>
                 ) : (
                   <>
-                    {d.access.canSeePrice && (
+                    {d.access.canEditPrice && (
                       <div className="case-service-price">
-                        {d.access.canEditPrice ? (
-                          <Field label="مبلغ فروش خدمت (تومان)">
-                            <NumberInput value={priceDigits} onChange={setPriceDigits} suffix="تومان" />
-                            <button type="button" className="secondary" disabled={busy} aria-busy={busy} onClick={() => savePrice(s)}>
-                              {busy ? "در حال ذخیره…" : "ذخیره مبلغ"}
-                            </button>
-                          </Field>
-                        ) : (d.saleRials != null || d.agreedPriceRials != null) ? (
-                          <p className="small">مبلغ فروش: {tomanFmt(d.saleRials ?? d.agreedPriceRials!)}</p>
-                        ) : null}
+                        <Field label="مبلغ فروش خدمت (تومان)">
+                          <NumberInput value={priceDigits} onChange={setPriceDigits} suffix="تومان" />
+                          <button type="button" className="secondary" disabled={busy} aria-busy={busy} onClick={() => savePrice(s)}>
+                            {busy ? "در حال ذخیره…" : "ذخیره مبلغ"}
+                          </button>
+                        </Field>
                       </div>
                     )}
 
                     <div className="svc-items-block">
-                      <SectionHead title={`کالا و اجرت این خدمت${(d.items?.length ?? 0) > 0 ? ` (${formatNumber(d.items!.length)})` : ""}`}
-                        action={canAdd ? (
-                          <button type="button" className="link" disabled={busy} onClick={() => setSheet("items")}>+ افزودن کالا</button>
-                        ) : undefined} />
+                      <div className="inv-section-head tight">
+                        <h3 className="inv-section-title">کالا و اجرت</h3>
+                        {(d.items?.length ?? 0) > 0 && (
+                          <span className="inv-pill">{formatNumber(d.items!.length)} ردیف</span>
+                        )}
+                      </div>
                       {(d.items?.length ?? 0) === 0 ? (
-                        <p className="muted small">هنوز کالایی برای این خدمت ثبت نشده.</p>
+                        <p className="muted small">ردیفی ثبت نشده.</p>
                       ) : (
-                        <ul className="svc-items">
-                          {d.items!.map((it) => (
-                            <li key={it.id}>
-                              <span>
-                                {it.title}
-                                {it.kind === "part" && <span className="qty"> × {formatNumber(it.quantity)}</span>}
-                                {it.status === "needed" && <span className="qty"> · هنوز نصب نشده</span>}
-                                {it.supplier === "customer" && <span className="qty"> · کالای مشتری</span>}
-                              </span>
-                              {it.lineTotalRials != null && <strong className="font-num">{tomanFmt(it.lineTotalRials)}</strong>}
-                            </li>
-                          ))}
+                        <ul className="inv-items">
+                          {d.items!.map((it) => {
+                            const performer = (d.activePerformers ?? []).map((p) => p.name).filter(Boolean).join("، ");
+                            const meta = [
+                              it.kind === "part" ? `کالا${it.quantity !== 1 ? ` ${formatNumber(it.quantity)} عدد` : ""}` : "اجرت و خدمات",
+                              performer || undefined,
+                              it.status === "needed" ? "هنوز نصب نشده" : undefined,
+                              it.supplier === "customer" ? "کالای مشتری" : undefined,
+                            ].filter(Boolean).join("، ");
+                            return (
+                              <li key={it.id}>
+                                <div className="inv-item">
+                                  <span className="inv-item-main">
+                                    <span className={`inv-kind-dot kind-${it.kind === "part" ? "part" : "labor"}`} aria-hidden="true">
+                                      {it.kind === "part" ? "ک" : "ا"}
+                                    </span>
+                                    <span className="inv-item-copy">
+                                      <strong className="inv-item-title">{it.title}</strong>
+                                      {meta && <span className="muted small">{meta}</span>}
+                                    </span>
+                                    {it.lineTotalRials != null && (
+                                      <strong className="inv-item-total font-num">{tomanFmt(it.lineTotalRials)}</strong>
+                                    )}
+                                  </span>
+                                </div>
+                              </li>
+                            );
+                          })}
                         </ul>
+                      )}
+                      {canAdd && (
+                        <div className="quick-actions inv-actions">
+                          <button type="button" disabled={busy} onClick={() => setSheet("items")}>+ ثبت کالا</button>
+                        </div>
                       )}
                     </div>
 
-                    {(d.activePerformers?.length ?? 0) > 0 && (
-                      <p className="muted small">انجام‌دهنده: {d.activePerformers!.map((p) => p.name).join("، ")}</p>
-                    )}
                     {d.access.canSeeOwnExpectedWage && (d.performers ?? []).some((p) => p.isActive && p.expectedWageRials != null) && (
-                      <ul className="case-service-wages">
-                        {(d.performers ?? []).filter((p) => p.isActive && p.expectedWageRials != null).map((p) => (
-                          <li key={p.id} className="small">
-                            حق‌الزحمهٔ مورد انتظار {p.name}: {tomanFmt(p.expectedWageRials!)}
-                            {p.wageGranted ? " (ثبت‌شده در تسویه)" : ""}
-                          </li>
-                        ))}
-                      </ul>
+                      <p className="muted small">
+                        حق‌الزحمه: {(d.performers ?? []).filter((p) => p.isActive && p.expectedWageRials != null)
+                          .map((p) => `${p.name} ${tomanFmt(p.expectedWageRials!)}${p.wageGranted ? " ✓" : ""}`)
+                          .join(" · ")}
+                      </p>
                     )}
                     <div className="actions tight">
                       {d.access.canWork && (d.status === "registered" || d.status === "ready") && (
@@ -1472,52 +1479,48 @@ function CaseServicesBlock({
                         </button>
                       )}
                     </div>
-                    {(d.assignments?.length ?? 0) > 0 && (
+                    {((d.assignments?.length ?? 0) > 0 || (d.performers?.length ?? 0) > 0 || (d.events?.length ?? 0) > 0) && (
                       <details className="case-service-history">
-                        <summary>تاریخچهٔ سپردن کار</summary>
-                        <ul>
-                          {(d.assignments ?? []).map((a) => (
-                            <li key={a.id} className="small muted">
-                              {a.name} · {a.isActive ? "فعال" : "برداشته شد"} · {faShort.format(new Date(a.assignedAt))}
-                            </li>
-                          ))}
-                        </ul>
-                      </details>
-                    )}
-                    {(d.performers?.length ?? 0) > 0 && (
-                      <details className="case-service-history">
-                        <summary>تاریخچهٔ انجام‌دهندگان</summary>
-                        <ul>
-                          {(d.performers ?? []).map((p) => (
-                            <li key={p.id} className="small">
-                              {p.name} · {p.isActive ? "فعال" : `باطل: ${p.voidReason ?? ""}`} · {faShort.format(new Date(p.recordedAt))}
-                              {p.isActive && d.access.canManage && !p.wageGranted && (
-                                <button type="button" className="danger" disabled={busy} onClick={() => { setVoidTarget(p.id); setVoidReason(""); setSheet("void"); }}>ابطال</button>
-                              )}
-                            </li>
-                          ))}
-                        </ul>
+                        <summary>تاریخچه</summary>
+                        {(d.assignments?.length ?? 0) > 0 && (
+                          <ul>
+                            {(d.assignments ?? []).map((a) => (
+                              <li key={`a-${a.id}`} className="small muted">
+                                سپردن · {a.name} · {a.isActive ? "فعال" : "برداشته"} · {faShort.format(new Date(a.assignedAt))}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {(d.performers?.length ?? 0) > 0 && (
+                          <ul>
+                            {(d.performers ?? []).map((p) => (
+                              <li key={`p-${p.id}`} className="small">
+                                انجام · {p.name} · {p.isActive ? "فعال" : `باطل: ${p.voidReason ?? ""}`} · {faShort.format(new Date(p.recordedAt))}
+                                {p.isActive && d.access.canManage && !p.wageGranted && (
+                                  <button type="button" className="danger" disabled={busy} onClick={() => { setVoidTarget(p.id); setVoidReason(""); setSheet("void"); }}>ابطال</button>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {(d.events?.length ?? 0) > 0 && (
+                          <ul>
+                            {(d.events ?? []).map((e) => (
+                              <li key={`e-${e.id}`} className="small muted">
+                                {CASE_SERVICE_EVENT[e.type] ?? e.type} · {faShort.format(new Date(e.occurredAt))}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
                       </details>
                     )}
                     {d.access.canManage && (
-                      <button type="button" className="danger block" disabled={busy}
+                      <button type="button" className="block delete-case" disabled={busy}
                         onClick={() => { setCancelReason(""); setItemsAction("detach"); setSheet("cancel"); }}>
                         لغو این خدمت
                       </button>
                     )}
                   </>
-                )}
-                {(d.events?.length ?? 0) > 0 && (
-                  <details className="case-service-history">
-                    <summary>رویدادهای خدمت</summary>
-                    <ul>
-                      {(d.events ?? []).map((e) => (
-                        <li key={e.id} className="small muted">
-                          {CASE_SERVICE_EVENT[e.type] ?? e.type} · {faShort.format(new Date(e.occurredAt))}
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
                 )}
               </>
             )}

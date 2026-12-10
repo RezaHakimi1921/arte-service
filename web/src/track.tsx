@@ -13,8 +13,8 @@ type Change = { title: string; state: "kept" | "removed" | "added" };
 type Survey = { state: "open" | "answered" | "expired"; questions: { id: string; text: string }[] | null; score: number | null };
 
 type Track = {
-  shop: { name: string; phone: string | null; address: string | null; instagram?: string | null; hasLogo?: boolean; maps?: { key: string; name: string; url: string }[] };
-  pay?: { card: { cardNumber: string; holderName: string; bank: string | null } | null; receipts: { status: string; claimedRials: number | null; createdAt: string; note: string | null }[] };
+  shop: { name: string; phone: string | null; address: string | null; instagram?: string | null; website?: string | null; hasLogo?: boolean; maps?: { key: string; name: string; url: string }[] };
+  pay?: { card: { cardNumber: string; holderName: string; bank: string | null; sheba?: string | null } | null; receipts: { status: string; claimedRials: number | null; createdAt: string; note: string | null }[] };
   survey: Survey | null;
   photos: { id: string; stageKey: string; caption: string | null; createdAt: string; isVideo?: boolean }[];
   case: {
@@ -35,7 +35,7 @@ type Track = {
   customerDamages?: { id: string; amountRials: number; remainingRials: number; media?: { id: string; isVideo: boolean }[] | null }[];
 };
 
-type IconName = "calendar" | "camera" | "car" | "moto" | "check" | "plus" | "clock" | "close" | "document" | "moon" | "phone" | "sparkle" | "star" | "sun" | "wrench" | "wallet" | "box" | "chevron" | "back" | "copy" | "pin" | "play";
+type IconName = "calendar" | "camera" | "car" | "moto" | "check" | "plus" | "clock" | "close" | "document" | "moon" | "phone" | "sparkle" | "star" | "sun" | "wrench" | "wallet" | "box" | "chevron" | "back" | "copy" | "pin" | "play" | "globe";
 
 function Icon({ name }: { name: IconName }) {
   const paths: Record<IconName, ReactNode> = {
@@ -61,6 +61,7 @@ function Icon({ name }: { name: IconName }) {
     pin: <><path d="M12 21s7-6.100 7-11a7 7 0 0 0-14 0c0 4.900 7 11 7 11Z" /><circle cx="12" cy="10" r="2.500" /></>,
     play: <path d="m8 5 11 7-11 7Z" />,
     wallet: <><rect x="3" y="6" width="18" height="14" rx="3" /><path d="M3 10h18M16 15h2" /></>,
+    globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></>,
   };
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -71,21 +72,31 @@ function Icon({ name }: { name: IconName }) {
 
 const cardGroups = (n: string) => n.replace(/(\d{4})(?=\d)/g, "$1 ");
 
+const shebaGroups = (n: string) => (n.length <= 4 ? n : `${n.slice(0, 4)} ${n.slice(4).replace(/(\d{4})(?=\d)/g, "$1 ")}`.trim());
+
 /**
  * Pay by card, in a sheet: the shop's card to copy, then the bank receipt as a photo. The customer never types an
  * amount: the shop reads it off the receipt and records what was really paid (possibly only part of the invoice).
  */
 function PaySheet({ open, onClose, code, pay, owe, onSent }: { open: boolean; onClose: () => void; code: string; pay: NonNullable<Track["pay"]>; owe: boolean; onSent: () => void }) {
-  const [copied, setCopied] = useState(false);
+  const [copiedCard, setCopiedCard] = useState(false);
+  const [copiedSheba, setCopiedSheba] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [draft, setDraft] = useState<{ file: File; url: string } | null>(null);
 
   useEffect(() => () => { if (draft?.url) URL.revokeObjectURL(draft.url); }, [draft?.url]);
 
-  async function copy() {
-    try { await navigator.clipboard.writeText(pay.card!.cardNumber); setCopied(true); setTimeout(() => setCopied(false), 2000); }
+  async function copyCard() {
+    try { await navigator.clipboard.writeText(pay.card!.cardNumber); setCopiedCard(true); setTimeout(() => setCopiedCard(false), 2000); }
     catch { setMsg({ text: "کپی نشد؛ شماره را به‌صورت دستی بنویسید.", ok: false }); }
+  }
+
+  async function copySheba() {
+    const sheba = pay.card?.sheba;
+    if (!sheba) return;
+    try { await navigator.clipboard.writeText(sheba); setCopiedSheba(true); setTimeout(() => setCopiedSheba(false), 2000); }
+    catch { setMsg({ text: "کپی نشد؛ شماره شبا را به‌صورت دستی بنویسید.", ok: false }); }
   }
 
   function pick(files: FileList | null) {
@@ -127,11 +138,17 @@ function PaySheet({ open, onClose, code, pay, owe, onSent }: { open: boolean; on
             <div className="tk-bankcard">
               <span className="tk-bankcard-bank">{pay.card.bank ?? "کارت بانکی"}</span>
               <strong dir="ltr" className="font-num">{cardGroups(pay.card.cardNumber)}</strong>
+              {pay.card.sheba && <span dir="ltr" className="font-num tk-bankcard-sheba">{shebaGroups(pay.card.sheba)}</span>}
               <span className="tk-bankcard-holder">به نام {pay.card.holderName}</span>
             </div>
-            <button type="button" className={`tk-copy${copied ? " done" : ""}`} onClick={copy}>
-              <Icon name={copied ? "check" : "copy"} />{copied ? "شماره کارت کپی شد" : "کپی شماره کارت"}
+            <button type="button" className={`tk-copy${copiedCard ? " done" : ""}`} onClick={() => void copyCard()}>
+              <Icon name={copiedCard ? "check" : "copy"} />{copiedCard ? "شماره کارت کپی شد" : "کپی شماره کارت"}
             </button>
+            {pay.card.sheba && (
+              <button type="button" className={`tk-copy${copiedSheba ? " done" : ""}`} onClick={() => void copySheba()}>
+                <Icon name={copiedSheba ? "check" : "copy"} />{copiedSheba ? "شماره شبا کپی شد" : "کپی شماره شبا"}
+              </button>
+            )}
           </>
         )}
         {owe ? (
@@ -498,9 +515,10 @@ function ConnectCard({ t, code, onSent }: { t: Track; code: string; onSent: () =
   const mask = t.pay?.card ? cardGroups(t.pay.card.cardNumber) : null;
   const rows: { key: string; icon: ReactNode; tone: string; title: string; sub?: string; ltr?: boolean; onClick?: () => void; href?: string }[] = [];
   if (showPay) rows.push({ key: "pay", icon: <Icon name="wallet" />, tone: "blue", title: owe ? "پرداخت کارت‌به‌کارت" : "رسیدهای پرداخت", sub: owe && mask ? mask : undefined, ltr: true, onClick: () => setSheet("pay") });
-  if (t.shop.phone) rows.push({ key: "call", icon: <Icon name="phone" />, tone: "green", title: "تماس با تعمیرگاه", sub: t.shop.phone, ltr: true, href: `tel:${t.shop.phone}` });
-  if (t.shop.instagram) rows.push({ key: "ig", icon: <InstagramIcon size={22} />, tone: "pink", title: "اینستاگرام", sub: `@${t.shop.instagram}`, ltr: true, href: instagramUrl(t.shop.instagram) });
-  if (maps.length > 0) rows.push({ key: "maps", icon: <Icon name="pin" />, tone: "orange", title: "مسیریابی تعمیرگاه", sub: "باز کردن در برنامه‌ی نقشه", onClick: () => setSheet("maps") });
+  if (t.shop.phone) rows.push({ key: "call", icon: <Icon name="phone" />, tone: "green", title: "تماس با تعمیرگاه", href: `tel:${t.shop.phone}` });
+  if (t.shop.website) rows.push({ key: "web", icon: <Icon name="globe" />, tone: "blue", title: "وب‌سایت", href: t.shop.website });
+  if (t.shop.instagram) rows.push({ key: "ig", icon: <InstagramIcon size={22} />, tone: "pink", title: "اینستاگرام", href: instagramUrl(t.shop.instagram) });
+  if (maps.length > 0) rows.push({ key: "maps", icon: <Icon name="pin" />, tone: "orange", title: "مسیریابی تعمیرگاه", onClick: () => setSheet("maps") });
   if (rows.length === 0) return null;
   return (
     <>

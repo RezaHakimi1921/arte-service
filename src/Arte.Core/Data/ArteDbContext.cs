@@ -671,7 +671,7 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
         b.Entity<Case>().Property(x => x.MotorType).HasMaxLength(20);
 
         b.Entity<Tenant>().Property(x => x.TrackShowPhone).HasDefaultValue(true);
-        foreach (var f in new[] { nameof(Tenant.InstagramId), nameof(Tenant.MapNeshanUrl), nameof(Tenant.MapGoogleUrl), nameof(Tenant.MapWazeUrl), nameof(Tenant.MapBaladUrl) })
+        foreach (var f in new[] { nameof(Tenant.InstagramId), nameof(Tenant.MapNeshanUrl), nameof(Tenant.MapGoogleUrl), nameof(Tenant.MapWazeUrl), nameof(Tenant.MapBaladUrl), nameof(Tenant.WebsiteUrl) })
             b.Entity<Tenant>().Property<string?>(f).HasMaxLength(f == nameof(Tenant.InstagramId) ? 60 : 300);
         b.Entity<Tenant>().Property(t => t.LogoPath).HasMaxLength(200);
         b.Entity<Payment>().HasIndex(x => x.TerminalId);
@@ -685,6 +685,8 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
             e.Property(x => x.CardNumber).HasMaxLength(16);
             e.Property(x => x.HolderName).HasMaxLength(80);
             e.Property(x => x.Bank).HasMaxLength(60);
+            e.Property(x => x.Sheba).HasMaxLength(26);
+            e.Property(x => x.ShowShebaOnTracking).HasDefaultValue(false);
         });
         b.Entity<CustomerReceipt>(e =>
         {

@@ -155,4 +155,40 @@ public sealed class WorkshopFinanceTests(ArteApiFactory api)
         shop = (await Json(await api.Client().GetAsync($"/api/v1/track/{code}"))).GetProperty("shop");
         Assert.Equal(JsonValueKind.Null, shop.GetProperty("phone").ValueKind);
     }
+
+    private const string ValidSheba = "IR000000000000000000000001";
+
+    [Fact]
+    public async Task Sheba_and_website_on_settings_appear_on_customer_pay_card_when_enabled()
+    {
+        var (owner, _) = await api.NewBusinessAsync();
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostAsJsonAsync("/api/v1/bank-cards", new
+        {
+            cardNumber = "6037997112345678",
+            holderName = "رضا",
+            sheba = "IR12bad",
+            showOnTracking = true,
+        })).StatusCode);
+
+        var card = (await Json(await owner.PostAsJsonAsync("/api/v1/bank-cards", new
+        {
+            cardNumber = "6037997112345678",
+            holderName = "رضا",
+            sheba = ValidSheba,
+            showOnTracking = true,
+            showShebaOnTracking = true,
+        }))).GetProperty("id").GetGuid();
+
+        (await owner.PutAsJsonAsync("/api/v1/settings/business", new { websiteUrl = "https://artepersia.com" })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutAsJsonAsync("/api/v1/settings/business", new { websiteUrl = "http://insecure.example.com" })).StatusCode);
+
+        var (_, code) = await OpenCase(owner);
+        var track = await Json(await api.Client().GetAsync($"/api/v1/track/{code}"));
+        Assert.Equal(ValidSheba, track.GetProperty("pay").GetProperty("card").GetProperty("sheba").GetString());
+        Assert.Equal("https://artepersia.com", track.GetProperty("shop").GetProperty("website").GetString());
+
+        (await owner.PatchAsJsonAsync($"/api/v1/bank-cards/{card}", new { showShebaOnTracking = false })).EnsureSuccessStatusCode();
+        track = await Json(await api.Client().GetAsync($"/api/v1/track/{code}"));
+        Assert.Equal(JsonValueKind.Null, track.GetProperty("pay").GetProperty("card").GetProperty("sheba").ValueKind);
+    }
 }

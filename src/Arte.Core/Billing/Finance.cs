@@ -25,6 +25,10 @@ public sealed class BankCard : ITenantOwned
     public string? Bank { get; set; }
     public bool IsActive { get; set; } = true;
     public bool ShowOnTracking { get; set; }
+    /// <summary>Iran IBAN: normalized IR + 24 digits (26 characters).</summary>
+    public string? Sheba { get; set; }
+    /// <summary>Show <see cref="Sheba"/> on the customer tracking pay card.</summary>
+    public bool ShowShebaOnTracking { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }
 
