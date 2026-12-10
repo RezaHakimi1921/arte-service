@@ -52,9 +52,10 @@ That file is not in the repository as of `main` `84da1b9` (no commit has ever ad
   (wait reason, parts supplier) stay `SheetOption`s; static vocabularies (brand, model) stay `Combobox`.
 - **Purchase price comes before sale price** in every form, and a shop item's purchase price may not exceed its sale
   price (checked inline on the client and enforced by the server). Customer-supplied parts are not checked.
-- Photos: `PhotoSection` on the case — pick **camera or gallery** (sheet; do not force `capture` alone, which blocks
-  the gallery on many phones); compressed to 1600px JPEG on the client; the stage is recorded with the photo, so no
-  extra workflow step is needed. Photos are served only through the authenticated API.
+- Photos: `PhotoSection` on the case — two actions only: **گرفتن عکس / فیلم** (`capture`) and **انتخاب از گالری**
+  (no `capture`; do not force capture alone, which blocks the gallery on many phones); compressed to 1600px JPEG on
+  the client; the stage is recorded with the photo, so no extra workflow step is needed. Photos are served only
+  through the authenticated API.
 - Never copy a competitor's wording or rules; take ideas, write our own.
 - **Loading is always visible**: every button that submits sets `disabled` + `aria-busy` while waiting (CSS draws a
   spinner) and says what it is doing («در حال ثبت پذیرش…»); every page or section that loads data shows a **skeleton**

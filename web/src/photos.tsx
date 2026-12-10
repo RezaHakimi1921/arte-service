@@ -71,11 +71,8 @@ export function PhotoSection({ caseId, photos, stageKey, canAdd, onChange, visib
   // Whether the next photos are shown on the customer's tracking page; starts from the business setting.
   const [share, setShare] = useState(visibleByDefault);
   const { notify } = useFeedback();
-  const photoCamera = useRef<HTMLInputElement>(null);
-  const photoGallery = useRef<HTMLInputElement>(null);
-  const videoCamera = useRef<HTMLInputElement>(null);
-  const videoGallery = useRef<HTMLInputElement>(null);
-  const [pickKind, setPickKind] = useState<"photo" | "video" | null>(null);
+  const cameraInput = useRef<HTMLInputElement>(null);
+  const galleryInput = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [viewing, setViewing] = useState<{ photo: CasePhoto; url: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -103,7 +100,7 @@ export function PhotoSection({ caseId, photos, stageKey, canAdd, onChange, visib
       notify(err instanceof ApiError ? err.message : "بارگذاری عکس انجام نشد", "error");
     } finally {
       setUploading(false);
-      for (const ref of [photoCamera, photoGallery, videoCamera, videoGallery]) {
+      for (const ref of [cameraInput, galleryInput]) {
         if (ref.current) ref.current.value = "";
       }
     }
@@ -144,12 +141,12 @@ export function PhotoSection({ caseId, photos, stageKey, canAdd, onChange, visib
   const addButtons = canAdd && (
     <div className={`photo-add-row${bare ? " stacked" : ""}`}>
       <button type="button" className={bare ? "secondary block case-step-cta" : undefined}
-        onClick={() => setPickKind("photo")} disabled={uploading} aria-busy={uploading}>
-        {uploading ? "در حال بارگذاری…" : "افزودن عکس"}
+        onClick={() => cameraInput.current?.click()} disabled={uploading} aria-busy={uploading}>
+        {uploading ? "در حال بارگذاری…" : "گرفتن عکس / فیلم"}
       </button>
       <button type="button" className={bare ? "secondary block case-step-cta" : undefined}
-        onClick={() => setPickKind("video")} disabled={uploading} aria-busy={uploading}>
-        {uploading ? "در حال بارگذاری…" : "افزودن فیلم"}
+        onClick={() => galleryInput.current?.click()} disabled={uploading} aria-busy={uploading}>
+        {uploading ? "در حال بارگذاری…" : "انتخاب از گالری"}
       </button>
     </div>
   );
@@ -173,10 +170,8 @@ export function PhotoSection({ caseId, photos, stageKey, canAdd, onChange, visib
         </div>
       )}
       {bare && addButtons}
-      <input ref={photoCamera} type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => { void upload(e.target.files); setPickKind(null); }} />
-      <input ref={photoGallery} type="file" accept="image/*" multiple hidden onChange={(e) => { void upload(e.target.files); setPickKind(null); }} />
-      <input ref={videoCamera} type="file" accept="video/*" capture="environment" multiple hidden onChange={(e) => { void upload(e.target.files); setPickKind(null); }} />
-      <input ref={videoGallery} type="file" accept="video/*" multiple hidden onChange={(e) => { void upload(e.target.files); setPickKind(null); }} />
+      <input ref={cameraInput} type="file" accept="image/*,video/*" capture="environment" multiple hidden onChange={(e) => { void upload(e.target.files); }} />
+      <input ref={galleryInput} type="file" accept="image/*,video/*" multiple hidden onChange={(e) => { void upload(e.target.files); }} />
       {canAdd && (
         <label className="photo-share">
           <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} />
@@ -191,32 +186,6 @@ export function PhotoSection({ caseId, photos, stageKey, canAdd, onChange, visib
       ) : (
         !hint && <p className="muted small">هنوز عکسی ثبت نشده است.</p>
       )}
-      <BottomSheet
-        open={pickKind != null}
-        title={pickKind === "video" ? "افزودن فیلم" : "افزودن عکس"}
-        onClose={() => setPickKind(null)}
-      >
-        <SheetOption
-          label="دوربین"
-          hint={pickKind === "video" ? "ضبط فیلم جدید" : "گرفتن عکس جدید"}
-          disabled={uploading}
-          onClick={() => {
-            const el = pickKind === "video" ? videoCamera.current : photoCamera.current;
-            setPickKind(null);
-            el?.click();
-          }}
-        />
-        <SheetOption
-          label="از گالری"
-          hint={pickKind === "video" ? "انتخاب فیلم ذخیره‌شده" : "انتخاب عکس ذخیره‌شده"}
-          disabled={uploading}
-          onClick={() => {
-            const el = pickKind === "video" ? videoGallery.current : photoGallery.current;
-            setPickKind(null);
-            el?.click();
-          }}
-        />
-      </BottomSheet>
       <BottomSheet open={!!viewing} title={viewing ? `عکس ${STAGE_HINT[viewing.photo.stageKey] ?? ""}` : "عکس"} onClose={() => setViewing(null)}>
         {viewing && (
           <>
