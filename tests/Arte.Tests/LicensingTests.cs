@@ -171,10 +171,11 @@ public sealed class LicensingTests(ArteApiFactory api)
         var end = granted.GetProperty("endsAt").GetDateTimeOffset();
         Assert.InRange(start, before.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(1));
         Assert.True(end < before.AddYears(2));
-        Assert.Equal(start.AddMonths(1), end);
+        // JSON round-trip can shift sub-microsecond ticks; compare within 1 ms.
+        Assert.True(Math.Abs((end - start.AddMonths(1)).TotalMilliseconds) < 1);
 
         var gift = await Json(await admin.PostAsJsonAsync($"/api/v1/admin/businesses/{tenantId}/licenses", new { kind = "gift", days = 7 }));
-        Assert.Equal(end.AddDays(7), gift.GetProperty("endsAt").GetDateTimeOffset());
+        Assert.True(Math.Abs((gift.GetProperty("endsAt").GetDateTimeOffset() - end.AddDays(7)).TotalMilliseconds) < 1);
 
         var bad = await admin.PostAsJsonAsync($"/api/v1/admin/businesses/{tenantId}/licenses", new { kind = "paid" });
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
