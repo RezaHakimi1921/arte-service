@@ -795,6 +795,18 @@ button.secondary { background: var(--accent-soft); color: var(--accent); border-
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
+.case-action-rail.compact {
+  gap: var(--sp-1-5);
+  margin-bottom: var(--sp-3);
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.case-action-rail.compact .primary,
+.case-action-rail.compact .secondary {
+  min-height: 48px;
+}
 .case-action-title {
   margin: 0;
   font-size: var(--t-md);
@@ -1371,6 +1383,18 @@ details.inv-section > summary.inv-section-head::-webkit-details-marker { display
   background: var(--accent-soft);
   color: var(--accent);
 }
+.case-action-rail.compact .case-action-rail-icon { display: none; }
+.inv-section-head.tight {
+  margin-bottom: var(--sp-2);
+  padding: 0;
+}
+.inv-section-head.tight .inv-section-title {
+  margin: 0;
+  font-size: var(--t-sm);
+}
+.svc-items-block .inv-items { margin-top: var(--sp-1); }
+.svc-items-block .inv-item { cursor: default; }
+.svc-items-block .inv-actions { margin-top: var(--sp-2); }
 .photos-bare { display: flex; flex-direction: column; gap: var(--sp-3); }
 .photos-bare .photo-grid { margin-top: var(--sp-0-5); }
 .photo-add-row { display: flex; flex-wrap: wrap; gap: var(--sp-1-5); align-items: center; }
@@ -2082,6 +2106,7 @@ a.button.primary { background: var(--accent); color: var(--on-brand); }
   position: relative;
   display: flex;
   flex-direction: column;
+  align-items: center;
   min-height: 100dvh;
   padding: clamp(34px, 5vw, 68px);
   overflow: hidden;
@@ -2113,7 +2138,8 @@ a.button.primary { background: var(--accent); color: var(--on-brand); }
 }
 .lg-story-top .lg-logo { color: #173474; background: #ffffff; }
 .lg-logo svg { width: 30px; height: 30px; }
-.lg-story-copy { margin: auto 0 7vh; max-width: 580px; width: 100%; text-align: center; }
+.lg-story-top, .lg-story-foot { width: 100%; max-width: 560px; }
+.lg-story-copy { margin: auto 0 7vh; max-width: 580px; width: 100%; text-align: center; margin-inline: auto; }
 .lg-story-copy .lg-eyebrow { justify-content: center; }
 .lg-eyebrow { display: inline-flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-6); color: var(--on-brand-muted); font-size: var(--t-sm); font-weight: 400; }
 .lg-status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--on-brand-good); box-shadow: 0 0 0 5px rgba(114, 229, 154, 0.12); }
@@ -3031,11 +3057,12 @@ a.lg-text { display: inline-flex; align-items: center; text-decoration: none; }
   .lg-hero-copy { padding-bottom: var(--sp-3); }
 }
 
-/* Desktop sign-in: the story (headline + workflow card) sits in the middle, level with the form on the left. */
+/* Desktop sign-in: story column stays centered in its pane (also when zoomed out). */
 @media (min-width: 961px) {
-  .lg-story-copy { margin: auto 0 var(--sp-8); }
-  .lg-workflow { margin-bottom: auto; }
-  .lg-story-foot { margin-top: var(--sp-8); }
+  .lg-story { justify-content: center; }
+  .lg-story-copy { margin: 0 0 var(--sp-8); margin-inline: auto; }
+  .lg-workflow { margin: 0 auto auto; }
+  .lg-story-foot { margin-top: var(--sp-8); margin-inline: auto; text-align: center; }
 }
 
 /* ═══ New home and case list (from the Case_home design): responsive, with a side menu on desktop ═══ */
