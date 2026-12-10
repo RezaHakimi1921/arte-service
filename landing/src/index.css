@@ -281,8 +281,8 @@ footer { padding: 3rem 0 6rem; background: #fff; }
   .header-nav a { padding: .7rem .8rem; }.menu-button { display: none; }.login-link { display: block; }
   .hero { min-height: 50rem; padding: 10rem 0 0; }
   .hero-grid { grid-template-columns: .92fr 1.08fr; align-items: center; gap: 2rem; min-height: 35rem; }
-  .hero-copy { text-align: right; }.hero h1 strong { margin-right: 0; }.hero-subtitle { margin-right: 0; }
-  .hero-actions { justify-content: flex-start; }.hero-proof { justify-content: flex-start; }
+  .hero-copy { text-align: center; }.hero h1 { text-align: center; }.hero-subtitle { margin-inline: auto; }
+  .hero-actions { justify-content: center; }.hero-proof { justify-content: center; }
   .hero-visual { min-height: 35rem; }.dashboard-float { width: 19rem; }.hero-mechanic { right: calc(50% - 14rem); width: 10.5rem; }.note-one { left: calc(50% - 13.5rem); }.note-two { right: calc(50% - 12rem); }
   .hero-brands { margin-top: 1rem; padding: 1.1rem 0; border-top: 1px solid var(--line); }.hero-brands span { width: auto; margin-left: 1rem; }
   .problem-grid { grid-template-columns: 1fr 1fr; gap: 6rem; }.paper-scene { min-height: 25rem; }.paper-one { right: 2rem; }.paper-two { left: 2rem; }.paper-three { right: 4rem; }

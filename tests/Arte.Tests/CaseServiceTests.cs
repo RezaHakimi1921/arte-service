@@ -4,6 +4,7 @@ using System.Text.Json;
 using Arte.Core.Billing;
 using Arte.Core.Cases;
 using Arte.Core.Data;
+using Arte.Core.Surveys;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -528,6 +529,65 @@ public sealed class CaseServiceTests(ArteApiFactory api)
         Assert.True(brakes.GetProperty("summaryOnly").GetBoolean());
         Assert.False(brakes.TryGetProperty("agreedPriceRials", out _));
         Assert.False(brakes.TryGetProperty("checklist", out _));
+    }
+
+    [Fact]
+    public async Task Assigned_technician_sees_price_but_only_manager_can_patch_it()
+    {
+        var (owner, tenantId) = await api.NewBusinessAsync();
+        var (caseId, detail) = await OpenCase(owner, ["روغن"]);
+        var oil = ServiceId(detail, "روغن");
+        await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}", new { agreedPriceRials = 1_500_000 });
+
+        var mobile = ArteApiFactory.NewMobile();
+        var techMemId = (await Json(await owner.PostAsJsonAsync("/api/v1/staff", new { mobile, role = "technician", displayName = "مکانیک" })))
+            .GetProperty("id").GetGuid();
+        (await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}/assign", new { membershipIds = new[] { techMemId } }))
+            .EnsureSuccessStatusCode();
+
+        var (tech, _) = await api.LoginAsync(mobile);
+        await ArteApiFactory.SelectAsync(tech, tenantId);
+        var oilAccess = (await Json(await tech.GetAsync($"/api/v1/cases/{caseId}/services/{oil}")))
+            .GetProperty("access");
+        Assert.True(oilAccess.GetProperty("canSeePrice").GetBoolean());
+        Assert.False(oilAccess.GetProperty("canEditPrice").GetBoolean());
+
+        var patch = await tech.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}", new { agreedPriceRials = 2_000_000 });
+        Assert.Equal(HttpStatusCode.Forbidden, patch.StatusCode);
+
+        (await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}", new { agreedPriceRials = 2_000_000 }))
+            .EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task Service_assign_creates_notification_and_case_list_tag()
+    {
+        var (owner, tenantId) = await api.NewBusinessAsync();
+        var (caseId, detail) = await OpenCase(owner, ["روغن"]);
+        var oil = ServiceId(detail, "روغن");
+        var mobile = ArteApiFactory.NewMobile();
+        var techMemId = (await Json(await owner.PostAsJsonAsync("/api/v1/staff", new { mobile, role = "technician", displayName = "تکنسین" })))
+            .GetProperty("id").GetGuid();
+
+        (await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}/assign", new { membershipIds = new[] { techMemId } }))
+            .EnsureSuccessStatusCode();
+
+        await using (var scope = api.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<Arte.Core.Tenancy.TenantContext>().Set(tenantId);
+            var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+            Assert.Equal(1, await db.Notifications.CountAsync(n => n.CaseId == caseId && n.Type == NotificationTypes.ServiceAssigned));
+            Assert.Equal(1, await db.NotificationRecipients.CountAsync(r => r.MembershipId == techMemId && r.ReadAt == null));
+        }
+
+        var (tech, _) = await api.LoginAsync(mobile);
+        await ArteApiFactory.SelectAsync(tech, tenantId);
+        var row = Assert.Single((await Json(await tech.GetAsync("/api/v1/cases?mine=true"))).EnumerateArray());
+        Assert.True(row.GetProperty("hasNewService").GetBoolean());
+
+        await Json(await tech.GetAsync($"/api/v1/cases/{caseId}"));
+        row = Assert.Single((await Json(await tech.GetAsync("/api/v1/cases?mine=true"))).EnumerateArray());
+        Assert.False(row.GetProperty("hasNewService").GetBoolean());
     }
 
     [Fact]

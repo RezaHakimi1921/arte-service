@@ -844,6 +844,7 @@ button.secondary { background: var(--accent-soft); color: var(--accent); border-
   min-height: 48px;
 }
 .case-service-title { font-weight: 700; }
+.case-service-assignee { margin: var(--sp-1) 0 0; }
 .case-service-detail {
   margin-top: var(--sp-2);
   display: flex;
@@ -2926,7 +2927,7 @@ a.lg-text { display: inline-flex; align-items: center; text-decoration: none; }
     padding: max(16px, env(safe-area-inset-top, 0px)) 20px 0; border-radius: 0 0 var(--r-xl) var(--r-xl); color: var(--on-brand);
   background: var(--brand-hero);
 }
-.lg-hero-copy { display: flex; flex-direction: column; gap: var(--sp-1-5); padding-bottom: var(--sp-5); }
+.lg-hero-copy { display: flex; flex-direction: column; gap: var(--sp-1-5); padding-bottom: var(--sp-5); text-align: center; }
 .lg-hero-copy strong { font-size: var(--t-xl); font-weight: 700; }
 .lg-hero-copy strong span { color: #f0a15e; }
 .lg-hero-copy p { margin: 0; color: rgba(219, 230, 255, 0.85); font-size: var(--t-sm); line-height: 1.8; }
@@ -2986,7 +2987,7 @@ a.lg-text { display: inline-flex; align-items: center; text-decoration: none; }
 /* Phone login: the header already greets, so the form starts at its title and the page fits one screen. */
 @media (max-width: 960px) {
   .lg-hero { gap: var(--sp-1-5); }
-  .lg-hero-copy { padding-bottom: var(--sp-4); }
+  .lg-hero-copy { padding-bottom: var(--sp-4); text-align: center; }
   .lg-hero-copy strong { font-size: var(--t-lg); line-height: 1.7; }
   .lg-hero-copy p { font-size: var(--t-sm); line-height: 1.7; }
   .lg-hero-figure { width: 100px; }
@@ -3205,6 +3206,7 @@ a.lg-text { display: inline-flex; align-items: center; text-decoration: none; }
 .status-pill.stage-orange { color: var(--stage-orange); background: var(--warn-bg); }
 .status-pill.stage-red { color: var(--danger); background: var(--bad-bg); }
 .status-pill.stage-gray { color: var(--muted); background: var(--surface-2); }
+.status-pill.stage-info, .status-pill.stage-blue { color: var(--stage-blue); background: color-mix(in srgb, var(--stage-blue) 14%, transparent); }
 .status-pill.credit { color: var(--stage-orange); background: var(--warn-bg); }
 .case-card.cc h3 { margin: var(--sp-2) 0 0; overflow: hidden; font-size: var(--t-md); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .case-card.cc .plate, .case-card.cc .small-plate { margin-top: var(--sp-1-5); }

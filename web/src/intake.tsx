@@ -1,6 +1,6 @@
 import { clearDraft, isBlank, loadDraft, saveDraft } from "./draft";
 import { FuelGauge } from "./fuel";
-import { SelectField, SelectSheet } from "./sheet";
+import { BottomSheet, SelectField, SelectSheet, SheetOption } from "./sheet";
 import { ROLE_NAMES } from "./labels";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { compress } from "./photos";
@@ -140,8 +140,11 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
   // Photos taken at intake stay on the phone (already compressed) until the case exists, then are uploaded.
   const [shots, setShots] = useState<{ blob: Blob; url: string; video?: boolean }[]>([]);
   const [shotBusy, setShotBusy] = useState(false);
-  const shotInput = useRef<HTMLInputElement>(null);
-  const videoInput = useRef<HTMLInputElement>(null);
+  const shotCamera = useRef<HTMLInputElement>(null);
+  const shotGallery = useRef<HTMLInputElement>(null);
+  const videoCamera = useRef<HTMLInputElement>(null);
+  const videoGallery = useRef<HTMLInputElement>(null);
+  const [mediaPick, setMediaPick] = useState<"photo" | "video" | null>(null);
   useEffect(() => () => shots.forEach((x) => URL.revokeObjectURL(x.url)), []); // eslint-disable-line react-hooks/exhaustive-deps
   async function addShots(files: FileList | null) {
     if (!files || files.length === 0) return;
@@ -157,8 +160,9 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
       setShots((cur) => cur.concat(made).slice(0, 6));
     } finally {
       setShotBusy(false);
-      if (shotInput.current) shotInput.current.value = "";
-      if (videoInput.current) videoInput.current.value = "";
+      for (const ref of [shotCamera, shotGallery, videoCamera, videoGallery]) {
+        if (ref.current) ref.current.value = "";
+      }
     }
   }
   function dropShot(i: number) {
@@ -749,8 +753,10 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
       )}
 
       <Section icon="camera" title="عکس و فیلم وسیله (اختیاری)" badge={shots.length > 0 && <span className="badge good">{formatNumber(shots.length)} مورد</span>}>
-        <input ref={shotInput} type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => addShots(e.target.files)} />
-        <input ref={videoInput} type="file" accept="video/*" capture="environment" hidden onChange={(e) => addShots(e.target.files)} />
+        <input ref={shotCamera} type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => { void addShots(e.target.files); setMediaPick(null); }} />
+        <input ref={shotGallery} type="file" accept="image/*" multiple hidden onChange={(e) => { void addShots(e.target.files); setMediaPick(null); }} />
+        <input ref={videoCamera} type="file" accept="video/*" capture="environment" hidden onChange={(e) => { void addShots(e.target.files); setMediaPick(null); }} />
+        <input ref={videoGallery} type="file" accept="video/*" hidden onChange={(e) => { void addShots(e.target.files); setMediaPick(null); }} />
         {shots.length > 0 && (
           <div className="photo-grid">
             {shots.map((x, i) => (
@@ -763,15 +769,37 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
         )}
         {shots.length < 6 && (
           <div className="grid-2">
-            <button type="button" className="block secondary" onClick={() => shotInput.current?.click()} disabled={shotBusy || busy} aria-busy={shotBusy}>
+            <button type="button" className="block secondary" onClick={() => setMediaPick("photo")} disabled={shotBusy || busy} aria-busy={shotBusy}>
               {shotBusy ? "در حال آماده‌سازی…" : "عکس"}
             </button>
-            <button type="button" className="block secondary" onClick={() => videoInput.current?.click()} disabled={shotBusy || busy} aria-busy={shotBusy}>
+            <button type="button" className="block secondary" onClick={() => setMediaPick("video")} disabled={shotBusy || busy} aria-busy={shotBusy}>
               {shotBusy ? "در حال آماده‌سازی…" : "فیلم"}
             </button>
           </div>
         )}
         <p className="hint">وضعیت ظاهری هنگام تحویل؛ بعد از ثبت در پرونده می‌ماند. فیلم فقط برای کارگاه است.</p>
+        <BottomSheet open={mediaPick != null} title={mediaPick === "video" ? "افزودن فیلم" : "افزودن عکس"} onClose={() => setMediaPick(null)}>
+          <SheetOption
+            label="دوربین"
+            hint={mediaPick === "video" ? "ضبط فیلم جدید" : "گرفتن عکس جدید"}
+            disabled={shotBusy || busy}
+            onClick={() => {
+              const el = mediaPick === "video" ? videoCamera.current : shotCamera.current;
+              setMediaPick(null);
+              el?.click();
+            }}
+          />
+          <SheetOption
+            label="از گالری"
+            hint={mediaPick === "video" ? "انتخاب فیلم ذخیره‌شده" : "انتخاب عکس ذخیره‌شده"}
+            disabled={shotBusy || busy}
+            onClick={() => {
+              const el = mediaPick === "video" ? videoGallery.current : shotGallery.current;
+              setMediaPick(null);
+              el?.click();
+            }}
+          />
+        </BottomSheet>
       </Section>
       </>)}
       </>)}

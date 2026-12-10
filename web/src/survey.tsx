@@ -158,7 +158,7 @@ export function NotificationBell({ onOpenCase }: { onOpenCase: (caseId: string) 
       </button>
       <BottomSheet open={open} title="اعلان‌ها" onClose={() => setOpen(false)}>
         {!data ? <Skeleton variant="lines" count={3} /> : data.items.length === 0 ? (
-          <p className="muted">اعلانی ندارید. وقتی مشتری‌ها در نظرسنجی نظر بدهند، این‌جا می‌بینید.</p>
+          <p className="muted">اعلانی ندارید. سپردن خدمت جدید و نظر مشتریان این‌جا می‌آید.</p>
         ) : (
           <>
             {unread > 0 && <button type="button" className="link" onClick={() => read()}>همه را خوانده‌شده کن</button>}
