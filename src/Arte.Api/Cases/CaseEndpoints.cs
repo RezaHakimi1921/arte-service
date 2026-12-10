@@ -254,24 +254,24 @@ public static class CaseEndpoints
             c.Id, c.Number, c.TrackingCode, c.IsSample, c.Request, c.RequestedServices, c.ReportedProblems,
             RequestTypes = CaseRequestTypes.Effective(c.RequestTypes),
             c.FuelLevel, c.BodyStatus, c.BodyNotes,
-            Diagnosis = fullDetail ? c.Diagnosis : null,
+            Diagnosis = c.Diagnosis,
             c.OdometerKm,
             EstimatedAmountRials = seeMoney ? c.EstimatedAmountRials : null,
             c.PromisedAt,
-            c.CustodyStatus, Intake = fullDetail ? c.IntakeChecklist?.RootElement : null, c.Relation, c.WaitReason,
+            c.CustodyStatus, Intake = c.IntakeChecklist?.RootElement, c.Relation, c.WaitReason,
             c.MotorType,
-            Checklist = fullDetail ? await WorkshopEndpoints.ChecklistViewAsync(db, c.Id, ct) : Array.Empty<object>(),
-            Findings = fullDetail ? await WorkshopEndpoints.FindingsViewAsync(db, c.Id, ct) : Array.Empty<object>(),
+            Checklist = await WorkshopEndpoints.ChecklistViewAsync(db, c.Id, ct),
+            Findings = await WorkshopEndpoints.FindingsViewAsync(db, c.Id, ct),
             c.OpenedAt, c.StageEnteredAt, c.ClosedAt,
             Stage = new { stage.Id, stage.Key, stage.Name, stage.Category, stage.Color, stage.IsTerminal },
             Customer = customer,
             Asset = asset is null ? null : new { asset.Id, asset.Title, asset.Identifier, asset.Kind, Attributes = asset.Attributes?.RootElement },
             Assignee = assignee, ParentCase = parent,
             c.WarrantyUntil, CreditDueAt = seeMoney ? c.CreditDueAt : null,
-            c.ReturnMarkedAt, ReturnReason = fullDetail ? c.ReturnReason : null,
+            c.ReturnMarkedAt, ReturnReason = c.ReturnReason,
             Billing = seeMoney
                 ? await BillingEndpoints.MoneyView(db, c.Id, me, ct)
-                : MinimalBillingView(),
+                : await BuildTechnicianBillingAsync(db, c, me, ct),
             Services = await CaseServiceEndpoints.BuildServicesForCaseDetail(db, c, me, ct),
             ServicesProgressPercent = servicesAgg.ProgressPercent,
             ServicesSummary = new { Key = servicesAgg.SummaryKey, LabelFa = servicesAgg.SummaryLabelFa },
@@ -297,6 +297,7 @@ public static class CaseEndpoints
             CanEdit = CaseAccess.CanWorkOn(me, c) || me.Has(Permissions.CasesCreate),
             CanManage = me.Has(Permissions.CasesCreate),
             CanAssign = me.Has(Permissions.CasesAssign),
+            CanSeeTimeline = fullDetail,
             Timeline = timeline.Select(e => new { e.Id, e.Type, e.OccurredAt, Data = e.Data?.RootElement, e.Actor }),
             SmsNotice = smsNotice,
         };
@@ -318,7 +319,8 @@ public static class CaseEndpoints
             .OrderBy(x => x.Order).ToListAsync(ct);
         var stuck = await open.CountAsync(x => x.c.StageEnteredAt < stuckBefore && x.s.Category != StageCategories.Done, ct);
         var unassigned = await open.CountAsync(x => x.c.AssigneeId == null, ct);
-        var mine = await open.CountAsync(x => x.c.AssigneeId == m.Id, ct);
+        var myServiceCases = await CaseServiceAccess.ActiveAssignedCaseIdsAsync(db, m.Id, ct);
+        var mine = await open.CountAsync(x => x.c.AssigneeId == m.Id || myServiceCases.Contains(x.c.Id), ct);
         var deliveredToday = await (from c in cases join s in db.Stages on c.StageId equals s.Id
                                     where s.Key == "delivered" && c.ClosedAt >= startOfDay select c).CountAsync(ct);
         var openedToday = await cases.CountAsync(c => c.OpenedAt >= startOfDay, ct);
@@ -877,6 +879,7 @@ public static class CaseEndpoints
             })
             .Take(500).ToListAsync(ct);
 
+        var myServiceCases = await CaseServiceAccess.ActiveAssignedCaseIdsAsync(db, m.Id, ct);
         var totals = await BillingEndpoints.Totals(db, open.Select(o => o.Id).ToList(), ct);
         var openIds = open.Select(o => o.Id).ToList();
         var pendingReceipts = await db.CustomerReceipts.AsNoTracking()
@@ -895,7 +898,7 @@ public static class CaseEndpoints
             i.AssigneeName, i.StageEnteredAt, i.PromisedAt, i.Request, i.RequestedServices, i.ReportedProblems,
             RequestTypes = CaseRequestTypes.Effective(i.RequestTypes),
             i.WaitReason, i.OpenedAt,
-            Mine = i.AssigneeId == m.Id,
+            Mine = i.AssigneeId == m.Id || myServiceCases.Contains(i.Id),
             LastEvent = i.LastEvent == null ? null : new { i.LastEvent.Type, i.LastEvent.OccurredAt, Data = i.LastEvent.Data?.RootElement },
             Reasons = CaseAlerts.All(i.Stage.Category, i.AssigneeId, i.StageEnteredAt, i.PromisedAt, i.WaitReason, now, seeAll, i.Stage.Key),
             Alert = CaseAlerts.Primary(false, i.Stage.Category, i.AssigneeId, i.StageEnteredAt, i.PromisedAt, i.WaitReason, now),
@@ -955,6 +958,64 @@ public static class CaseEndpoints
             CommissionBase = assignee.CommissionBase,
             GrantedAt = now,
         });
+    }
+
+    private static async Task<object> BuildTechnicianBillingAsync(ArteDbContext db, Case c, Membership m, CancellationToken ct)
+    {
+        var assignedIds = await CaseServiceAccess.AssignedServiceIdsOnCaseAsync(db, m, c, ct);
+        if (assignedIds.Count == 0) return MinimalBillingView();
+
+        var services = await db.CaseServices.AsNoTracking()
+            .Where(s => s.CaseId == c.Id && assignedIds.Contains(s.Id) && s.Status != CaseServiceStatuses.Cancelled)
+            .OrderBy(s => s.SortOrder).ThenBy(s => s.CreatedAt)
+            .Select(s => new { s.Id, s.Title, s.AgreedPriceRials, s.Status })
+            .ToListAsync(ct);
+
+        var performers = await db.CaseServicePerformers.AsNoTracking()
+            .Where(p => assignedIds.Contains(p.CaseServiceId) && p.MembershipId == m.Id && p.VoidedAt == null)
+            .Select(p => new { p.CaseServiceId, p.ExpectedWageRials })
+            .ToListAsync(ct);
+        var wageByService = performers.ToDictionary(p => p.CaseServiceId, p => p.ExpectedWageRials);
+
+        var myServices = services.Select(s => new
+        {
+            s.Id,
+            s.Title,
+            s.AgreedPriceRials,
+            ExpectedWageRials = wageByService.TryGetValue(s.Id, out var w) ? (long?)w : null,
+            s.Status,
+        }).ToList();
+
+        // Agreed customer price of assigned services (not wage + price — wage is a share of that price).
+        var servicesRials = services.Sum(s => s.AgreedPriceRials);
+        var wageRials = performers.Sum(p => p.ExpectedWageRials);
+
+        return new
+        {
+            Items = Array.Empty<object>(),
+            Payments = Array.Empty<object>(),
+            Money = new
+            {
+                TotalRials = servicesRials,
+                PaidRials = 0L,
+                BalanceRials = 0L,
+                PartsRials = 0L,
+                LaborRials = wageRials,
+                ServicesRials = servicesRials,
+                DiscountRials = 0L,
+                SubtotalRials = servicesRials,
+                CostRials = (long?)null,
+                ProfitRials = (long?)null,
+                PendingProfitRials = (long?)null,
+            },
+            CanEditItems = false,
+            CanRecordPayments = false,
+            CanSeeCost = false,
+            MyServices = myServices,
+            RequireTransferReceipt = false,
+            Terminals = (object?)null,
+            Cards = (object?)null,
+        };
     }
 
     private static object MinimalBillingView() => new

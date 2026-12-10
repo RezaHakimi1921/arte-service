@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError } from "./api";
-import { BillingSection, CreditSheet, MoneyBar, MultiCatalogSheet, toman as tomanFmt, type Billing } from "./billing";
+import { BillingSection, CreditSheet, MoneyBar, MultiCatalogSheet, TechServiceBilling, toman as tomanFmt, type Billing } from "./billing";
 import { Badge, SectionHead, Skeleton, type Tone } from "./design";
 import { useFeedback } from "./feedback";
 import { MANUAL_WAIT_REASONS, PARTS_OPTIONS, WAIT_REASONS, actorText, caseCode, eventText, requestTypeLabel, statusText, type Alert } from "./labels";
@@ -48,6 +48,7 @@ type CaseDetailView = {
   assignee: { id: string; name: string } | null; parentCase: { id: string; number: number } | null;
   photos: CasePhoto[]; trackingCode: string | null; photosVisibleByDefault: boolean; isSample?: boolean;
   transitions: TransitionView[]; motorType?: string | null; checklist?: CaseChecklistRow[]; findings?: CaseFinding[]; canEdit: boolean; canManage: boolean; canAssign: boolean; timeline: TimelineEntry[];
+  canSeeTimeline?: boolean;
   billing: Billing; warrantyUntil: string | null; creditDueAt: string | null;
   pendingReceipts?: number;
   returnMarkedAt?: string | null; returnReason?: string | null;
@@ -57,7 +58,7 @@ type CaseDetailView = {
   servicesProgressPercent?: number;
   /** Display-only summary from service statuses — not Case.Stage. */
   servicesSummary?: { key: string; labelFa: string } | null;
-  serviceAccess?: { canManageServices: boolean; isCoordinator: boolean };
+  serviceAccess?: { canManageServices: boolean; isCoordinator: boolean; limitedDetail?: boolean };
 };
 type CaseServiceAccessFlags = {
   membershipId?: string;
@@ -418,6 +419,9 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
     if (focusSurvey) setTab("overview");
   }, [focusSurvey]);
   useEffect(() => {
+    if (c && c.canSeeTimeline === false && tab === "timeline") setTab("overview");
+  }, [c, tab]);
+  useEffect(() => {
     if (c?.canAssign && staff.length === 0) api<Assignable[]>("/api/v1/staff/assignable").then(setStaff).catch(() => {});
   }, [c?.canAssign, staff.length]);
 
@@ -619,7 +623,7 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
         {([
           ["overview", "نمای کلی", IconGrid, false] as const,
           ["invoice", "صورتحساب", IconReceipt, (c.pendingReceipts ?? 0) > 0] as const,
-          ["timeline", "تاریخچه", IconClock, false] as const,
+          ...(c.canSeeTimeline !== false ? [["timeline", "تاریخچه", IconClock, false] as const] : []),
         ]).map(([key, label, Icon, alert]) => (
           <button
             key={key}
@@ -827,24 +831,30 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
 
       {tab === "invoice" && (
         <div className="case-tab-panel" role="tabpanel" id="case-panel-invoice" aria-labelledby="case-tab-invoice">
-          {/* مانده فقط در هیرو است — اینجا تکرار نشود (arte-no-duplicate-ui). */}
-          <BillingSection caseId={c.id} billing={c.billing} canAssignLabor={c.canAssign} paySignal={paySignal} vehicleKind={c.asset?.kind ?? null}
-            caseAssigneeId={c.assignee?.id} canCompensate={c.canManage}
-            services={(c.services ?? []).filter((s) => !s.summaryOnly && s.status !== "cancelled").map((s) => ({ id: s.id, title: s.title }))}
-            onChange={(b) => { setC({ ...c, billing: b }); load(); }} />
-          {c.billing.canRecordPayments && (
-            <CustomerReceipts
-              caseId={c.id}
-              balanceRials={c.billing.money.balanceRials}
-              totalRials={c.billing.money.totalRials}
-              onChange={load}
-            />
+          {c.billing.myServices ? (
+            <TechServiceBilling services={c.billing.myServices} />
+          ) : (
+            <>
+              {/* مانده فقط در هیرو است — اینجا تکرار نشود (arte-no-duplicate-ui). */}
+              <BillingSection caseId={c.id} billing={c.billing} canAssignLabor={c.canAssign} paySignal={paySignal} vehicleKind={c.asset?.kind ?? null}
+                caseAssigneeId={c.assignee?.id} canCompensate={c.canManage}
+                services={(c.services ?? []).filter((s) => !s.summaryOnly && s.status !== "cancelled").map((s) => ({ id: s.id, title: s.title }))}
+                onChange={(b) => { setC({ ...c, billing: b }); load(); }} />
+              {c.billing.canRecordPayments && (
+                <CustomerReceipts
+                  caseId={c.id}
+                  balanceRials={c.billing.money.balanceRials}
+                  totalRials={c.billing.money.totalRials}
+                  onChange={load}
+                />
+              )}
+              <CustomerDamageSection caseId={c.id} canManage={c.canManage} caseAssigneeId={c.assignee?.id} onChanged={load} />
+            </>
           )}
-          <CustomerDamageSection caseId={c.id} canManage={c.canManage} caseAssigneeId={c.assignee?.id} onChanged={load} />
         </div>
       )}
 
-      {tab === "timeline" && (
+      {tab === "timeline" && c.canSeeTimeline !== false && (
         <div className="case-tab-panel" role="tabpanel" id="case-panel-timeline" aria-labelledby="case-tab-timeline" data-tour="timeline">
           {(() => {
             const historyEvents = c.timeline.filter((e) => e.type !== "customer.sms" && e.type !== "staff.sms");
@@ -1288,6 +1298,8 @@ function CaseServicesBlock({
   const [newTitle, setNewTitle] = useState("");
   const [newPrice, setNewPrice] = useState("");
   const [workNote, setWorkNote] = useState("");
+  const [myNote, setMyNote] = useState("");
+  const [noteBusy, setNoteBusy] = useState(false);
 
   const loadDetail = async (serviceId: string) => {
     setDetailBusy(true);
@@ -1295,6 +1307,8 @@ function CaseServicesBlock({
       const d = await api<CaseServiceDetail>(`/api/v1/cases/${caseId}/services/${serviceId}`);
       setDetail(d);
       setPriceDigits(d.agreedPriceRials != null ? String(Math.round(d.agreedPriceRials / 10)) : "");
+      const mine = (d.performers ?? []).find((p) => p.isActive && p.membershipId === d.access.membershipId);
+      setMyNote(mine?.workNote ?? "");
     } catch {
       setDetail(null);
     } finally {
@@ -1448,6 +1462,23 @@ function CaseServicesBlock({
                         ))}
                       </ul>
                     )}
+                    {d.access.canWork && (
+                      <Field label="یادداشت خدمت (اختیاری)">
+                        <textarea value={myNote} onChange={(e) => setMyNote(e.target.value)} maxLength={500} rows={2}
+                          placeholder="نکته‌ای دربارهٔ همین خدمت برای خودتان یا مسئول…" />
+                        <button type="button" className="secondary block" disabled={busy || noteBusy} aria-busy={noteBusy}
+                          onClick={() => {
+                            setNoteBusy(true);
+                            void act(
+                              () => api(`/api/v1/cases/${caseId}/services/${s.id}/my-note`, { method: "PUT", body: { workNote: myNote.trim() || null } }),
+                              "یادداشت خدمت ذخیره شد",
+                              () => { void loadDetail(s.id); },
+                            ).finally(() => setNoteBusy(false));
+                          }}>
+                          {noteBusy ? "در حال ذخیره…" : "ذخیره یادداشت"}
+                        </button>
+                      </Field>
+                    )}
                     <div className="actions tight">
                       {d.access.canWork && (d.status === "registered" || d.status === "ready") && (
                         <button type="button" className="primary" disabled={busy} aria-busy={busy} onClick={() => setStatus(s.id, "in_progress")}>شروع کار</button>
@@ -1463,10 +1494,10 @@ function CaseServicesBlock({
                       )}
                       {d.access.canAssign && (
                         <button type="button" className="secondary" disabled={busy} onClick={() => setSheet("assign")}>
-                          {(s.activeAssignees?.length ?? 0) > 0 ? "تغییر مسئول" : "سپردن به…"}
+                          {(s.activeAssignees?.length ?? 0) > 0 ? "تغییر مسئول انجام" : "سپردن مسئول انجام…"}
                         </button>
                       )}
-                      {(d.access.canRecordPerformer || d.access.canRecordSelf) && (
+                      {d.access.canRecordPerformer && (
                         <button type="button" className="secondary" disabled={busy} onClick={() => { setWorkNote(""); setSheet("performer"); }}>ثبت انجام‌دهنده</button>
                       )}
                     </div>
@@ -1575,15 +1606,12 @@ function CaseServicesBlock({
       />
 
       <BottomSheet open={sheet === "performer" && !!openId} title="ثبت انجام‌دهنده" onClose={() => setSheet(null)}>
-        <p className="muted small">مسئول کسی است که کار به او سپرده شده؛ انجام‌دهنده کسی است که کار را واقعاً انجام داده.</p>
+        <p className="muted small">برای مسئول فروشگاه: اگر انجام‌دهنده با مسئول فرق دارد اینجا ثبت کنید. خودِ تکنسین با «شروع کار» به‌عنوان انجام‌دهنده ثبت می‌شود.</p>
         <Field label="یادداشت کار (اختیاری)">
           <input value={workNote} onChange={(e) => setWorkNote(e.target.value)} maxLength={500} />
         </Field>
         <div className="sheet-options">
-          {(detail?.access.canRecordSelf
-            ? staff.filter((s) => s.id === detail.access.membershipId)
-            : staff
-          ).map((s) => (
+          {staff.map((s) => (
             <SheetOption
               key={s.id}
               label={s.name}

@@ -22,6 +22,7 @@ public static class CaseServiceEndpoints
     public sealed record ServiceStatus(string? Status, string? Reason, uint? Version, string? ItemsAction = null);
     public sealed record RestoreService(uint? Version);
     public sealed record RecordPerformer(Guid MembershipId, string? WorkNote);
+    public sealed record MyServiceNote(string? WorkNote);
     public sealed record VoidPerformer(string? Reason);
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -41,6 +42,7 @@ public static class CaseServiceEndpoints
         g.MapPost("/{serviceId:guid}/status", SetStatusAsync);
         g.MapPost("/{serviceId:guid}/restore", RestoreAsync);
         g.MapPost("/{serviceId:guid}/performers", RecordPerformerAsync);
+        g.MapPut("/{serviceId:guid}/my-note", SetMyNoteAsync);
         g.MapPost("/{serviceId:guid}/performers/{performerId:guid}/void", VoidPerformerAsync);
 
         app.MapWarrantyPay();
@@ -403,6 +405,9 @@ public static class CaseServiceEndpoints
         var type = status == CaseServiceStatuses.Cancelled ? CaseServiceEventTypes.Cancelled : CaseServiceEventTypes.StatusChanged;
         AddServiceEvent(db, c, svc, type, me.RequiredUserId, now, new { From = from, To = status, Reason = reason });
 
+        if (status == CaseServiceStatuses.InProgress && hasAssign)
+            await TryEnsureActivePerformerAsync(db, c, svc, m.Id, me.RequiredUserId, workNote: null, now, ct);
+
         return await SaveServiceOr409(db, ct, async () => Results.Ok(await BuildServiceDetail(db, c, svc, m, hasAssign, ct)));
     }
 
@@ -466,14 +471,10 @@ public static class CaseServiceEndpoints
         var c = await FindCaseAsync(db, caseId, false, ct);
         if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, m, c, ct)) return Results.NotFound();
 
-        var hasAssign = await CaseServiceAccess.HasActiveAssignmentOnServiceAsync(db, m.Id, serviceId, ct);
-        var self = req.MembershipId == m.Id;
-        var allowed = CaseServiceAccess.CanManageOnCase(m, c)
-            || (self && CaseServiceAccess.CanWorkOnService(m, c, hasAssign));
-        if (!allowed)
+        if (!CaseServiceAccess.CanManageOnCase(m, c))
         {
-            // A technician must not learn about services they cannot see.
             var exists = await db.CaseServices.AsNoTracking().AnyAsync(s => s.Id == serviceId && s.CaseId == caseId, ct);
+            var hasAssign = await CaseServiceAccess.HasActiveAssignmentOnServiceAsync(db, m.Id, serviceId, ct);
             return exists && CaseServiceAccess.CanSeeService(m, c, hasAssign)
                 ? Results.Problem(statusCode: 403, title: "اجازه ثبت انجام‌دهنده را ندارید.")
                 : Results.NotFound();
@@ -527,6 +528,44 @@ public static class CaseServiceEndpoints
             return Results.Created($"/api/v1/cases/{caseId}/services/{serviceId}/performers/{row.Id}",
                 new { row.Id, row.MembershipId, row.WorkNote, row.RecordedAt, row.ExpectedWageRials });
         });
+    }
+
+    private static async Task<IResult> SetMyNoteAsync(Guid caseId, Guid serviceId, MyServiceNote req, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct)
+    {
+        var m = me.RequiredMembership;
+        var c = await FindCaseAsync(db, caseId, true, ct);
+        if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, m, c, ct)) return Results.NotFound();
+        var hasAssign = await CaseServiceAccess.HasActiveAssignmentOnServiceAsync(db, m.Id, serviceId, ct);
+        if (!CaseServiceAccess.CanWorkOnService(m, c, hasAssign))
+        {
+            var exists = await db.CaseServices.AsNoTracking().AnyAsync(s => s.Id == serviceId && s.CaseId == caseId, ct);
+            return exists && CaseServiceAccess.CanSeeService(m, c, hasAssign)
+                ? Results.Problem(statusCode: 403, title: "اجازه ثبت یادداشت این خدمت را ندارید.")
+                : Results.NotFound();
+        }
+        if (req.WorkNote is { Length: > 500 })
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["workNote"] = ["حداکثر ۵۰۰ حرف."] });
+
+        var svc = await db.CaseServices.SingleOrDefaultAsync(s => s.Id == serviceId && s.CaseId == caseId, ct);
+        if (svc is null) return Results.NotFound();
+
+        var now = clock.UtcNow;
+        var performer = await db.CaseServicePerformers
+            .SingleOrDefaultAsync(p => p.CaseServiceId == serviceId && p.MembershipId == m.Id && p.VoidedAt == null, ct);
+        if (performer is null)
+        {
+            if (!await TryEnsureActivePerformerAsync(db, c, svc, m.Id, me.RequiredUserId, req.WorkNote, now, ct))
+                return Results.Problem(statusCode: 409, title: "ثبت یادداشت بدون شروع کار ممکن نیست.");
+            performer = await db.CaseServicePerformers
+                .SingleAsync(p => p.CaseServiceId == serviceId && p.MembershipId == m.Id && p.VoidedAt == null, ct);
+        }
+        else
+        {
+            performer.WorkNote = NullIfEmpty(req.WorkNote);
+            svc.UpdatedAt = now;
+        }
+
+        return await SaveServiceOr409(db, ct, () => Task.FromResult<IResult>(Results.Ok(new { performer.WorkNote })));
     }
 
     private static async Task<IResult> VoidPerformerAsync(Guid caseId, Guid serviceId, Guid performerId, VoidPerformer req,
@@ -695,7 +734,7 @@ public static class CaseServiceEndpoints
             CanSeePrice = summaryOnly ? false : CaseServiceAccess.CanSeeServicePrice(m, c, hasAssign),
             CanEditPrice = !summaryOnly && (manage || (work && hasAssign && open)),
             CanRecordPerformer = manage,
-            CanRecordSelf = !manage && work && hasAssign,
+            CanRecordSelf = false,
             CanSeeAllWages = seeAllWages,
             CanSeeOwnExpectedWage = seeAllWages || (hasAssign && work),
         };
@@ -747,6 +786,40 @@ public static class CaseServiceEndpoints
             : db.Memberships.AsNoTracking().Where(m => ids.Contains(m.Id))
                 .Select(m => new { m.Id, Name = m.DisplayName ?? m.User!.Mobile })
                 .ToDictionaryAsync(x => x.Id, x => x.Name, ct);
+
+    /// <summary>Creates an active performer row when missing; skipped on duplicate, delivery grant, or wage cap.</summary>
+    internal static async Task<bool> TryEnsureActivePerformerAsync(ArteDbContext db, Case c, CaseService svc, Guid membershipId,
+        Guid recordedBy, string? workNote, DateTimeOffset now, CancellationToken ct)
+    {
+        if (await db.CaseServicePerformers.AnyAsync(p => p.CaseServiceId == svc.Id && p.MembershipId == membershipId && p.VoidedAt == null, ct))
+            return true;
+        if (await db.CaseServiceWageGrants.AnyAsync(g => g.CaseServiceId == svc.Id, ct))
+            return false;
+
+        var member = await db.Memberships.AsNoTracking().SingleOrDefaultAsync(x => x.Id == membershipId && x.IsActive, ct);
+        if (member is null) return false;
+
+        var items = await db.CaseItems.AsNoTracking().Where(i => i.CaseServiceId == svc.Id).ToListAsync(ct);
+        var terms = await CaseServicePay.ResolveTermsAsync(db, member, svc.CatalogKey, ct);
+        var pay = Commission.ForService(items, svc.AgreedPriceRials, terms);
+        var allocated = await CaseServiceWages.ActiveWageSumAsync(db, svc.Id, null, ct);
+        var cap = CaseServiceWages.CapRials(svc, items);
+        if (allocated + pay.CommissionRials > cap)
+            return false;
+
+        db.CaseServicePerformers.Add(new CaseServicePerformer
+        {
+            TenantId = c.TenantId, CaseServiceId = svc.Id, MembershipId = membershipId,
+            WorkNote = NullIfEmpty(workNote), RecordedAt = now, RecordedBy = recordedBy,
+            WageBaseRials = pay.BaseRials, ExpectedWageRials = pay.CommissionRials,
+            CommissionType = terms.Type, CommissionPercent = terms.Percent,
+            CommissionFixedRials = terms.FixedRials, CommissionBase = terms.Base,
+        });
+        svc.UpdatedAt = now;
+        AddServiceEvent(db, c, svc, CaseServiceEventTypes.PerformerRecorded, recordedBy, now,
+            new { MembershipId = membershipId, WorkNote = workNote });
+        return true;
+    }
 
     internal static void AddServiceEvent(ArteDbContext db, Case c, CaseService svc, string type, Guid actor, DateTimeOffset at, object data) =>
         db.CaseServiceEvents.Add(new CaseServiceEvent
