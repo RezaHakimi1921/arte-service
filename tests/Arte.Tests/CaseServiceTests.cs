@@ -510,15 +510,20 @@ public sealed class CaseServiceTests(ArteApiFactory api)
         var view = await Json(await tech.GetAsync($"/api/v1/cases/{caseId}"));
 
         Assert.True(view.GetProperty("serviceAccess").GetProperty("limitedDetail").GetBoolean());
+        Assert.False(view.GetProperty("canSeeTimeline").GetBoolean());
         Assert.Empty(view.GetProperty("timeline").EnumerateArray());
-        Assert.Equal(0, view.GetProperty("billing").GetProperty("money").GetProperty("totalRials").GetInt64());
+        Assert.Equal(1_500_000, view.GetProperty("billing").GetProperty("money").GetProperty("totalRials").GetInt64());
         Assert.Empty(view.GetProperty("billing").GetProperty("payments").EnumerateArray());
+        var mySvc = Assert.Single(view.GetProperty("billing").GetProperty("myServices").EnumerateArray());
+        Assert.Equal("روغن", mySvc.GetProperty("title").GetString());
+        Assert.Equal(1_500_000, mySvc.GetProperty("agreedPriceRials").GetInt64());
         Assert.Equal(0, view.GetProperty("pendingReceipts").GetInt32());
         Assert.False(view.TryGetProperty("estimatedAmountRials", out var est) && est.ValueKind is JsonValueKind.Number);
 
         var oilRow = view.GetProperty("services").EnumerateArray().Single(s => s.GetProperty("title").GetString() == "روغن");
         Assert.False(oilRow.TryGetProperty("summaryOnly", out _));
         Assert.Equal(1_500_000, oilRow.GetProperty("agreedPriceRials").GetInt64());
+        Assert.False(oilRow.GetProperty("access").GetProperty("canRecordSelf").GetBoolean());
         var brakes = view.GetProperty("services").EnumerateArray().Single(s => s.GetProperty("title").GetString() == "ترمز");
         Assert.True(brakes.GetProperty("summaryOnly").GetBoolean());
         Assert.False(brakes.TryGetProperty("agreedPriceRials", out _));
@@ -913,6 +918,108 @@ public sealed class CaseServiceTests(ArteApiFactory api)
         var track = await Json(await api.Client().GetAsync($"/api/v1/track/{code}"));
         Assert.Equal(2_500_000, track.GetProperty("money").GetProperty("totalRials").GetInt64());
         Assert.Equal("روغن", track.GetProperty("items").EnumerateArray().Single().GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task Service_assigned_only_appears_in_mine_list_and_inbox()
+    {
+        var (owner, tenantId) = await api.NewBusinessAsync();
+        var (caseId, detail) = await OpenCase(owner, ["روغن"]);
+        var oil = ServiceId(detail, "روغن");
+        var mobile = ArteApiFactory.NewMobile();
+        var techId = (await Json(await owner.PostAsJsonAsync("/api/v1/staff", new { mobile, role = "technician" }))).GetProperty("id").GetGuid();
+        (await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}/assign", new { membershipIds = new[] { techId } }))
+            .EnsureSuccessStatusCode();
+
+        var (tech, _) = await api.LoginAsync(mobile);
+        await ArteApiFactory.SelectAsync(tech, tenantId);
+        var list = await Json(await tech.GetAsync("/api/v1/cases?mine=true"));
+        Assert.Contains(list.EnumerateArray(), c => c.GetProperty("id").GetGuid() == caseId);
+
+        var inbox = await Json(await tech.GetAsync("/api/v1/inbox"));
+        Assert.Contains(inbox.GetProperty("mine").EnumerateArray(), c => c.GetProperty("id").GetGuid() == caseId);
+    }
+
+    [Fact]
+    public async Task Limited_viewer_sees_workshop_readonly_not_timeline()
+    {
+        var (owner, tenantId) = await api.NewBusinessAsync();
+        var (caseId, _) = await OpenCase(owner, ["روغن"]);
+        const string diagnosis = "شمع خراب و کاربراتور نیاز به تنظیم";
+        (await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}", new { diagnosis })).EnsureSuccessStatusCode();
+
+        var oil = (await Json(await owner.GetAsync($"/api/v1/cases/{caseId}"))).GetProperty("services").EnumerateArray().Single().GetProperty("id").GetGuid();
+        var mobile = ArteApiFactory.NewMobile();
+        var techId = (await Json(await owner.PostAsJsonAsync("/api/v1/staff", new { mobile, role = "technician" }))).GetProperty("id").GetGuid();
+        (await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}/assign", new { membershipIds = new[] { techId } }))
+            .EnsureSuccessStatusCode();
+
+        var (tech, _) = await api.LoginAsync(mobile);
+        await ArteApiFactory.SelectAsync(tech, tenantId);
+        var view = await Json(await tech.GetAsync($"/api/v1/cases/{caseId}"));
+        Assert.Equal(diagnosis, view.GetProperty("diagnosis").GetString());
+        Assert.False(view.GetProperty("canSeeTimeline").GetBoolean());
+        Assert.Empty(view.GetProperty("timeline").EnumerateArray());
+        Assert.Equal(HttpStatusCode.Forbidden, (await tech.PatchAsJsonAsync($"/api/v1/cases/{caseId}", new { diagnosis = "x" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Start_in_progress_creates_performer_for_assigned_technician()
+    {
+        var (owner, tenantId) = await api.NewBusinessAsync();
+        var (techId, mobile) = await AddTechWithPay(owner, new { commissionType = "percent", commissionPercent = 10, commissionBase = "case_total" });
+        var (caseId, detail) = await OpenCase(owner, ["روغن"]);
+        var oil = ServiceId(detail, "روغن");
+        await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}", new { agreedPriceRials = 2_000_000 });
+        (await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}/assign", new { membershipIds = new[] { techId } }))
+            .EnsureSuccessStatusCode();
+
+        var (tech, _) = await api.LoginAsync(mobile);
+        await ArteApiFactory.SelectAsync(tech, tenantId);
+        await SetServiceStatus(tech, caseId, oil, "in_progress");
+
+        await using var scope = api.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<Arte.Core.Tenancy.TenantContext>().Set(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+        var performer = await db.CaseServicePerformers.SingleAsync(p => p.CaseServiceId == oil && p.MembershipId == techId && p.VoidedAt == null);
+        Assert.Equal(200_000, performer.ExpectedWageRials);
+    }
+
+    [Fact]
+    public async Task Assigned_technician_can_save_my_service_note()
+    {
+        var (owner, tenantId) = await api.NewBusinessAsync();
+        var (techId, mobile) = await AddTechWithPay(owner, new { commissionType = "percent", commissionPercent = 10, commissionBase = "case_total" });
+        var (caseId, detail) = await OpenCase(owner, ["روغن"]);
+        var oil = ServiceId(detail, "روغن");
+        await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}", new { agreedPriceRials = 1_000_000 });
+        (await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}/assign", new { membershipIds = new[] { techId } }))
+            .EnsureSuccessStatusCode();
+
+        var (tech, _) = await api.LoginAsync(mobile);
+        await ArteApiFactory.SelectAsync(tech, tenantId);
+        await Json(await tech.PutAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}/my-note", new { workNote = "فیلتر هم عوض شد" }));
+
+        var svc = await Json(await tech.GetAsync($"/api/v1/cases/{caseId}/services/{oil}"));
+        Assert.Equal("فیلتر هم عوض شد", svc.GetProperty("performers").EnumerateArray()
+            .Single(p => p.GetProperty("isActive").GetBoolean()).GetProperty("workNote").GetString());
+    }
+
+    [Fact]
+    public async Task Technician_cannot_record_performer_explicitly()
+    {
+        var (owner, tenantId) = await api.NewBusinessAsync();
+        var (caseId, detail) = await OpenCase(owner, ["روغن"]);
+        var oil = ServiceId(detail, "روغن");
+        var mobile = ArteApiFactory.NewMobile();
+        var techId = (await Json(await owner.PostAsJsonAsync("/api/v1/staff", new { mobile, role = "technician" }))).GetProperty("id").GetGuid();
+        (await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}/assign", new { membershipIds = new[] { techId } }))
+            .EnsureSuccessStatusCode();
+
+        var (tech, _) = await api.LoginAsync(mobile);
+        await ArteApiFactory.SelectAsync(tech, tenantId);
+        var res = await tech.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}/performers", new { membershipId = techId });
+        Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
     }
 
     [Fact]

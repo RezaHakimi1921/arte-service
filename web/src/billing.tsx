@@ -23,13 +23,49 @@ export type PaymentRow = {
   id: string; amountRials: number; method: string; paidAt: string; note: string | null; receiptId: string | null;
   terminalId?: string | null; cardId?: string | null; voidedAt?: string | null;
 };
+export type TechServiceBillingRow = {
+  id: string; title: string; agreedPriceRials: number; expectedWageRials: number | null; status: string;
+};
 export type Billing = {
   items: Item[]; payments: PaymentRow[];
   money: { totalRials: number; paidRials: number; balanceRials: number; partsRials: number; laborRials: number; servicesRials: number; costRials: number | null; profitRials: number | null;
     discountRials?: number; subtotalRials?: number; pendingProfitRials?: number | null };
   canEditItems: boolean; canRecordPayments: boolean; canSeeCost: boolean; requireTransferReceipt: boolean;
+  /** Present for service-assigned technicians: only their services' price / expected wage. */
+  myServices?: TechServiceBillingRow[];
   terminals?: { id: string; name: string; bank: string | null }[] | null; cards?: { id: string; cardNumber: string; holderName: string; bank: string | null }[] | null;
 };
+
+/** Read-only invoice for a technician: agreed price and expected wage of their assigned services. */
+export function TechServiceBilling({ services }: { services: TechServiceBillingRow[] }) {
+  if (services.length === 0) {
+    return (
+      <div className="card">
+        <h3>اجرت خدمات من</h3>
+        <p className="muted">خدمت سپرده‌شده‌ای برای نمایش مبلغ نیست.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="card">
+      <h3>اجرت خدمات من</h3>
+      <p className="muted small">فقط مبلغ خدمت‌هایی که به شما سپرده شده؛ پرداخت مشتری و کل فاکتور اینجا نیست.</p>
+      <ul className="settings-list" style={{ marginTop: "var(--sp-3)" }}>
+        {services.map((s) => (
+          <li key={s.id} className="settings-row static">
+            <span className="settings-row-text">
+              <strong>{s.title}</strong>
+              <span className="muted small">اجرت توافقی: <span className="font-num">{toman(s.agreedPriceRials)}</span></span>
+              {s.expectedWageRials != null && (
+                <span className="muted small">حق‌الزحمهٔ مورد انتظار شما: <span className="font-num">{toman(s.expectedWageRials)}</span></span>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 type CatalogRow = { id: string; kind: string; title: string; defaultPriceRials: number; defaultCostRials: number | null; defaultWarrantyDays: number | null; isActive: boolean };
 type Assignable = { id: string; name: string; role: string };
 /** A shared starter item, with this business's remembered price (null until first used). */

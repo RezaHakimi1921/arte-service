@@ -66,7 +66,7 @@ public static class CaseServiceAccess
     public static IQueryable<Case> ApplyCaseListVisibility(IQueryable<Case> cases, ArteDbContext db, Membership m, bool? mine)
     {
         if (CaseAccess.CanSeeAll(m) && mine != true) return cases;
-        if (mine == true) return cases.Where(c => c.AssigneeId == m.Id);
+        // «مال من»: مسئول پرونده یا حداقل یک سپردن فعال روی خدمت (نه فقط AssigneeId).
         return cases.Where(c => c.AssigneeId == m.Id
             || db.CaseServiceAssignments.Any(a => a.MembershipId == m.Id && a.UnassignedAt == null
                 && db.CaseServices.Any(s => s.Id == a.CaseServiceId && s.CaseId == c.Id && s.DeletedAt == null)));
@@ -95,5 +95,17 @@ public static class CaseServiceAccess
             .Select(a => a.CaseServiceId)
             .ToListAsync(ct);
         return mine.ToHashSet();
+    }
+
+    /// <summary>Open cases where the member is assignee or holds an active service assignment.</summary>
+    public static async Task<HashSet<Guid>> ActiveAssignedCaseIdsAsync(ArteDbContext db, Guid membershipId, CancellationToken ct)
+    {
+        var ids = await (
+            from a in db.CaseServiceAssignments.AsNoTracking()
+            where a.MembershipId == membershipId && a.UnassignedAt == null
+            join s in db.CaseServices.AsNoTracking() on a.CaseServiceId equals s.Id
+            where s.DeletedAt == null
+            select s.CaseId).Distinct().ToListAsync(ct);
+        return ids.ToHashSet();
     }
 }

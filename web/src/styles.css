@@ -2084,14 +2084,17 @@ a.button.primary { background: var(--accent); color: var(--on-brand); }
 }
 .lg-story-top .lg-logo { color: #173474; background: #ffffff; }
 .lg-logo svg { width: 30px; height: 30px; }
-.lg-story-copy { margin: auto 0 7vh; max-width: 580px; }
+.lg-story-copy { margin: auto 0 7vh; max-width: 580px; width: 100%; text-align: center; }
+.lg-story-copy .lg-eyebrow { justify-content: center; }
 .lg-eyebrow { display: inline-flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-6); color: var(--on-brand-muted); font-size: var(--t-sm); font-weight: 400; }
 .lg-status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--on-brand-good); box-shadow: 0 0 0 5px rgba(114, 229, 154, 0.12); }
 .lg-story-copy h1 { margin: 0; font-size: clamp(2.5rem, 4.9vw, 4.25rem); font-weight: 700; line-height: 1.45; }
 .lg-story-copy h1 em { color: var(--on-brand-muted); font-style: normal; }
-.lg-story-copy p { max-width: 470px; margin: var(--sp-5) 0 0; color: rgba(255, 255, 255, 0.7); font-size: var(--t-md); font-weight: 400; line-height: 2; }
+.lg-story-copy p { max-width: 470px; margin: var(--sp-5) auto 0; color: rgba(255, 255, 255, 0.7); font-size: var(--t-md); font-weight: 400; line-height: 2; }
 .lg-workflow {
   max-width: 560px;
+  width: 100%;
+  margin-inline: auto;
   padding: var(--sp-5) var(--sp-5) var(--sp-4);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: var(--r-xl);
@@ -2118,8 +2121,8 @@ a.button.primary { background: var(--accent); color: var(--on-brand); }
 .lg-dot { width: 5px; height: 5px; border-radius: 50%; background: rgba(255, 255, 255, 0.2); }
 .lg-dot.done { background: var(--on-brand-good); }
 .lg-dot.active { background: var(--on-brand-muted); box-shadow: 0 0 0 3px rgba(142, 178, 255, 0.15); }
-.lg-story-foot { margin-top: var(--sp-6); color: rgba(255, 255, 255, 0.45); font-size: var(--t-xs); }
-.lg-story-foot span { display: flex; align-items: center; gap: var(--sp-1-5); }
+.lg-story-foot { margin-top: var(--sp-6); color: rgba(255, 255, 255, 0.45); font-size: var(--t-xs); justify-content: center; text-align: center; }
+.lg-story-foot span { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1-5); }
 .lg-story-foot svg { width: 15px; }
 
 .lg-auth { position: relative; display: flex; flex-direction: column; min-height: 100dvh; padding: 32px clamp(36px, 6vw, 104px) 24px; }
