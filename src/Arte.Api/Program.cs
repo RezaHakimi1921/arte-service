@@ -236,6 +236,7 @@ Arte.Api.Surveys.SurveyEndpoints.MapSurveys(app);
 // Public, for the sign-in and tracking pages: how to reach Arte support.
 app.MapGet("/api/v1/public/info", (IConfiguration c) => Results.Ok(new { SupportPhone = c["Platform:SupportPhone"] })).AllowAnonymous();
 Arte.Api.Licensing.LicenseEndpoints.MapLicensing(app);
+Arte.Api.Licensing.LicenseCatalogEndpoints.MapLicenseCatalog(app);
 Arte.Api.Sms.SmsEndpoints.MapSms(app);
 Arte.Api.Sms.SmsChargeEndpoints.MapSmsCharges(app);
 Arte.Api.Sms.SmsOrderEndpoints.MapSmsOrders(app);
@@ -332,6 +333,7 @@ if (config.GetValue("Database:MigrateOnStartup", false))
     var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
     var now = scope.ServiceProvider.GetRequiredService<Arte.Core.Common.IClock>().UtcNow;
     await Arte.Api.Licensing.LicenseService.SeedPlansAsync(db, now, CancellationToken.None);
+    await Arte.Api.Licensing.LicenseService.SeedLicenseCatalogAsync(db, now, CancellationToken.None);
     var backfilled = await Arte.Api.Licensing.LicenseService.BackfillAsync(db, now, CancellationToken.None);
     if (backfilled > 0) app.Logger.LogInformation("Granted a starting trial to {Count} existing businesses", backfilled);
 }
