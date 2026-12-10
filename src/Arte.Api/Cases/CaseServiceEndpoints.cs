@@ -5,6 +5,7 @@ using Arte.Core.Cases;
 using Arte.Core.Common;
 using Arte.Core.Data;
 using Arte.Core.Identity;
+using Arte.Core.Surveys;
 using Arte.Core.Workflows;
 using Microsoft.EntityFrameworkCore;
 
@@ -237,14 +238,12 @@ public static class CaseServiceEndpoints
         if (req.ProgressPercent is < 0 or > 100) errors["progressPercent"] = ["پیشرفت باید بین ۰ تا ۱۰۰ باشد."];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
 
-        // The assigned technician may set progress and the agreed price of THEIR service only; the rest is for the manager.
+        // Assigned technician may update progress on their service; title/description/price stay manager-only.
         if (!canManage && (req.Title is not null || req.Description is not null
                            || req.ChecklistEnabled is not null || req.Checklist is not null
-                           || req.CatalogKey is not null || req.ClearCatalogKey))
-            return Results.Problem(statusCode: 403, title: "فقط مسئول می‌تواند جزئیات خدمت را ویرایش کند.");
-        if (!canManage && req.AgreedPriceRials is not null
-            && svc.Status is CaseServiceStatuses.Approved or CaseServiceStatuses.Cancelled)
-            return Results.Problem(statusCode: 409, title: "قیمت خدمت تأییدشده یا لغوشده را فقط مسئول تغییر می‌دهد.");
+                           || req.CatalogKey is not null || req.ClearCatalogKey
+                           || req.AgreedPriceRials is not null))
+            return Results.Problem(statusCode: 403, title: "فقط مسئول می‌تواند جزئیات و مبلغ خدمت را ویرایش کند.");
 
         string? catalogKey = svc.CatalogKey;
         if (canManage && req.ClearCatalogKey) catalogKey = null;
@@ -326,6 +325,7 @@ public static class CaseServiceEndpoints
             a.UnassignedBy = userId;
             AddServiceEvent(db, c, svc, CaseServiceEventTypes.Unassigned, userId, now, new { a.MembershipId });
         }
+        var newlyAssigned = new List<Guid>();
         foreach (var mid in ids)
         {
             if (active.Any(a => a.MembershipId == mid && a.UnassignedAt is null)) continue;
@@ -334,7 +334,11 @@ public static class CaseServiceEndpoints
                 TenantId = c.TenantId, CaseServiceId = serviceId, MembershipId = mid, AssignedAt = now, AssignedBy = userId,
             });
             AddServiceEvent(db, c, svc, CaseServiceEventTypes.Assigned, userId, now, new { MembershipId = mid });
+            newlyAssigned.Add(mid);
         }
+
+        foreach (var mid in newlyAssigned)
+            NotifyServiceAssigned(db, c, svc, mid, now);
 
         await db.SaveChangesAsync(ct);
         return Results.NoContent();
@@ -634,17 +638,19 @@ public static class CaseServiceEndpoints
         var full = CaseServiceAccess.CanSeeAllServicesInFull(m, c);
         var mine = full ? [] : await CaseServiceAccess.AssignedServiceIdsOnCaseAsync(db, m, c, ct);
         var fullIds = services.Where(s => full || mine.Contains(s.Id)).Select(s => s.Id).ToList();
-        var assignees = await ActiveAssigneesByService(db, fullIds, ct);
+        // Assignees on summary rows too — technicians still see who owns «کارهای دیگر».
+        var assignees = await ActiveAssigneesByService(db, services.Select(s => s.Id).ToList(), ct);
         var performers = await ActivePerformersByService(db, fullIds, m, ct);
 
         return services.Select(s => full || mine.Contains(s.Id)
             ? MapFull(s, assignees, performers, m, c, mine.Contains(s.Id))
-            : MapSummary(s, m, c)).ToList();
+            : MapSummary(s, m, c, assignees.GetValueOrDefault(s.Id) ?? [])).ToList();
     }
 
-    private static object MapSummary(CaseService s, Membership m, Case c) => new
+    private static object MapSummary(CaseService s, Membership m, Case c, List<object> assignees) => new
     {
         s.Id, s.Title, s.CatalogKey, s.WorkflowTemplateKey, s.Status, s.SortOrder, s.ProgressPercent, SummaryOnly = true,
+        ActiveAssignees = assignees,
         Access = ServiceAccessFlags(m, c, s, hasAssign: false, summaryOnly: true),
     };
 
@@ -729,7 +735,7 @@ public static class CaseServiceEndpoints
             CanWork = work,
             CanAssign = manage,
             CanSeePrice = summaryOnly ? false : CaseServiceAccess.CanSeeServicePrice(m, c, hasAssign),
-            CanEditPrice = !summaryOnly && (manage || (work && hasAssign && open)),
+            CanEditPrice = !summaryOnly && manage && open,
             CanRecordPerformer = manage,
             CanRecordSelf = false,
             CanSeeAllWages = seeAllWages,
@@ -846,6 +852,20 @@ public static class CaseServiceEndpoints
             return Results.Problem(statusCode: 409, title: "خدمت هم‌زمان توسط شخص دیگری تغییر کرد. صفحه را تازه کنید.");
         }
         return await ok();
+    }
+
+    private static void NotifyServiceAssigned(ArteDbContext db, Case c, CaseService svc, Guid membershipId, DateTimeOffset now)
+    {
+        var title = "خدمت جدید سپرده شد";
+        var body = $"{svc.Title.Trim()} · پرونده CASE-{c.Number}";
+        if (body.Length > 300) body = body[..299].TrimEnd() + "…";
+        var n = new Notification
+        {
+            TenantId = c.TenantId, Type = NotificationTypes.ServiceAssigned, CaseId = c.Id, CreatedAt = now, IsAlert = false,
+            Title = title, Body = body,
+        };
+        db.Notifications.Add(n);
+        db.NotificationRecipients.Add(new NotificationRecipient { NotificationId = n.Id, TenantId = c.TenantId, MembershipId = membershipId });
     }
 
     private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();

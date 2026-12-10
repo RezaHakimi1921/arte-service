@@ -123,4 +123,5 @@ public sealed class NotificationRecipient : ITenantOwned
 public static class NotificationTypes
 {
     public const string SurveyAnswered = "survey.answered";
+    public const string ServiceAssigned = "service.assigned";
 }

@@ -9,6 +9,7 @@ using Arte.Core.Customers;
 using Arte.Core.Data;
 using Arte.Core.Identity;
 using Arte.Core.Workflows;
+using Arte.Core.Surveys;
 using Arte.Core.Workshop;
 using Arte.Api.Workshop;
 using Microsoft.EntityFrameworkCore;
@@ -168,6 +169,14 @@ public static class CaseEndpoints
             .GroupBy(r => r.CaseId)
             .Select(g => new { CaseId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.CaseId, x => x.Count, ct);
+        var newServiceCases = caseIds.Count == 0 ? new HashSet<Guid>() : (await (
+            from r in db.NotificationRecipients.AsNoTracking()
+            join n in db.Notifications.AsNoTracking() on r.NotificationId equals n.Id
+            where r.MembershipId == m.Id && r.ReadAt == null
+                  && n.Type == NotificationTypes.ServiceAssigned
+                  && n.CaseId != null && caseIds.Contains(n.CaseId.Value)
+            select n.CaseId!.Value
+        ).Distinct().ToListAsync(ct)).ToHashSet();
         return Results.Ok(items.Select(i => new
         {
             i.Id, i.Number, i.CustomerName, i.CustomerMobile, i.AssetTitle, i.AssetIdentifier, i.Stage,
@@ -184,14 +193,31 @@ public static class CaseEndpoints
             PendingReceipts = pendingReceipts.GetValueOrDefault(i.Id),
             LastEvent = i.LastEvent == null ? null : new { i.LastEvent.Type, i.LastEvent.OccurredAt, Data = i.LastEvent.Data?.RootElement },
             Alert = CaseAlerts.Primary(i.Stage.IsTerminal, i.Stage.Category, i.AssigneeId, i.StageEnteredAt, i.PromisedAt, i.WaitReason, now),
+            HasNewService = newServiceCases.Contains(i.Id),
         }));
     }
 
-    private static async Task<IResult> DetailAsync(Guid id, RequestUser me, ArteDbContext db, CancellationToken ct)
+    private static async Task<IResult> DetailAsync(Guid id, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct)
     {
         var c = await db.Cases.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
         if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, me.RequiredMembership, c, ct)) return Results.NotFound();
+        await MarkServiceAssignedNotificationsReadAsync(db, me.RequiredMembership.Id, id, clock.UtcNow, ct);
         return Results.Ok(await BuildDetail(c, me.RequiredMembership, db, ct));
+    }
+
+    private static async Task MarkServiceAssignedNotificationsReadAsync(ArteDbContext db, Guid membershipId, Guid caseId, DateTimeOffset now, CancellationToken ct)
+    {
+        var notificationIds = await (
+            from r in db.NotificationRecipients
+            join n in db.Notifications on r.NotificationId equals n.Id
+            where r.MembershipId == membershipId && r.ReadAt == null
+                  && n.CaseId == caseId && n.Type == NotificationTypes.ServiceAssigned
+            select r.NotificationId
+        ).ToListAsync(ct);
+        if (notificationIds.Count == 0) return;
+        await db.NotificationRecipients
+            .Where(r => r.MembershipId == membershipId && notificationIds.Contains(r.NotificationId) && r.ReadAt == null)
+            .ExecuteUpdateAsync(u => u.SetProperty(r => r.ReadAt, now), ct);
     }
 
     private static async Task<object> BuildDetail(Case c, Membership me, ArteDbContext db, CancellationToken ct, string? smsNotice = null)
@@ -887,6 +913,14 @@ public static class CaseEndpoints
             .GroupBy(r => r.CaseId)
             .Select(g => new { CaseId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.CaseId, x => x.Count, ct);
+        var newServiceCases = openIds.Count == 0 ? new HashSet<Guid>() : (await (
+            from r in db.NotificationRecipients.AsNoTracking()
+            join n in db.Notifications.AsNoTracking() on r.NotificationId equals n.Id
+            where r.MembershipId == m.Id && r.ReadAt == null
+                  && n.Type == NotificationTypes.ServiceAssigned
+                  && n.CaseId != null && openIds.Contains(n.CaseId.Value)
+            select n.CaseId!.Value
+        ).Distinct().ToListAsync(ct)).ToHashSet();
         var cards = open.Select(i => new
         {
             BalanceRials = totals.GetValueOrDefault(i.Id)?.BalanceRials ?? 0,
@@ -899,6 +933,7 @@ public static class CaseEndpoints
             RequestTypes = CaseRequestTypes.Effective(i.RequestTypes),
             i.WaitReason, i.OpenedAt,
             Mine = i.AssigneeId == m.Id || myServiceCases.Contains(i.Id),
+            HasNewService = newServiceCases.Contains(i.Id),
             LastEvent = i.LastEvent == null ? null : new { i.LastEvent.Type, i.LastEvent.OccurredAt, Data = i.LastEvent.Data?.RootElement },
             Reasons = CaseAlerts.All(i.Stage.Category, i.AssigneeId, i.StageEnteredAt, i.PromisedAt, i.WaitReason, now, seeAll, i.Stage.Key),
             Alert = CaseAlerts.Primary(false, i.Stage.Category, i.AssigneeId, i.StageEnteredAt, i.PromisedAt, i.WaitReason, now),

@@ -18,7 +18,7 @@ import { ServicePicker } from "./services";
 import { FUEL_LEVELS, problemsFor } from "./vehicles";
 import {
   IconCamera, IconCheck, IconClipboard, IconClock, IconGear, IconGrid, IconPencil, IconPlus,
-  IconReceipt, IconShieldCheck, IconTools, IconUser, IconWrench,
+  IconReceipt, IconTools, IconUser, IconWrench,
 } from "./caseIcons";
 
 /* ───────── types ───────── */
@@ -32,6 +32,7 @@ export type CaseCardData = {
   requestTypes?: string[];
   totalRials?: number; paidRials?: number; isCredit?: boolean; creditDueAt?: string | null;
   pendingReceipts?: number;
+  hasNewService?: boolean;
   odometerKm?: number | null; fuelLevel?: number | null; assetKind?: string | null;
   lastEvent?: { type: string; occurredAt: string; data: Record<string, unknown> | null } | null;
 };
@@ -209,6 +210,7 @@ export function CaseCard({ c, onOpen, compact = false }: { c: CaseCardData; onOp
             <span className={`status-pill stage-${color}`}>{status}</span>
             {c.isCredit && <span className="status-pill credit">نسیه</span>}
             {(c.pendingReceipts ?? 0) > 0 && <span className="status-pill receipt-pending">رسید مشتری</span>}
+            {c.hasNewService && <span className="status-pill stage-info">خدمت جدید</span>}
           </div>
           <h3>{c.assetTitle ?? "بدون وسیله"}</h3>
           {c.openedAt && (
@@ -286,7 +288,7 @@ const FILTERS: { label: string; filter: CaseFilter }[] = [
   { label: "کار", filter: { category: "active" } },
   { label: "منتظر", filter: { category: "waiting" } },
   { label: "آماده", filter: { category: "done" } },
-  { label: "مال من", filter: { mine: true } },
+  { label: "کارهای من", filter: { mine: true } },
   { label: "همه", filter: { all: true } },
 ];
 
@@ -514,7 +516,23 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
   const step3: StepState = findings.length > 0 && (repairing || isReady || isDelivered) ? "done"
     : repairing || (step2 === "done" && !isDelivered) ? "current" : findings.length > 0 ? "done" : "todo";
   const step4: StepState = photos.length > 0 ? (isReady || isDelivered ? "done" : "current") : step3 !== "todo" ? "current" : "todo";
-  const step5: StepState = isDelivered ? "done" : isReady ? "current" : "todo";
+
+  const actionRail = c.transitions.length > 0 ? (
+    <div className="case-action-rail" data-tour="next-action">
+      <div className="case-action-rail-icon" aria-hidden="true"><IconTools size={28} /></div>
+      <span className="case-money-kicker">اقدام بعدی</span>
+      {primary && (
+        <>
+          <h2 className="case-action-title">{primary.label}</h2>
+          <p className="muted small case-action-hint">مرحله بعد: {primary.toStage.name}</p>
+          <button className="primary block big" disabled={busy} aria-busy={busy} onClick={() => run(primary)}>
+            {busy ? "در حال انجام…" : primary.label}
+          </button>
+        </>
+      )}
+      <button type="button" className="secondary block" onClick={() => setSheet("actions")}>اقدام‌های دیگر</button>
+    </div>
+  ) : null;
 
   return (
     <section className="case-page">
@@ -580,6 +598,7 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
         {canSeeMoney && (
           <MoneyBar money={c.billing.money} onDetails={openInvoice} embedded />
         )}
+        {actionRail}
       </header>
 
       {(c.stage.key === "delivered" || c.returnMarkedAt) && (
@@ -644,24 +663,6 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
 
       {tab === "overview" && (
         <div className="case-tab-panel" role="tabpanel" id="case-panel-overview" aria-labelledby="case-tab-overview">
-          {/* فرمان مرکزی فقط در نمای کلی؛ اقدام تکراری در مرحلهٔ تحویل نیست. */}
-          {c.transitions.length > 0 && (
-            <div className="case-action-rail" data-tour="next-action">
-              <div className="case-action-rail-icon" aria-hidden="true"><IconTools size={28} /></div>
-              <span className="case-money-kicker">اقدام بعدی</span>
-              {primary && (
-                <>
-                  <h2 className="case-action-title">{primary.label}</h2>
-                  <p className="muted small case-action-hint">مرحله بعد: {primary.toStage.name}</p>
-                  <button className="primary block big" disabled={busy} aria-busy={busy} onClick={() => run(primary)}>
-                    {busy ? "در حال انجام…" : primary.label}
-                  </button>
-                </>
-              )}
-              <button type="button" className="secondary block" onClick={() => setSheet("actions")}>اقدام‌های دیگر</button>
-            </div>
-          )}
-
           {c.survey && <SurveySection caseId={c.id} survey={c.survey} canFollowUp={c.canFollowUp} focus={focusSurvey} onChange={load} />}
 
           <ol className="case-process" aria-label="سلسله‌مراتب پرونده">
@@ -773,25 +774,6 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
                 visibleByDefault={c.photosVisibleByDefault}
                 bare
               />
-            </ProcessStep>
-
-            <ProcessStep
-              state={step5}
-              icon={<IconShieldCheck size={18} />}
-              kicker="پایان کار"
-              title="تحویل و کنترل نهایی"
-              badge={isDelivered ? "تحویل شده" : isReady ? "آماده تحویل" : "تکمیل نشده"}
-              badgeTone={isDelivered ? "good" : isReady ? "warn" : "warn"}
-            >
-              {isDelivered ? (
-                <p className="muted small">پرونده تحویل شده است.</p>
-              ) : (
-                <p className="muted small">
-                  {isReady
-                    ? "وسیله آماده است؛ اقدام بعدی را از بالای صفحه ثبت کنید."
-                    : "وقتی کار تمام شد، اقدام بعدی را از بالای صفحه بزنید."}
-                </p>
-              )}
             </ProcessStep>
           </ol>
 
@@ -1289,7 +1271,7 @@ function CaseServicesBlock({
   const [detail, setDetail] = useState<CaseServiceDetail | null>(null);
   const [detailBusy, setDetailBusy] = useState(false);
   const [staff, setStaff] = useState<Assignable[]>([]);
-  const [sheet, setSheet] = useState<"assign" | "performer" | "add" | "addFree" | "void" | "cancel" | "items" | null>(null);
+  const [sheet, setSheet] = useState<"assign" | "performer" | "note" | "add" | "addFree" | "void" | "cancel" | "items" | null>(null);
   const [voidTarget, setVoidTarget] = useState<string | null>(null);
   const [voidReason, setVoidReason] = useState("");
   const [cancelReason, setCancelReason] = useState("");
@@ -1386,8 +1368,12 @@ function CaseServicesBlock({
           <Badge tone={SERVICE_TONE[s.status] ?? "neutral"}>{CASE_SERVICE_STATUS[s.status] ?? s.status}</Badge>
           {!isCancelled && <span className="muted small">{formatNumber(s.progressPercent)}٪</span>}
         </button>
-        {open && summary && (
-          <p className="muted small">این خدمت به شما سپرده نشده؛ فقط نام و وضعیت دیده می‌شود.</p>
+        {summary && (
+          <p className="muted small case-service-assignee">
+            {(s.activeAssignees?.length ?? 0) > 0
+              ? `مسئول: ${(s.activeAssignees ?? []).map((p) => p.name).filter(Boolean).join("، ")}`
+              : "بدون مسئول"}
+          </p>
         )}
         {open && !summary && (
           <div className="case-service-detail">
@@ -1419,8 +1405,8 @@ function CaseServicesBlock({
                               {busy ? "در حال ذخیره…" : "ذخیره مبلغ"}
                             </button>
                           </Field>
-                        ) : d.saleRials != null ? (
-                          <p className="small">مبلغ فروش: {tomanFmt(d.saleRials)}</p>
+                        ) : (d.saleRials != null || d.agreedPriceRials != null) ? (
+                          <p className="small">مبلغ فروش: {tomanFmt(d.saleRials ?? d.agreedPriceRials!)}</p>
                         ) : null}
                       </div>
                     )}
@@ -1462,23 +1448,6 @@ function CaseServicesBlock({
                         ))}
                       </ul>
                     )}
-                    {d.access.canWork && (
-                      <Field label="یادداشت خدمت (اختیاری)">
-                        <textarea value={myNote} onChange={(e) => setMyNote(e.target.value)} maxLength={500} rows={2}
-                          placeholder="نکته‌ای دربارهٔ همین خدمت برای خودتان یا مسئول…" />
-                        <button type="button" className="secondary block" disabled={busy || noteBusy} aria-busy={noteBusy}
-                          onClick={() => {
-                            setNoteBusy(true);
-                            void act(
-                              () => api(`/api/v1/cases/${caseId}/services/${s.id}/my-note`, { method: "PUT", body: { workNote: myNote.trim() || null } }),
-                              "یادداشت خدمت ذخیره شد",
-                              () => { void loadDetail(s.id); },
-                            ).finally(() => setNoteBusy(false));
-                          }}>
-                          {noteBusy ? "در حال ذخیره…" : "ذخیره یادداشت"}
-                        </button>
-                      </Field>
-                    )}
                     <div className="actions tight">
                       {d.access.canWork && (d.status === "registered" || d.status === "ready") && (
                         <button type="button" className="primary" disabled={busy} aria-busy={busy} onClick={() => setStatus(s.id, "in_progress")}>شروع کار</button>
@@ -1494,11 +1463,13 @@ function CaseServicesBlock({
                       )}
                       {d.access.canAssign && (
                         <button type="button" className="secondary" disabled={busy} onClick={() => setSheet("assign")}>
-                          {(s.activeAssignees?.length ?? 0) > 0 ? "تغییر مسئول انجام" : "سپردن مسئول انجام…"}
+                          {(s.activeAssignees?.length ?? 0) > 0 ? "تغییر مسئول انجام" : "مسئول انجام"}
                         </button>
                       )}
-                      {d.access.canRecordPerformer && (
-                        <button type="button" className="secondary" disabled={busy} onClick={() => { setWorkNote(""); setSheet("performer"); }}>ثبت انجام‌دهنده</button>
+                      {d.access.canWork && (
+                        <button type="button" className="secondary" disabled={busy} onClick={() => setSheet("note")}>
+                          یادداشت{myNote.trim() ? " · ثبت‌شده" : ""}
+                        </button>
                       )}
                     </div>
                     {(d.assignments?.length ?? 0) > 0 && (
@@ -1521,7 +1492,7 @@ function CaseServicesBlock({
                             <li key={p.id} className="small">
                               {p.name} · {p.isActive ? "فعال" : `باطل: ${p.voidReason ?? ""}`} · {faShort.format(new Date(p.recordedAt))}
                               {p.isActive && d.access.canManage && !p.wageGranted && (
-                                <button type="button" className="link danger" disabled={busy} onClick={() => { setVoidTarget(p.id); setVoidReason(""); setSheet("void"); }}>ابطال</button>
+                                <button type="button" className="danger" disabled={busy} onClick={() => { setVoidTarget(p.id); setVoidReason(""); setSheet("void"); }}>ابطال</button>
                               )}
                             </li>
                           ))}
@@ -1529,7 +1500,7 @@ function CaseServicesBlock({
                       </details>
                     )}
                     {d.access.canManage && (
-                      <button type="button" className="link danger" disabled={busy}
+                      <button type="button" className="danger block" disabled={busy}
                         onClick={() => { setCancelReason(""); setItemsAction("detach"); setSheet("cancel"); }}>
                         لغو این خدمت
                       </button>
@@ -1604,6 +1575,33 @@ function CaseServicesBlock({
           );
         }}
       />
+
+      <BottomSheet open={sheet === "note" && !!openId} title="یادداشت خدمت" onClose={() => setSheet(null)}
+        footer={(
+          <button
+            type="button"
+            className="primary block"
+            disabled={busy || noteBusy}
+            aria-busy={noteBusy}
+            onClick={() => {
+              if (!openId) return;
+              setNoteBusy(true);
+              void act(
+                () => api(`/api/v1/cases/${caseId}/services/${openId}/my-note`, { method: "PUT", body: { workNote: myNote.trim() || null } }),
+                "یادداشت خدمت ذخیره شد",
+                () => { setSheet(null); void loadDetail(openId); },
+              ).finally(() => setNoteBusy(false));
+            }}
+          >
+            {noteBusy ? "در حال ذخیره…" : "ذخیره یادداشت"}
+          </button>
+        )}>
+        <p className="muted small">اختیاری؛ فقط برای خودتان و مسئول پرونده دیده می‌شود.</p>
+        <Field label="متن یادداشت">
+          <textarea value={myNote} onChange={(e) => setMyNote(e.target.value)} maxLength={500} rows={4}
+            placeholder="نکته‌ای دربارهٔ همین خدمت…" />
+        </Field>
+      </BottomSheet>
 
       <BottomSheet open={sheet === "performer" && !!openId} title="ثبت انجام‌دهنده" onClose={() => setSheet(null)}>
         <p className="muted small">برای مسئول فروشگاه: اگر انجام‌دهنده با مسئول فرق دارد اینجا ثبت کنید. خودِ تکنسین با «شروع کار» به‌عنوان انجام‌دهنده ثبت می‌شود.</p>

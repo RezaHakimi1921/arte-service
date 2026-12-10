@@ -66,7 +66,7 @@ export function AuthLayout({ children }: { children: ReactNode }) {
         <div className="lg-story-top"><Logo /><span>آرته سرویس</span></div>
         <div className="lg-story-copy">
           <span className="lg-eyebrow"><span className="lg-status-dot" />همراه حرفه‌ای تعمیرگاه</span>
-          <h1>تعمیرگاه منظم،<br />ذهن <em>آرام‌تر.</em></h1>
+          <h1>تعمیرگاه منظم</h1>
           <p>از پذیرش تا تحویل؛ همه‌چیز دقیق، سریع و همیشه در دسترس شماست.</p>
         </div>
         <div className="lg-workflow" aria-hidden="true">
@@ -98,7 +98,7 @@ export function AuthLayout({ children }: { children: ReactNode }) {
           </div>
           <div className="lg-hero-row">
             <div className="lg-hero-copy">
-              <strong>تعمیرگاه منظم،<br /><span>ذهن آرام‌تر.</span></strong>
+              <strong>تعمیرگاه منظم</strong>
               <p>از پذیرش تا تحویل، همه‌چیز در یک برنامه.</p>
             </div>
             <div className="lg-hero-figure"><Mechanic mode="stand" /></div>

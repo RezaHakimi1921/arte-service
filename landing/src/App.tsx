@@ -200,7 +200,7 @@ function App() {
           <div className="container hero-grid">
             <div className="hero-copy">
               <div className="eyebrow reveal"><span><Icon name="spark" /></span>نرم‌افزار مدیریت تعمیرگاه</div>
-              <h1><span>تعمیرگاه منظم،</span><strong>ذهن آرام‌تر.</strong></h1>
+              <h1>تعمیرگاه منظم</h1>
               <p className="hero-subtitle reveal">از پذیرش تا تحویل، هر وسیله، هر تومان و هر نظر مشتری در یک برنامه‌ی فارسی روی گوشی شما.</p>
               <div className="hero-actions reveal">
                 <a className="button" href="https://service.artepersia.com">شروع رایگان ۱۴ روزه <Icon name="arrow" /></a>
@@ -344,7 +344,7 @@ function App() {
 
       <footer>
         <div className="container footer-grid">
-          <div><Logo /><p>تعمیرگاه منظم، ذهن آرام‌تر.</p></div>
+          <div><Logo /><p>تعمیرگاه منظم</p></div>
           <nav aria-label="پیوندهای پاورقی"><a href="#features">قابلیت‌ها</a><a href="#pricing">قیمت</a><a href="#faq">سؤال‌های پرتکرار</a></nav>
           <nav aria-label="قوانین"><a href="#">قوانین استفاده</a><a href="#">حریم خصوصی</a><a href="tel:09362660550">تماس با ما</a></nav>
         </div>
