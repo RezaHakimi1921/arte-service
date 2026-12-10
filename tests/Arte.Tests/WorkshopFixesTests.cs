@@ -199,7 +199,7 @@ public sealed class WorkshopFixesTests(ArteApiFactory api)
     }
 
     [Fact]
-    public async Task A_person_who_works_in_two_businesses_keeps_their_own_password()
+    public async Task A_manager_in_any_shop_can_set_password_for_a_shared_person()
     {
         var (ownerA, _) = await api.NewBusinessAsync();
         var (ownerB, _) = await api.NewBusinessAsync();
@@ -207,9 +207,13 @@ public sealed class WorkshopFixesTests(ArteApiFactory api)
         var inA = (await Json(await ownerA.PostAsJsonAsync("/api/v1/staff", new { mobile, role = "technician" }))).GetProperty("id").GetGuid();
         await Json(await ownerB.PostAsJsonAsync("/api/v1/staff", new { mobile, role = "technician" }));
 
-        Assert.Equal(HttpStatusCode.Conflict, (await ownerA.PutAsJsonAsync($"/api/v1/staff/{inA}/credentials", new { newPassword = "another-strong-pass-9" })).StatusCode);
-        // And a password cannot be attached while adding someone who already has an account.
+        Assert.Equal(HttpStatusCode.NoContent, (await ownerA.PutAsJsonAsync($"/api/v1/staff/{inA}/credentials", new { newPassword = "another-strong-pass-9" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PasswordLogin(api, mobile, "another-strong-pass-9")).StatusCode);
+
+        // Adding the same person to a third shop with a new password also updates the shared sign-in.
         var (ownerC, _) = await api.NewBusinessAsync();
-        Assert.Equal(HttpStatusCode.BadRequest, (await ownerC.PostAsJsonAsync("/api/v1/staff", new { mobile, role = "technician", password = "another-strong-pass-9" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await ownerC.PostAsJsonAsync("/api/v1/staff", new { mobile, role = "technician", password = "third-shop-pass-99" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PasswordLogin(api, mobile, "another-strong-pass-9")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PasswordLogin(api, mobile, "third-shop-pass-99")).StatusCode);
     }
 }

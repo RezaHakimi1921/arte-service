@@ -46,7 +46,8 @@ public static class StaffEndpoints
         MapCredentials(g);
         MapWorkTypePays(g);
 
-        g.MapPost("/", async (AddStaff req, RequestUser me, ArteDbContext db, Audit audit, IClock clock, CancellationToken ct) =>
+        g.MapPost("/", async (AddStaff req, RequestUser me, ArteDbContext db, Audit audit, IClock clock,
+            TokenService tokens, CancellationToken ct) =>
         {
             var errors = new Dictionary<string, string[]>();
             if (!Mobile.TryNormalize(req.Mobile, out var mobile)) errors["mobile"] = ["شماره موبایل معتبر نیست."];
@@ -64,6 +65,7 @@ public static class StaffEndpoints
                 return Results.Problem(statusCode: 403, title: "نمی‌توانید دسترسی‌ای بیشتر از دسترسی خودتان بدهید.");
 
             var user = await db.Users.SingleOrDefaultAsync(u => u.Mobile == mobile, ct);
+            var credentialsTouched = false;
             if (user is null)
             {
                 if (username is not null && await db.Users.AnyAsync(u => u.Username == username, ct))
@@ -77,10 +79,7 @@ public static class StaffEndpoints
             }
             else
             {
-                // A person who already has an account (maybe in another branch) keeps their own password: nobody else sets it here.
-                if (username is not null || password is not null)
-                    return Results.ValidationProblem(new Dictionary<string, string[]>
-                        { ["password"] = ["این شماره قبلاً حساب دارد؛ رمز و نام کاربری را خود شخص در «حساب من» تعیین می‌کند."] });
+                // Same person can work in several shops: a manager here may set/reset their shared sign-in.
                 var existing = await db.Memberships.IgnoreQueryFilters([ArteDbContext.SupportFilter]).SingleOrDefaultAsync(m => m.UserId == user.Id, ct);
                 if (existing is { IsSupport: true })
                 {
@@ -92,12 +91,20 @@ public static class StaffEndpoints
                     existing.Permissions = granted;
                     existing.DisplayName = string.IsNullOrEmpty(name) ? null : name;
                     existing.SurveyNotify = role == Roles.Supervisor;
-                    audit.Record("staff.added", me.RequiredMembership.TenantId, me.RequiredUserId, $"{existing.Id} {role} (from support access)");
+                    if (!await TryApplyCredentialsAsync(user, username, password, db, errors, ct))
+                        return Results.ValidationProblem(errors);
+                    credentialsTouched = password is not null;
+                    audit.Record("staff.added", me.RequiredMembership.TenantId, me.RequiredUserId,
+                        $"{existing.Id} {role} (from support access){(credentialsTouched ? " with password" : "")}");
                     await db.SaveChangesAsync(ct);
+                    if (password is not null) await tokens.RevokeAllForUserAsync(user.Id, "credentials_reset_by_manager", ct);
                     return Results.Created($"/api/v1/staff/{existing.Id}", new { existing.Id });
                 }
                 if (existing is not null)
                     return Results.Problem(statusCode: 409, title: "این شماره قبلاً در کارکنان ثبت شده است.");
+                if (!await TryApplyCredentialsAsync(user, username, password, db, errors, ct))
+                    return Results.ValidationProblem(errors);
+                credentialsTouched = password is not null;
             }
 
             var membership = new Membership
@@ -110,8 +117,11 @@ public static class StaffEndpoints
                 SurveyNotify = role == Roles.Supervisor,
             };
             db.Memberships.Add(membership);
-            audit.Record("staff.added", me.RequiredMembership.TenantId, me.RequiredUserId, $"{membership.Id} {role}{(password is null ? "" : " with password")}");
+            audit.Record("staff.added", me.RequiredMembership.TenantId, me.RequiredUserId,
+                $"{membership.Id} {role}{(password is null ? "" : " with password")}");
             await db.SaveChangesAsync(ct);
+            if (credentialsTouched && password is not null)
+                await tokens.RevokeAllForUserAsync(user.Id, "credentials_reset_by_manager", ct);
             return Results.Created($"/api/v1/staff/{membership.Id}", new { membership.Id });
         });
 
@@ -288,11 +298,8 @@ public static class StaffEndpoints
             if (!CanGrant(me.RequiredMembership, target.Permissions))
                 return Results.Problem(statusCode: 403, title: "این عضو دسترسی‌ای بیشتر از شما دارد.");
 
-            // One account can belong to several branches: a manager of one branch must not take it over.
-            var elsewhere = await db.Memberships.IgnoreQueryFilters([ArteDbContext.TenantFilter, ArteDbContext.SupportFilter])
-                .AnyAsync(m => m.UserId == user.Id && m.TenantId != target.TenantId && !m.IsSupport, ct);
-            if (elsewhere)
-                return Results.Problem(statusCode: 409, title: "این شخص در شعبه‌ی دیگری هم عضو است؛ رمز را خودش در «حساب من» تعیین می‌کند.");
+            // Password is on the person, not the branch: a manager of any shop they belong to may set it,
+            // same as the person can via «حساب من» or forgot-password. Other shops then use the new password too.
 
             var username = CredentialRules.NormalizeUsername(req.Username);
             var password = string.IsNullOrEmpty(req.NewPassword) ? null : req.NewPassword;
@@ -328,4 +335,28 @@ public static class StaffEndpoints
     /// <summary>Nobody can hand out a permission they do not hold themselves.</summary>
     private static bool CanGrant(Membership granter, IEnumerable<string> permissions) =>
         permissions.All(granter.Has);
+
+    /// <summary>Applies optional username/password onto a shared User (may already belong to other shops).</summary>
+    private static async Task<bool> TryApplyCredentialsAsync(
+        User user, string? username, string? password, ArteDbContext db,
+        Dictionary<string, string[]> errors, CancellationToken ct)
+    {
+        if (username is null && password is null) return true;
+        if (username is not null && username != user.Username)
+        {
+            if (await db.Users.AnyAsync(u => u.Username == username && u.Id != user.Id, ct))
+            {
+                errors["username"] = ["این نام کاربری گرفته شده است."];
+                return false;
+            }
+            user.Username = username;
+        }
+        if (password is not null)
+        {
+            user.PasswordHash = PasswordHasher.Hash(password);
+            user.FailedPasswordAttempts = 0;
+            user.PasswordLockedUntil = null;
+        }
+        return true;
+    }
 }
