@@ -1,3 +1,4 @@
+using Arte.Api.Licensing;
 using Arte.Api.Security;
 using Arte.Core.Cases;
 using Arte.Core.Common;
@@ -90,9 +91,17 @@ public static class AttachmentEndpoints
         {
             if (!CaseServiceAccess.CanAccessSensitiveAttachment(m, c) || !m.Has(Arte.Core.Identity.Permissions.PaymentsRecord))
                 return Results.Problem(statusCode: 403, title: "ثبت پرداخت و رسید برای شما فعال نیست.");
+            // Receipts stay allowed after licence expiry (money on existing cases must not get stuck).
         }
-        else if (!await MayUploadWorkPhotoAsync(db, m, c, ct))
-            return Results.Problem(statusCode: 403, title: "دسترسی لازم را ندارید.");
+        else
+        {
+            if (!await MayUploadWorkPhotoAsync(db, m, c, ct))
+                return Results.Problem(statusCode: 403, title: "دسترسی لازم را ندارید.");
+            var access = await LicenseService.AccessAsync(db, m.TenantId, clock.UtcNow, ct);
+            if (!access.CanGrow)
+                return Results.Problem(statusCode: 402, title: access.LockMessage,
+                    extensions: new Dictionary<string, object?> { ["code"] = access.LockCode });
+        }
         // Visible to the customer: as chosen at upload, otherwise the business default.
         var visible = !receipt && (bool.TryParse(form["visibleToCustomer"].ToString(), out var v) ? v
             : await db.Tenants.Where(t => t.Id == c.TenantId).Select(t => t.PhotosVisibleByDefault).SingleAsync(ct));

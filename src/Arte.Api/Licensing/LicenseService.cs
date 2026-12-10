@@ -24,6 +24,15 @@ public static class LicenseService
             .OrderByDescending(l => l.EndsAt).FirstOrDefaultAsync(ct);
 
     /// <summary>
+    /// Latest paid/gift row for stacking a new grant. Case-based trial uses a far <c>EndsAt</c> and must not
+    /// push purchases ~50 years out (doc 49 ب۱).
+    /// </summary>
+    public static Task<License?> LatestPaidOrGiftAsync(ArteDbContext db, Guid tenantId, CancellationToken ct) =>
+        db.Licenses.AsNoTracking()
+            .Where(l => l.TenantId == tenantId && (l.Kind == LicenseKinds.Paid || l.Kind == LicenseKinds.Gift))
+            .OrderByDescending(l => l.EndsAt).FirstOrDefaultAsync(ct);
+
+    /// <summary>
     /// Real cases of the branch, including soft-deleted ones (so deleting a case cannot refresh the free quota).
     /// Sample onboarding cases do not count.
     /// </summary>

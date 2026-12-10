@@ -22,17 +22,13 @@ public sealed class LicenseEnforcementMiddleware(RequestDelegate next)
     private static readonly string[] NewThings = ["/api/v1/cases", "/api/v1/customers", "/api/v1/staff"];
 
     // Routing ignores case, so this check must too (otherwise /API/V1/CASES would slip past it).
+    // Case media (attachments / damage photos) is gated inside the handlers by purpose — receipts stay open
+    // after expiry; work photos and damage media do not (doc 49 ب۲/ب۳).
     private static bool CreatesSomethingNew(HttpRequest r)
     {
         if (!HttpMethods.IsPost(r.Method) && !HttpMethods.IsPut(r.Method) && !HttpMethods.IsPatch(r.Method)) return false;
         var path = r.Path.Value?.TrimEnd('/') ?? "";
-        if (NewThings.Any(p => string.Equals(path, p, StringComparison.OrdinalIgnoreCase))) return true;
-        // Photos / videos on a case: POST /api/v1/cases/{id}/attachments
-        if (HttpMethods.IsPost(r.Method)
-            && path.StartsWith("/api/v1/cases/", StringComparison.OrdinalIgnoreCase)
-            && path.EndsWith("/attachments", StringComparison.OrdinalIgnoreCase))
-            return true;
-        return false;
+        return NewThings.Any(p => string.Equals(path, p, StringComparison.OrdinalIgnoreCase));
     }
 
     public async Task InvokeAsync(HttpContext http, RequestUser user, ArteDbContext db, IClock clock)

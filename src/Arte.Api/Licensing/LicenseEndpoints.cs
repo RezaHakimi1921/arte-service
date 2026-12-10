@@ -242,7 +242,8 @@ public static class LicenseEndpoints
             if (errors.Count > 0) return Results.ValidationProblem(errors);
 
             var now = clock.UtcNow;
-            var latest = await LicenseService.LatestAsync(db, id, ct);
+            // Trial EndsAt is far away for the case quota; paid/gift stack only on real periods (doc 49 ب۱).
+            var latest = await LicenseService.LatestPaidOrGiftAsync(db, id, ct);
             var start = LicensePolicy.NextStart(latest?.EndsAt, now);
             var license = new License
             {

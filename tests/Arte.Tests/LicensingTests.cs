@@ -13,6 +13,19 @@ namespace Arte.Tests;
 [Collection(ApiCollection.Name)]
 public sealed class LicensingTests(ArteApiFactory api)
 {
+    private static readonly byte[] TinyPng = Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
+
+    private static MultipartFormDataContent Png(string? purpose = null)
+    {
+        var form = new MultipartFormDataContent();
+        var file = new ByteArrayContent(TinyPng);
+        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+        form.Add(file, "file", "x.png");
+        if (purpose is not null) form.Add(new StringContent(purpose), "purpose");
+        return form;
+    }
+
     private static async Task<JsonElement> Json(HttpResponseMessage res)
     {
         Assert.True(res.IsSuccessStatusCode, $"{(int)res.StatusCode}: {await res.Content.ReadAsStringAsync()}");
@@ -143,23 +156,69 @@ public sealed class LicensingTests(ArteApiFactory api)
     }
 
     [Fact]
-    public async Task A_new_licence_starts_where_the_current_one_ends()
+    public async Task Paid_licence_on_a_trial_shop_starts_now_not_fifty_years_out()
     {
         var admin = await AdminAsync();
         var (owner, tenantId) = await api.NewBusinessAsync();
+        var before = DateTimeOffset.UtcNow;
         var trialEnd = (await Me(owner)).GetProperty("business").GetProperty("license").GetProperty("endsAt").GetDateTimeOffset();
+        Assert.True(trialEnd > before.AddYears(40), "trial still uses a far EndsAt for the case quota");
 
         var plan = (await Json(await admin.GetAsync("/api/v1/admin/plans"))).EnumerateArray().First(p => p.GetProperty("months").GetInt32() == 1);
         var granted = await Json(await admin.PostAsJsonAsync($"/api/v1/admin/businesses/{tenantId}/licenses",
             new { kind = "paid", planId = plan.GetProperty("id").GetGuid(), note = "کارت به کارت" }));
-        Assert.Equal(trialEnd, granted.GetProperty("startsAt").GetDateTimeOffset());
-        Assert.Equal(trialEnd.AddMonths(1), granted.GetProperty("endsAt").GetDateTimeOffset());
+        var start = granted.GetProperty("startsAt").GetDateTimeOffset();
+        var end = granted.GetProperty("endsAt").GetDateTimeOffset();
+        Assert.InRange(start, before.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(1));
+        Assert.True(end < before.AddYears(2));
+        // JSON round-trip can shift sub-microsecond ticks; compare within 1 ms.
+        Assert.True(Math.Abs((end - start.AddMonths(1)).TotalMilliseconds) < 1);
 
         var gift = await Json(await admin.PostAsJsonAsync($"/api/v1/admin/businesses/{tenantId}/licenses", new { kind = "gift", days = 7 }));
-        Assert.Equal(trialEnd.AddMonths(1).AddDays(7), gift.GetProperty("endsAt").GetDateTimeOffset());
+        Assert.True(Math.Abs((gift.GetProperty("endsAt").GetDateTimeOffset() - end.AddDays(7)).TotalMilliseconds) < 1);
 
         var bad = await admin.PostAsJsonAsync($"/api/v1/admin/businesses/{tenantId}/licenses", new { kind = "paid" });
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+    }
+
+    [Fact]
+    public async Task Expired_branch_blocks_work_and_damage_photos_but_allows_payment_receipts()
+    {
+        var admin = await AdminAsync();
+        var (owner, tenantId) = await api.NewBusinessAsync();
+        var caseId = (await Json(await owner.PostAsJsonAsync("/api/v1/cases", new
+        {
+            mobile = ArteApiFactory.NewMobile(), customerName = "رضا", reportedProblems = new[] { "روشن نمی‌شود" },
+            newAsset = new { title = "هوندا", kind = "motorcycle" },
+        }))).GetProperty("id").GetGuid();
+        var damageId = (await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/customer-damages",
+            new { amountRials = 1_000_000 }))).GetProperty("id").GetGuid();
+
+        // Upload one damage photo while still licensed, then expire: view stays, new upload stops.
+        var existingPhotoId = (await Json(await owner.PostAsync($"/api/v1/cases/{caseId}/customer-damages/{damageId}/photos", Png())))
+            .GetProperty("id").GetGuid();
+
+        await RevokeAll(admin, tenantId);
+        Assert.Equal("expired", (await Me(owner)).GetProperty("business").GetProperty("license").GetProperty("state").GetString());
+
+        Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync($"/api/v1/cases/{caseId}/customer-damages")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync($"/api/v1/attachments/{existingPhotoId}")).StatusCode);
+
+        var photo = await owner.PostAsync($"/api/v1/cases/{caseId}/attachments", Png());
+        Assert.Equal(HttpStatusCode.PaymentRequired, photo.StatusCode);
+        Assert.Contains("license_expired", await photo.Content.ReadAsStringAsync());
+
+        var damagePhoto = await owner.PostAsync($"/api/v1/cases/{caseId}/customer-damages/{damageId}/photos", Png());
+        Assert.Equal(HttpStatusCode.PaymentRequired, damagePhoto.StatusCode);
+        Assert.Contains("license_expired", await damagePhoto.Content.ReadAsStringAsync());
+
+        var receipt = await owner.PostAsync($"/api/v1/cases/{caseId}/attachments", Png("receipt"));
+        Assert.Equal(HttpStatusCode.Created, receipt.StatusCode);
+
+        var (other, _) = await api.NewBusinessAsync();
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PostAsync($"/api/v1/cases/{caseId}/attachments", Png("receipt"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await other.PostAsync($"/api/v1/cases/{caseId}/customer-damages/{damageId}/photos", Png())).StatusCode);
     }
 
     [Fact]
