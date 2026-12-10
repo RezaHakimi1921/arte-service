@@ -485,7 +485,8 @@ function PaidCard({ title, desc, pkg, failed, phone, featured }: {
   title: string; desc: string; pkg: PublicPackage | null; failed: boolean; phone: string | null; featured?: boolean;
 }) {
   const free = freeMonthsLabel(pkg?.freeMonths ?? null);
-  const monthly = pkg ? Math.round(pkg.finalPriceRials / pkg.months / 10) : null;
+  const periodToman = pkg ? Math.round(pkg.finalPriceRials / 10) : null;
+  const monthlyApprox = pkg ? Math.round(periodToman! / pkg.months / 1000) * 1000 : null;
   return (
     <article className={`price-card reveal ${featured ? "featured" : ""}`}>
       {featured && <span className="popular">پیشنهاد ما</span>}
@@ -496,14 +497,15 @@ function PaidCard({ title, desc, pkg, failed, phone, featured }: {
       ) : (
         <>
           <div className="price-hero">
-            <strong className="font-num">{faNum(monthly!)}</strong>
-            <span>تومان<br /><small>در ماه</small></span>
+            <strong className="font-num">{faNum(periodToman!)}</strong>
+            <span>تومان<br /><small>{pkg.months === 1 ? "ماهانه" : `برای ${faNum(pkg.months)} ماه`}</small></span>
           </div>
           {pkg.months > 1 && (
             <p className="price-period">
-              جمع دوره: {pkg.discountPercent > 0 && <s className="font-num">{toman(pkg.listPriceRials)}</s>}{" "}
-              <b className="font-num">{toman(pkg.finalPriceRials)}</b>
-              {pkg.discountPercent > 0 && <span className="price-discount"> · {faNum(pkg.discountPercent)}٪ تخفیف</span>}
+              ماهی حدود {faNum(monthlyApprox!)} تومان
+              {pkg.discountPercent > 0 && (
+                <span className="price-discount"> · <s className="font-num">{toman(pkg.listPriceRials)}</s> {faNum(pkg.discountPercent)}٪ تخفیف</span>
+              )}
             </p>
           )}
           {free && <p className="price-free">{free}</p>}

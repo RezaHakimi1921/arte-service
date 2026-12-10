@@ -512,9 +512,8 @@ function ConnectCard({ t, code, onSent }: { t: Track; code: string; onSent: () =
   const owe = (t.money?.balanceRials ?? 0) > 0;
   const showPay = !!t.pay && (owe || t.pay.receipts.length > 0);
   const maps = t.shop.maps ?? [];
-  const mask = t.pay?.card ? cardGroups(t.pay.card.cardNumber) : null;
   const rows: { key: string; icon: ReactNode; tone: string; title: string; sub?: string; ltr?: boolean; onClick?: () => void; href?: string }[] = [];
-  if (showPay) rows.push({ key: "pay", icon: <Icon name="wallet" />, tone: "blue", title: owe ? "پرداخت کارت‌به‌کارت" : "رسیدهای پرداخت", sub: owe && mask ? mask : undefined, ltr: true, onClick: () => setSheet("pay") });
+  if (showPay) rows.push({ key: "pay", icon: <Icon name="wallet" />, tone: "blue", title: owe ? "پرداخت کارت‌به‌کارت" : "رسیدهای پرداخت", onClick: () => setSheet("pay") });
   if (t.shop.phone) rows.push({ key: "call", icon: <Icon name="phone" />, tone: "green", title: "تماس با تعمیرگاه", href: `tel:${t.shop.phone}` });
   if (t.shop.website) rows.push({ key: "web", icon: <Icon name="globe" />, tone: "blue", title: "وب‌سایت", href: t.shop.website });
   if (t.shop.instagram) rows.push({ key: "ig", icon: <InstagramIcon size={22} />, tone: "pink", title: "اینستاگرام", href: instagramUrl(t.shop.instagram) });

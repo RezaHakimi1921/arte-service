@@ -51,9 +51,27 @@ public static class TenantEndpoints
         url.Length <= 300 && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps
         && hosts.Any(h => u.Host.Equals(h, StringComparison.OrdinalIgnoreCase) || u.Host.EndsWith("." + h, StringComparison.OrdinalIgnoreCase));
 
-    internal static bool ValidWebsiteUrl(string url) =>
-        url.Length <= 300 && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps
-        && !string.IsNullOrEmpty(u.Host) && u.Host.Contains('.');
+    /// <summary>Host-only (artepersia.com) or http(s) URL; normalized to https when saved.</summary>
+    internal static bool ValidWebsiteUrl(string url)
+    {
+        if (!TryNormalizeWebsiteUrl(url, out var normalized)) return false;
+        return normalized!.Length <= 300;
+    }
+
+    internal static bool TryNormalizeWebsiteUrl(string url, out string? normalized)
+    {
+        normalized = null;
+        var raw = url.Trim();
+        if (raw.Length == 0 || raw.Length > 300) return false;
+        if (!raw.Contains("://", StringComparison.Ordinal))
+            raw = "https://" + raw.TrimStart('/');
+        if (!Uri.TryCreate(raw, UriKind.Absolute, out var u) || string.IsNullOrEmpty(u.Host) || !u.Host.Contains('.'))
+            return false;
+        if (u.Scheme is not ("http" or "https")) return false;
+        var builder = new UriBuilder(u) { Scheme = Uri.UriSchemeHttps, Port = -1 };
+        normalized = builder.Uri.AbsoluteUri.TrimEnd('/');
+        return normalized.Length <= 300;
+    }
 
     /// <summary>The logo file for a stored relative path, or 404 when none is set or the file is missing.</summary>
     internal static IResult LogoFile(string? relative, IConfiguration config, IHostEnvironment env)
@@ -197,8 +215,12 @@ public static class TenantEndpoints
                 ("mapWazeUrl", req.MapWazeUrl, ["waze.com"]), ("mapBaladUrl", req.MapBaladUrl, ["balad.ir"]),
             })
                 if (!string.IsNullOrWhiteSpace(url) && !ValidMapUrl(url.Trim(), hosts)) errors[field] = ["لینک معتبر (https) از همین برنامه وارد کنید."];
-            if (req.WebsiteUrl is { } web && !string.IsNullOrWhiteSpace(web) && !ValidWebsiteUrl(web.Trim()))
-                errors["websiteUrl"] = ["آدرس سایت باید لینک https معتبر باشد."];
+            string? websiteNormalized = null;
+            if (req.WebsiteUrl is { } web && !string.IsNullOrWhiteSpace(web))
+            {
+                if (!TryNormalizeWebsiteUrl(web, out websiteNormalized))
+                    errors["websiteUrl"] = ["آدرس سایت معتبر نیست (مثلاً artepersia.com)."];
+            }
             if (errors.Count > 0) return Results.ValidationProblem(errors);
 
             var t = await db.Tenants.SingleAsync(x => x.Id == me.RequiredMembership.TenantId, ct);
@@ -240,7 +262,8 @@ public static class TenantEndpoints
             if (req.MapGoogleUrl is not null) t.MapGoogleUrl = string.IsNullOrWhiteSpace(req.MapGoogleUrl) ? null : req.MapGoogleUrl.Trim();
             if (req.MapWazeUrl is not null) t.MapWazeUrl = string.IsNullOrWhiteSpace(req.MapWazeUrl) ? null : req.MapWazeUrl.Trim();
             if (req.MapBaladUrl is not null) t.MapBaladUrl = string.IsNullOrWhiteSpace(req.MapBaladUrl) ? null : req.MapBaladUrl.Trim();
-            if (req.WebsiteUrl is not null) t.WebsiteUrl = string.IsNullOrWhiteSpace(req.WebsiteUrl) ? null : req.WebsiteUrl.Trim();
+            if (req.WebsiteUrl is not null)
+                t.WebsiteUrl = string.IsNullOrWhiteSpace(req.WebsiteUrl) ? null : websiteNormalized;
             if (req.SmsOnWaitingPart is { } swp) t.SmsOnWaitingPart = swp;
             if (req.SmsToMasterOnFinished is { } smf) t.SmsToMasterOnFinished = smf;
             audit.Record("settings.business_updated", t.Id, me.RequiredUserId);

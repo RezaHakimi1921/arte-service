@@ -24,6 +24,8 @@ public static class BillingEndpoints
 
     public sealed record PaymentInput(long? AmountRials, string? Method, string? Note, DateTimeOffset? PaidAt, Guid? ReceiptId = null, Guid? TerminalId = null, Guid? CardId = null, string? IdempotencyKey = null);
 
+    public sealed record VoidPaymentInput(string? Reason, bool? KeepForShop);
+
     public sealed record CatalogInput(string? Kind, string? Title, long? DefaultPriceRials, long? DefaultCostRials, int? DefaultWarrantyDays, bool? IsActive);
 
     private const long MaxRials = 1_000_000_000_000; // 100 billion toman: anything above is a typo
@@ -39,6 +41,7 @@ public static class BillingEndpoints
         cases.MapPost("/items/{itemId:guid}/restore", RestoreItemAsync);
         cases.MapPost("/payments", AddPaymentAsync).RequirePermission(Permissions.PaymentsRecord);
         cases.MapDelete("/payments/{paymentId:guid}", VoidPaymentAsync).RequirePermission(Permissions.PaymentsRecord);
+        cases.MapPost("/payments/{paymentId:guid}/void", VoidPaymentWithReasonAsync).RequirePermission(Permissions.PaymentsRecord);
 
         var catalog = app.MapGroup("/api/v1/catalog").RequireTenant();
         catalog.MapGet("/", ListCatalogAsync);
@@ -381,16 +384,28 @@ public static class BillingEndpoints
         ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
 
     /// <summary>A wrong payment is voided (soft), never erased: the timeline keeps both events.</summary>
-    private static async Task<IResult> VoidPaymentAsync(Guid caseId, Guid paymentId, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct)
+    private static Task<IResult> VoidPaymentAsync(Guid caseId, Guid paymentId, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct) =>
+        VoidPaymentCoreAsync(caseId, paymentId, reason: null, keepForShop: false, me, db, clock, ct);
+
+    private static Task<IResult> VoidPaymentWithReasonAsync(Guid caseId, Guid paymentId, VoidPaymentInput? req, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct)
+    {
+        var reason = req?.Reason?.Trim() ?? "";
+        if (reason.Length is < 1 or > 200)
+            return Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["reason"] = ["علت ابطال لازم است (حداکثر ۲۰۰ حرف)."] }));
+        return VoidPaymentCoreAsync(caseId, paymentId, reason, req?.KeepForShop == true, me, db, clock, ct);
+    }
+
+    private static async Task<IResult> VoidPaymentCoreAsync(Guid caseId, Guid paymentId, string? reason, bool keepForShop, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct)
     {
         var c = await db.Cases.SingleOrDefaultAsync(x => x.Id == caseId, ct);
-        // Same visibility rule as recording a payment: a member who cannot see the case cannot void its payments.
         if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, me.RequiredMembership, c, ct)) return Results.NotFound();
         var p = await db.Payments.SingleOrDefaultAsync(x => x.Id == paymentId && x.CaseId == caseId, ct);
         if (p is null) return Results.NotFound();
         p.DeletedAt = clock.UtcNow;
         p.DeletedBy = me.RequiredUserId;
-        AddEvent(db, c, CaseEventTypes.PaymentVoided, me.RequiredUserId, p.DeletedAt.Value, new { p.AmountRials, p.Method });
+        p.VoidReason = reason;
+        p.KeepForShop = keepForShop;
+        AddEvent(db, c, CaseEventTypes.PaymentVoided, me.RequiredUserId, p.DeletedAt.Value, new { p.AmountRials, p.Method, p.VoidReason, p.KeepForShop });
         await db.SaveChangesAsync(ct);
         return Results.Ok(await MoneyView(db, c.Id, me.RequiredMembership, ct));
     }
@@ -538,8 +553,8 @@ public static class BillingEndpoints
                 ProfitIsExpected = i.IsPendingForProfit,
                 ExpectedTotalRials = i.IsPendingForProfit ? i.ExpectedTotalRials : (long?)null,
             }),
-            Payments = payments.Select(p => new { p.Id, p.AmountRials, p.Method, p.PaidAt, p.Note, p.ReceiptId, p.TerminalId, p.CardId, VoidedAt = (DateTimeOffset?)null })
-                .Concat(voidedPayments.Select(p => new { p.Id, p.AmountRials, p.Method, p.PaidAt, p.Note, p.ReceiptId, p.TerminalId, p.CardId, VoidedAt = p.DeletedAt }))
+            Payments = payments.Select(p => new { p.Id, p.AmountRials, p.Method, p.PaidAt, p.Note, p.ReceiptId, p.TerminalId, p.CardId, VoidedAt = (DateTimeOffset?)null, VoidReason = (string?)null, KeepForShop = false })
+                .Concat(voidedPayments.Select(p => new { p.Id, p.AmountRials, p.Method, p.PaidAt, p.Note, p.ReceiptId, p.TerminalId, p.CardId, VoidedAt = p.DeletedAt, p.VoidReason, p.KeepForShop }))
                 .OrderBy(p => p.PaidAt)
                 .ToList(),
             Money = new

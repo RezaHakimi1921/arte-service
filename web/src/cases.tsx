@@ -9,7 +9,6 @@ import { PlateView } from "./plate";
 import { BottomSheet, SelectSheet, SheetOption } from "./sheet";
 import { PhotoSection, type CasePhoto } from "./photos";
 import { CustomerDamageSection, ReturnBanner } from "./damage";
-import { CustomerReceipts } from "./finance";
 import { CaseChecklistBlock, CaseFindingsBlock, type CaseChecklistRow, type CaseFinding } from "./workshop";
 import { SurveySection, type CaseSurvey } from "./survey";
 import { ROLE_NAMES } from "./labels";
@@ -33,6 +32,7 @@ export type CaseCardData = {
   totalRials?: number; paidRials?: number; isCredit?: boolean; creditDueAt?: string | null;
   pendingReceipts?: number;
   hasNewService?: boolean;
+  newServiceCount?: number;
   odometerKm?: number | null; fuelLevel?: number | null; assetKind?: string | null;
   lastEvent?: { type: string; occurredAt: string; data: Record<string, unknown> | null } | null;
 };
@@ -210,7 +210,13 @@ export function CaseCard({ c, onOpen, compact = false }: { c: CaseCardData; onOp
             <span className={`status-pill stage-${color}`}>{status}</span>
             {c.isCredit && <span className="status-pill credit">نسیه</span>}
             {(c.pendingReceipts ?? 0) > 0 && <span className="status-pill receipt-pending">رسید مشتری</span>}
-            {c.hasNewService && <span className="status-pill stage-info">خدمت جدید</span>}
+            {c.hasNewService && (
+              <span className="status-pill stage-new">
+                {(c.newServiceCount ?? 1) > 1
+                  ? `${formatNumber(c.newServiceCount!)} خدمت جدید`
+                  : "خدمت جدید"}
+              </span>
+            )}
           </div>
           <h3>{c.assetTitle ?? "بدون وسیله"}</h3>
           {c.openedAt && (
@@ -815,15 +821,8 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
               <BillingSection caseId={c.id} billing={c.billing} canAssignLabor={c.canAssign} paySignal={paySignal} vehicleKind={c.asset?.kind ?? null}
                 caseAssigneeId={c.assignee?.id} canCompensate={c.canManage}
                 services={(c.services ?? []).filter((s) => !s.summaryOnly && s.status !== "cancelled").map((s) => ({ id: s.id, title: s.title }))}
-                onChange={(b) => { setC({ ...c, billing: b }); load(); }} />
-              {c.billing.canRecordPayments && (
-                <CustomerReceipts
-                  caseId={c.id}
-                  balanceRials={c.billing.money.balanceRials}
-                  totalRials={c.billing.money.totalRials}
-                  onChange={load}
-                />
-              )}
+                onChange={(b) => { setC({ ...c, billing: b }); load(); }}
+                onReceiptsChange={load} />
               <CustomerDamageSection caseId={c.id} canManage={c.canManage} caseAssigneeId={c.assignee?.id} onChanged={load} />
             </>
           )}
@@ -835,7 +834,7 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
           {(() => {
             const historyEvents = c.timeline.filter((e) => e.type !== "customer.sms" && e.type !== "staff.sms");
             return (
-              <details className="card case-section case-history-fold" open>
+              <details className="card case-section case-history-fold">
                 <summary className="case-section-head case-history-summary">
                   <span className="case-step-icon"><IconClock size={18} /></span>
                   <div>

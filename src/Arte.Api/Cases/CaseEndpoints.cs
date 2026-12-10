@@ -169,31 +169,39 @@ public static class CaseEndpoints
             .GroupBy(r => r.CaseId)
             .Select(g => new { CaseId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.CaseId, x => x.Count, ct);
-        var newServiceCases = caseIds.Count == 0 ? new HashSet<Guid>() : (await (
-            from r in db.NotificationRecipients.AsNoTracking()
-            join n in db.Notifications.AsNoTracking() on r.NotificationId equals n.Id
-            where r.MembershipId == m.Id && r.ReadAt == null
-                  && n.Type == NotificationTypes.ServiceAssigned
-                  && n.CaseId != null && caseIds.Contains(n.CaseId.Value)
-            select n.CaseId!.Value
-        ).Distinct().ToListAsync(ct)).ToHashSet();
-        return Results.Ok(items.Select(i => new
+        var newServiceCounts = caseIds.Count == 0
+            ? new Dictionary<Guid, int>()
+            : await (
+                from r in db.NotificationRecipients.AsNoTracking()
+                join n in db.Notifications.AsNoTracking() on r.NotificationId equals n.Id
+                where r.MembershipId == m.Id && r.ReadAt == null
+                      && n.Type == NotificationTypes.ServiceAssigned
+                      && n.CaseId != null && caseIds.Contains(n.CaseId.Value)
+                group n by n.CaseId!.Value into g
+                select new { CaseId = g.Key, Count = g.Count() }
+            ).ToDictionaryAsync(x => x.CaseId, x => x.Count, ct);
+        return Results.Ok(items.Select(i =>
         {
-            i.Id, i.Number, i.CustomerName, i.CustomerMobile, i.AssetTitle, i.AssetIdentifier, i.Stage,
-            i.AssigneeName, i.StageEnteredAt, i.PromisedAt, i.OpenedAt, i.Request, i.RequestedServices, i.ReportedProblems,
-            RequestTypes = CaseRequestTypes.Effective(i.RequestTypes),
-            i.WaitReason,
-            i.OdometerKm, i.FuelLevel, i.AssetKind,
-            TotalRials = money.GetValueOrDefault(i.Id)?.TotalRials ?? 0,
-            PaidRials = money.GetValueOrDefault(i.Id)?.PaidRials ?? 0,
-            BalanceRials = money.GetValueOrDefault(i.Id)?.BalanceRials ?? 0,
-            // Delivered and still owing: نسیه.
-            IsCredit = i.Stage.Key == "delivered" && (money.GetValueOrDefault(i.Id)?.BalanceRials ?? 0) > 0,
-            i.CreditDueAt,
-            PendingReceipts = pendingReceipts.GetValueOrDefault(i.Id),
-            LastEvent = i.LastEvent == null ? null : new { i.LastEvent.Type, i.LastEvent.OccurredAt, Data = i.LastEvent.Data?.RootElement },
-            Alert = CaseAlerts.Primary(i.Stage.IsTerminal, i.Stage.Category, i.AssigneeId, i.StageEnteredAt, i.PromisedAt, i.WaitReason, now),
-            HasNewService = newServiceCases.Contains(i.Id),
+            var newCount = newServiceCounts.GetValueOrDefault(i.Id);
+            return new
+            {
+                i.Id, i.Number, i.CustomerName, i.CustomerMobile, i.AssetTitle, i.AssetIdentifier, i.Stage,
+                i.AssigneeName, i.StageEnteredAt, i.PromisedAt, i.OpenedAt, i.Request, i.RequestedServices, i.ReportedProblems,
+                RequestTypes = CaseRequestTypes.Effective(i.RequestTypes),
+                i.WaitReason,
+                i.OdometerKm, i.FuelLevel, i.AssetKind,
+                TotalRials = money.GetValueOrDefault(i.Id)?.TotalRials ?? 0,
+                PaidRials = money.GetValueOrDefault(i.Id)?.PaidRials ?? 0,
+                BalanceRials = money.GetValueOrDefault(i.Id)?.BalanceRials ?? 0,
+                // Delivered and still owing: نسیه.
+                IsCredit = i.Stage.Key == "delivered" && (money.GetValueOrDefault(i.Id)?.BalanceRials ?? 0) > 0,
+                i.CreditDueAt,
+                PendingReceipts = pendingReceipts.GetValueOrDefault(i.Id),
+                LastEvent = i.LastEvent == null ? null : new { i.LastEvent.Type, i.LastEvent.OccurredAt, Data = i.LastEvent.Data?.RootElement },
+                Alert = CaseAlerts.Primary(i.Stage.IsTerminal, i.Stage.Category, i.AssigneeId, i.StageEnteredAt, i.PromisedAt, i.WaitReason, now),
+                HasNewService = newCount > 0,
+                NewServiceCount = newCount,
+            };
         }));
     }
 
@@ -913,30 +921,38 @@ public static class CaseEndpoints
             .GroupBy(r => r.CaseId)
             .Select(g => new { CaseId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.CaseId, x => x.Count, ct);
-        var newServiceCases = openIds.Count == 0 ? new HashSet<Guid>() : (await (
-            from r in db.NotificationRecipients.AsNoTracking()
-            join n in db.Notifications.AsNoTracking() on r.NotificationId equals n.Id
-            where r.MembershipId == m.Id && r.ReadAt == null
-                  && n.Type == NotificationTypes.ServiceAssigned
-                  && n.CaseId != null && openIds.Contains(n.CaseId.Value)
-            select n.CaseId!.Value
-        ).Distinct().ToListAsync(ct)).ToHashSet();
-        var cards = open.Select(i => new
+        var newServiceCounts = openIds.Count == 0
+            ? new Dictionary<Guid, int>()
+            : await (
+                from r in db.NotificationRecipients.AsNoTracking()
+                join n in db.Notifications.AsNoTracking() on r.NotificationId equals n.Id
+                where r.MembershipId == m.Id && r.ReadAt == null
+                      && n.Type == NotificationTypes.ServiceAssigned
+                      && n.CaseId != null && openIds.Contains(n.CaseId.Value)
+                group n by n.CaseId!.Value into g
+                select new { CaseId = g.Key, Count = g.Count() }
+            ).ToDictionaryAsync(x => x.CaseId, x => x.Count, ct);
+        var cards = open.Select(i =>
         {
-            BalanceRials = totals.GetValueOrDefault(i.Id)?.BalanceRials ?? 0,
-            TotalRials = totals.GetValueOrDefault(i.Id)?.TotalRials ?? 0,
-            PaidRials = totals.GetValueOrDefault(i.Id)?.PaidRials ?? 0,
-            PendingReceipts = pendingReceipts.GetValueOrDefault(i.Id),
-            i.OdometerKm, i.FuelLevel, i.AssetKind,
-            i.Id, i.Number, i.CustomerName, i.CustomerMobile, i.AssetTitle, i.AssetIdentifier, i.Stage,
-            i.AssigneeName, i.StageEnteredAt, i.PromisedAt, i.Request, i.RequestedServices, i.ReportedProblems,
-            RequestTypes = CaseRequestTypes.Effective(i.RequestTypes),
-            i.WaitReason, i.OpenedAt,
-            Mine = i.AssigneeId == m.Id || myServiceCases.Contains(i.Id),
-            HasNewService = newServiceCases.Contains(i.Id),
-            LastEvent = i.LastEvent == null ? null : new { i.LastEvent.Type, i.LastEvent.OccurredAt, Data = i.LastEvent.Data?.RootElement },
-            Reasons = CaseAlerts.All(i.Stage.Category, i.AssigneeId, i.StageEnteredAt, i.PromisedAt, i.WaitReason, now, seeAll, i.Stage.Key),
-            Alert = CaseAlerts.Primary(false, i.Stage.Category, i.AssigneeId, i.StageEnteredAt, i.PromisedAt, i.WaitReason, now),
+            var newCount = newServiceCounts.GetValueOrDefault(i.Id);
+            return new
+            {
+                BalanceRials = totals.GetValueOrDefault(i.Id)?.BalanceRials ?? 0,
+                TotalRials = totals.GetValueOrDefault(i.Id)?.TotalRials ?? 0,
+                PaidRials = totals.GetValueOrDefault(i.Id)?.PaidRials ?? 0,
+                PendingReceipts = pendingReceipts.GetValueOrDefault(i.Id),
+                i.OdometerKm, i.FuelLevel, i.AssetKind,
+                i.Id, i.Number, i.CustomerName, i.CustomerMobile, i.AssetTitle, i.AssetIdentifier, i.Stage,
+                i.AssigneeName, i.StageEnteredAt, i.PromisedAt, i.Request, i.RequestedServices, i.ReportedProblems,
+                RequestTypes = CaseRequestTypes.Effective(i.RequestTypes),
+                i.WaitReason, i.OpenedAt,
+                Mine = i.AssigneeId == m.Id || myServiceCases.Contains(i.Id),
+                HasNewService = newCount > 0,
+                NewServiceCount = newCount,
+                LastEvent = i.LastEvent == null ? null : new { i.LastEvent.Type, i.LastEvent.OccurredAt, Data = i.LastEvent.Data?.RootElement },
+                Reasons = CaseAlerts.All(i.Stage.Category, i.AssigneeId, i.StageEnteredAt, i.PromisedAt, i.WaitReason, now, seeAll, i.Stage.Key),
+                Alert = CaseAlerts.Primary(false, i.Stage.Category, i.AssigneeId, i.StageEnteredAt, i.PromisedAt, i.WaitReason, now),
+            };
         }).ToList();
 
         var today = CaseAlerts.TehranDay(now);

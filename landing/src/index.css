@@ -255,9 +255,9 @@ svg { width: 1.25rem; height: 1.25rem; }
   color: #fff; background: var(--orange); font-size: .58rem; font-weight: 900;
 }
 .price-card h3 { margin: 0; color: var(--ink); font-size: 1.15rem; font-weight: 900; }
-.price-desc { margin: 0; color: var(--muted); font-size: .72rem; line-height: 1.8; min-height: 2.8em; }
-.price-hero { display: flex; align-items: flex-end; gap: .55rem; margin-top: .2rem; }
-.price-hero strong { color: var(--navy); font-size: 2.2rem; line-height: 1; font-weight: 900; }
+.price-desc { margin: 0; color: var(--muted); font-size: .72rem; line-height: 1.55; }
+.price-hero { display: flex; align-items: flex-end; gap: .55rem; margin-top: .15rem; }
+.price-hero strong { color: var(--navy); font-size: 1.85rem; line-height: 1; font-weight: 900; }
 .price-hero span { color: var(--muted); font-size: .72rem; font-weight: 700; line-height: 1.35; padding-bottom: .15rem; }
 .price-hero small { font-weight: 500; }
 .price-period { margin: 0; color: var(--muted); font-size: .68rem; }
@@ -265,7 +265,7 @@ svg { width: 1.25rem; height: 1.25rem; }
 .price-discount { color: var(--green); font-weight: 800; }
 .price-free { margin: 0; color: var(--green); font-size: .68rem; font-weight: 800; }
 .pricing-fallback { margin: 0; color: var(--muted); font-size: .72rem; }
-.price-card .button { width: 100%; min-height: 3rem; margin-top: auto; border-radius: 1rem; }
+.price-card .button { width: 100%; min-height: 3rem; margin-top: .35rem; border-radius: 1rem; }
 .button-on-dark { border-color: #fff !important; background: #fff !important; color: var(--navy) !important; }
 .button-on-dark:hover { background: #f3f5fa !important; }
 .pricing-compare-block { margin-top: 2.5rem; }

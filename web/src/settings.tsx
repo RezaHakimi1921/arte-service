@@ -484,8 +484,8 @@ export function BusinessPage({ onBack, onSaved }: { onBack: () => void; onSaved:
           <Switch title="نمایش شماره‌ی تلفن در لینک مشتری" sub="با دکمه‌ی تماس پایین صفحه‌ی پیگیری نشان داده می‌شود." checked={s.trackShowPhone} disabled={busy}
             onChange={(v) => save({ trackShowPhone: v })} />
           <h3>وب، اینستاگرام و نقشه</h3>
-          <p className="hint">فقط مواردی که پر کنید در لینک مشتری نشان داده می‌شود. آدرس سایت و لینک نقشه باید با https باشند.</p>
-          <Field label="آدرس سایت"><input dir="ltr" inputMode="url" value={s.websiteUrl ?? ""} onChange={(e) => setS({ ...s, websiteUrl: e.target.value })} maxLength={300} placeholder="https://example.ir" /></Field>
+          <p className="hint">فقط مواردی که پر کنید در لینک مشتری نشان داده می‌شود. لینک نقشه باید https باشد؛ آدرس سایت را با یا بدون https بزنید.</p>
+          <Field label="آدرس سایت"><input dir="ltr" inputMode="url" value={s.websiteUrl ?? ""} onChange={(e) => setS({ ...s, websiteUrl: e.target.value })} maxLength={300} placeholder="artepersia.com" /></Field>
           <Field label="آیدی اینستاگرام"><input dir="ltr" value={s.instagramId ?? ""} onChange={(e) => setS({ ...s, instagramId: e.target.value })} maxLength={30} placeholder="my_shop" /></Field>
           <Field label="لینک نشان"><input dir="ltr" inputMode="url" value={s.mapNeshanUrl ?? ""} onChange={(e) => setS({ ...s, mapNeshanUrl: e.target.value })} maxLength={300} /></Field>
           <Field label="لینک گوگل‌مپ"><input dir="ltr" inputMode="url" value={s.mapGoogleUrl ?? ""} onChange={(e) => setS({ ...s, mapGoogleUrl: e.target.value })} maxLength={300} /></Field>

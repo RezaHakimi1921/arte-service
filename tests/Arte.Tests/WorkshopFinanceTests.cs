@@ -179,13 +179,13 @@ public sealed class WorkshopFinanceTests(ArteApiFactory api)
             showShebaOnTracking = true,
         }))).GetProperty("id").GetGuid();
 
-        (await owner.PutAsJsonAsync("/api/v1/settings/business", new { websiteUrl = "https://artepersia.com" })).EnsureSuccessStatusCode();
-        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutAsJsonAsync("/api/v1/settings/business", new { websiteUrl = "http://insecure.example.com" })).StatusCode);
+        (await owner.PutAsJsonAsync("/api/v1/settings/business", new { websiteUrl = "artepersia.com" })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutAsJsonAsync("/api/v1/settings/business", new { websiteUrl = "not a url" })).StatusCode);
 
         var (_, code) = await OpenCase(owner);
         var track = await Json(await api.Client().GetAsync($"/api/v1/track/{code}"));
         Assert.Equal(ValidSheba, track.GetProperty("pay").GetProperty("card").GetProperty("sheba").GetString());
-        Assert.Equal("https://artepersia.com", track.GetProperty("shop").GetProperty("website").GetString());
+        Assert.Equal("https://artepersia.com", track.GetProperty("shop").GetProperty("website").GetString()); // host-only input normalized to https
 
         (await owner.PatchAsJsonAsync($"/api/v1/bank-cards/{card}", new { showShebaOnTracking = false })).EnsureSuccessStatusCode();
         track = await Json(await api.Client().GetAsync($"/api/v1/track/{code}"));

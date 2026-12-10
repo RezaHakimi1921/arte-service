@@ -631,6 +631,7 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
         {
             e.Property(x => x.Method).HasMaxLength(20);
             e.Property(x => x.Note).HasMaxLength(300);
+            e.Property(x => x.VoidReason).HasMaxLength(200);
             e.Property(x => x.IdempotencyKey).HasMaxLength(64);
             e.HasIndex(x => new { x.TenantId, x.CaseId });
             e.HasIndex(x => new { x.TenantId, x.PaidAt });
