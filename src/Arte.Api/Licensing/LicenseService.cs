@@ -186,5 +186,31 @@ public static class LicenseService
             foreach (var p in legacy) { p.IsActive = false; p.UpdatedAt = now; }
             await db.SaveChangesAsync(ct);
         }
+
+        if (!await db.LicenseComparisonRows.AnyAsync(ct))
+        {
+            (string Title, string Free, string Core, string Full)[] compare =
+            [
+                ("پذیرش و پرونده", "۱۵ پرونده", "✓", "✓"),
+                ("لینک پیگیری مشتری", "✓", "✓", "✓"),
+                ("فاکتور و پرداخت", "✓", "✓", "✓"),
+                ("کارکنان و حقوق", "✓", "✓", "✓"),
+                ("گزارش‌ها", "✓", "✓", "✓"),
+                ("ثبت خسارت", "✓", "✓", "✓"),
+                ("عکس", "۱۰ پرونده", "✗", "✓"),
+                ("فیلم", "۵ پرونده", "✗", "✓"),
+                ("نظرسنجی مشتری", "✓", "✗", "✓"),
+            ];
+            var order = 0;
+            foreach (var row in compare)
+            {
+                db.LicenseComparisonRows.Add(new LicenseComparisonRow
+                {
+                    Title = row.Title, FreeValue = row.Free, CoreValue = row.Core, FullValue = row.Full,
+                    SortOrder = order++, CreatedAt = now, UpdatedAt = now,
+                });
+            }
+            await db.SaveChangesAsync(ct);
+        }
     }
 }

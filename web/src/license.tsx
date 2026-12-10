@@ -3,6 +3,7 @@ import { ApiError, api } from "./api";
 import { SubPage } from "./settings";
 import { formatNumber } from "./ui";
 import { Skeleton } from "./design";
+import { PricingBoard, type ComparisonRow, type PricingPackage } from "./pricing";
 
 export type LicenseStatus = {
   state: "active" | "expiring" | "expired";
@@ -14,15 +15,16 @@ export type LicenseStatus = {
   freeCasesLeft?: number;
   onCaseTrial?: boolean;
 };
-type Plan = { id: string; name: string; months: number; priceRials: number };
 type LicenseView = {
-  status: LicenseStatus; plans: Plan[]; supportPhone: string | null;
+  status: LicenseStatus;
+  packages: PricingPackage[];
+  comparison: ComparisonRow[];
+  supportPhone: string | null;
   history: { id: string; kind: string; startsAt: string; endsAt: string; plan: string | null }[];
 };
 
 export const jalaliDate = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { day: "numeric", month: "long", year: "numeric" });
 export const KIND_NAMES: Record<string, string> = { trial: "دوره‌ی رایگان", paid: "اشتراک خریداری‌شده", gift: "هدیه‌ی آرته" };
-const toman = (rials: number) => `${formatNumber(Math.round(rials / 10))} تومان`;
 
 /** Plain words for the state; colour only backs them up. */
 export function licenseHeadline(s: LicenseStatus) {
@@ -55,15 +57,26 @@ function remainingLine(s: LicenseStatus) {
   );
 }
 
-/** Settings → اشتراک: where the branch stands, the price list, and how to renew. */
+/** Settings → اشتراک: status, public-style pricing board, history. */
 export function LicensePage({ onBack }: { onBack: () => void }) {
   const [data, setData] = useState<LicenseView | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [months, setMonths] = useState(12);
+  const [picked, setPicked] = useState<PricingPackage | null>(null);
+
   useEffect(() => {
-    api<LicenseView>("/api/v1/license").then(setData).catch((e) => setError(e instanceof ApiError ? e.message : "خطا"));
+    api<LicenseView>("/api/v1/license").then((d) => {
+      setData(d);
+      const preferred = new URLSearchParams(location.search).get("package")
+        ?? sessionStorage.getItem("arte-pricing-package");
+      if (preferred) {
+        sessionStorage.removeItem("arte-pricing-package");
+        const pkg = d.packages.find((p) => p.id === preferred);
+        if (pkg) { setMonths(pkg.months); setPicked(pkg); }
+      }
+    }).catch((e) => setError(e instanceof ApiError ? e.message : "خطا"));
   }, []);
 
-  const monthly = data?.plans.find((p) => p.months === 1)?.priceRials;
   return (
     <SubPage title="اشتراک" onBack={onBack}>
       {error && <p className="error" role="alert">{error}</p>}
@@ -82,29 +95,38 @@ export function LicensePage({ onBack }: { onBack: () => void }) {
             )}
           </div>
 
-          <h3>تمدید اشتراک</h3>
-          <div className="settings-list">
-            {data.plans.map((p) => {
-              const perMonth = p.priceRials / p.months;
-              const saving = monthly && p.months > 1 ? Math.round((1 - perMonth / monthly) * 100) : 0;
-              return (
-                <div key={p.id} className="settings-row static plan-row">
-                  <span className="settings-row-text">
-                    <span>{p.name}</span>
-                    <span className="muted small">
-                      ماهی {toman(perMonth)}{saving > 0 && <> · <span className="plan-saving">{formatNumber(saving)}٪ ارزان‌تر</span></>}
-                    </span>
-                  </span>
-                  <strong className="font-num">{toman(p.priceRials)}</strong>
-                </div>
-              );
-            })}
-          </div>
+          <h3>پلن‌ها و قیمت</h3>
+          <PricingBoard
+            packages={data.packages}
+            comparison={data.comparison}
+            months={months}
+            onMonths={setMonths}
+            cta={(pkg, column) => {
+              if (column === "free") {
+                return { label: "همین الان رایگان هستید", onClick: () => setPicked(null) };
+              }
+              if (!pkg) {
+                return {
+                  label: data.supportPhone ? "تماس برای قیمت" : "به‌زودی",
+                  href: data.supportPhone ? `tel:${data.supportPhone}` : undefined,
+                  onClick: data.supportPhone ? undefined : () => {},
+                };
+              }
+              return { label: "انتخاب این پلن", onClick: () => setPicked(pkg) };
+            }}
+          />
+
           <div className="card renew-how">
-            <p>
-              پرداخت فعلاً دستی است: پلن را انتخاب کنید و با پشتیبانی آرته تماس بگیرید؛ بعد از پرداخت، اشتراک از پایان
-              اشتراک فعلی تمدید می‌شود و روزی از دست نمی‌رود.
-            </p>
+            {picked ? (
+              <p>
+                پلن «{picked.name}» انتخاب شد. پرداخت فعلاً دستی است؛ با پشتیبانی تماس بگیرید تا بعد از واریز،
+                اشتراک از پایان دورهٔ فعلی تمدید شود.
+              </p>
+            ) : (
+              <p>
+                مدت و پلن را بالا انتخاب کنید؛ پرداخت فعلاً دستی است و بعد از تأیید پشتیبانی فعال می‌شود.
+              </p>
+            )}
             {data.supportPhone && (
               <a className="button primary block" href={`tel:${data.supportPhone}`}>
                 تماس با پشتیبانی · <span dir="ltr" className="font-num">{data.supportPhone}</span>

@@ -17,6 +17,10 @@ type LicensePackageRow = {
   discountPercent: number; showOnSite: boolean; isActiveForPurchase: boolean; sortOrder: number; productKey: string;
   products: { productId: string; code: string; nameFa: string; monthlyPriceRials: number }[];
 };
+type ComparisonAdminRow = {
+  id: string; title: string; sortOrder: number; isActive: boolean;
+  freeValue: string; coreValue: string; fullValue: string;
+};
 const PACKAGE_MONTHS = [1, 3, 6, 9, 12];
 const FEATURE_LABELS: Record<string, string> = { core: "پایه", media_survey: "رسانه و نظرسنجی" };
 type BusinessRow = {
@@ -502,18 +506,27 @@ function AdminLicenseCatalog({ onBack, onLegacyPlans }: { onBack: () => void; on
   const [pkgShowSite, setPkgShowSite] = useState(true);
   const [pkgActive, setPkgActive] = useState(true);
   const [pkgProductIds, setPkgProductIds] = useState<string[]>([]);
+  const [comparison, setComparison] = useState<ComparisonAdminRow[] | null>(null);
+  const [editingCompare, setEditingCompare] = useState<ComparisonAdminRow | "new" | null>(null);
+  const [cmpTitle, setCmpTitle] = useState("");
+  const [cmpFree, setCmpFree] = useState("");
+  const [cmpCore, setCmpCore] = useState("");
+  const [cmpFull, setCmpFull] = useState("");
+  const [cmpActive, setCmpActive] = useState(true);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    const [prods, pkgs] = await Promise.all([
+    const [prods, pkgs, cmp] = await Promise.all([
       api<LicenseProductRow[]>("/api/v1/admin/license-products"),
       api<LicensePackageRow[]>("/api/v1/admin/license-packages"),
+      api<ComparisonAdminRow[]>("/api/v1/admin/license-comparison"),
     ]);
     setProducts(prods);
     setPackages(pkgs);
+    setComparison(cmp);
   }, []);
-  useEffect(() => { load().catch(() => { setProducts([]); setPackages([]); }); }, [load]);
+  useEffect(() => { load().catch(() => { setProducts([]); setPackages([]); setComparison([]); }); }, [load]);
 
   const activeProducts = (products ?? []).filter((p) => p.isActive);
   const listPriceRials = (() => {
@@ -639,6 +652,29 @@ function AdminLicenseCatalog({ onBack, onLegacyPlans }: { onBack: () => void; on
         </div>
       )}
       <button type="button" onClick={() => openPackage("new")}>+ پکیج تازه</button>
+
+      <h3>جدول مقایسه (سایت)</h3>
+      <p className="muted small">فقط نمایشی است؛ دسترسی واقعی از لایسنس می‌آید.</p>
+      {!comparison ? <Skeleton /> : (
+        <div className="settings-list">
+          {comparison.map((r) => (
+            <button type="button" key={r.id} className={`settings-row${r.isActive ? "" : " inactive"}`}
+              onClick={() => {
+                setEditingCompare(r); setCmpTitle(r.title); setCmpFree(r.freeValue);
+                setCmpCore(r.coreValue); setCmpFull(r.fullValue); setCmpActive(r.isActive); setErrors({});
+              }}>
+              <span className="settings-row-text">
+                <span>{r.title}{!r.isActive && <span className="muted small"> · مخفی</span>}</span>
+                <span className="muted small">{r.freeValue} · {r.coreValue} · {r.fullValue}</span>
+              </span>
+              <span className="muted" aria-hidden="true">‹</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <button type="button" onClick={() => {
+        setEditingCompare("new"); setCmpTitle(""); setCmpFree("✓"); setCmpCore("✓"); setCmpFull("✓"); setCmpActive(true); setErrors({});
+      }}>+ ردیف مقایسه</button>
       <button type="button" className="secondary" onClick={onLegacyPlans}>پلن‌های قدیمی</button>
 
       <BottomSheet open={!!editingProduct} title="ویرایش محصول" onClose={() => setEditingProduct(null)}>
@@ -696,6 +732,36 @@ function AdminLicenseCatalog({ onBack, onLegacyPlans }: { onBack: () => void; on
           <label className="setting-row">
             <span><strong>فعال برای خرید</strong><span className="muted small">خاموش: خرید جدید نمی‌پذیرد؛ سابقه می‌ماند.</span></span>
             <input type="checkbox" role="switch" className="switch" checked={pkgActive} onChange={(e) => setPkgActive(e.target.checked)} />
+          </label>
+          <button className="primary block" disabled={busy} aria-busy={busy}>{busy ? "در حال ذخیره…" : "ذخیره"}</button>
+        </form>
+      </BottomSheet>
+
+      <BottomSheet open={!!editingCompare} title={editingCompare === "new" ? "ردیف تازه" : "ویرایش ردیف"} onClose={() => setEditingCompare(null)}>
+        <form onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          try {
+            const body = { title: cmpTitle.trim(), freeValue: cmpFree.trim(), coreValue: cmpCore.trim(), fullValue: cmpFull.trim(), isActive: cmpActive };
+            if (editingCompare === "new") await api("/api/v1/admin/license-comparison", { body });
+            else if (editingCompare) await api(`/api/v1/admin/license-comparison/${editingCompare.id}`, { method: "PATCH", body });
+            notify("ردیف ذخیره شد");
+            setEditingCompare(null);
+            await load();
+          } catch (err) {
+            const f = err instanceof ApiError ? err.fields : {};
+            setErrors(Object.keys(f).length ? Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v[0]])) : { form: errorText(err) });
+          } finally {
+            setBusy(false);
+          }
+        }} noValidate>
+          <Field label="عنوان" error={errors.title}><input value={cmpTitle} onChange={(e) => setCmpTitle(e.target.value)} maxLength={80} /></Field>
+          <Field label="رایگان" error={errors.freeValue}><input value={cmpFree} onChange={(e) => setCmpFree(e.target.value)} maxLength={40} /></Field>
+          <Field label="پایه" error={errors.coreValue}><input value={cmpCore} onChange={(e) => setCmpCore(e.target.value)} maxLength={40} /></Field>
+          <Field label="کامل" error={errors.fullValue ?? errors.form}><input value={cmpFull} onChange={(e) => setCmpFull(e.target.value)} maxLength={40} /></Field>
+          <label className="setting-row">
+            <span><strong>نمایش در جدول</strong></span>
+            <input type="checkbox" role="switch" className="switch" checked={cmpActive} onChange={(e) => setCmpActive(e.target.checked)} />
           </label>
           <button className="primary block" disabled={busy} aria-busy={busy}>{busy ? "در حال ذخیره…" : "ذخیره"}</button>
         </form>
