@@ -238,6 +238,7 @@ app.MapGet("/api/v1/public/info", (IConfiguration c) => Results.Ok(new { Support
 Arte.Api.Licensing.LicenseEndpoints.MapLicensing(app);
 Arte.Api.Sms.SmsEndpoints.MapSms(app);
 Arte.Api.Sms.SmsChargeEndpoints.MapSmsCharges(app);
+Arte.Api.Sms.SmsOrderEndpoints.MapSmsOrders(app);
 Arte.Api.Sms.SmsQueueEndpoints.MapSmsQueue(app);
 Arte.Api.Sms.SmsSendLogEndpoints.MapSmsSendLogs(app);
 app.MapReports();

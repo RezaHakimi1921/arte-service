@@ -27,13 +27,14 @@ public sealed class SmsChargeRequestTests(ArteApiFactory api)
         return client;
     }
 
-    private static MultipartFormDataContent ReceiptForm(long amountRials, byte[] bytes, string name = "r.jpg")
+    private static MultipartFormDataContent ReceiptForm(string packageCode, int quantity, byte[] bytes, string name = "r.jpg")
     {
         var form = new MultipartFormDataContent();
         var file = new ByteArrayContent(bytes);
         file.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
         form.Add(file, "file", name);
-        form.Add(new StringContent(amountRials.ToString()), "amountRials");
+        form.Add(new StringContent(packageCode), "packageCode");
+        form.Add(new StringContent(quantity.ToString()), "quantity");
         return form;
     }
 
@@ -59,7 +60,7 @@ public sealed class SmsChargeRequestTests(ArteApiFactory api)
         var before = await client.GetFromJsonAsync<JsonElement>("/api/v1/sms/wallet");
         var beforeParts = before.GetProperty("parts").GetInt64();
 
-        using var form = ReceiptForm(21_900, UniqueJpeg()); // 2190 rial/part → 10 parts at default sale
+        using var form = ReceiptForm("pkg_100k", 1, UniqueJpeg());
         var res = await client.PostAsync("/api/v1/sms/charge-requests", form);
         Assert.Equal(HttpStatusCode.Created, res.StatusCode);
 
@@ -77,7 +78,7 @@ public sealed class SmsChargeRequestTests(ArteApiFactory api)
     public async Task Admin_can_reject_without_crediting()
     {
         var (client, tenantId) = await api.NewBusinessAsync();
-        using (var form = ReceiptForm(50_000, UniqueJpeg()))
+        using (var form = ReceiptForm("pkg_500k", 1, UniqueJpeg()))
             Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/v1/sms/charge-requests", form)).StatusCode);
 
         await using var scope = api.Services.CreateAsyncScope();
@@ -103,7 +104,7 @@ public sealed class SmsChargeRequestTests(ArteApiFactory api)
     public async Task Admin_approve_credits_once_and_second_approve_is_conflict()
     {
         var (client, tenantId) = await api.NewBusinessAsync();
-        using (var form = ReceiptForm(21_900, UniqueJpeg()))
+        using (var form = ReceiptForm("pkg_100k", 1, UniqueJpeg()))
             Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/v1/sms/charge-requests", form)).StatusCode);
 
         await using var scope = api.Services.CreateAsyncScope();
@@ -142,7 +143,7 @@ public sealed class SmsChargeRequestTests(ArteApiFactory api)
     public async Task Other_tenant_cannot_read_receipt()
     {
         var (a, tenantA) = await api.NewBusinessAsync();
-        using (var form = ReceiptForm(30_000, UniqueJpeg()))
+        using (var form = ReceiptForm("pkg_100k", 1, UniqueJpeg()))
             Assert.Equal(HttpStatusCode.Created, (await a.PostAsync("/api/v1/sms/charge-requests", form)).StatusCode);
 
         await using var scope = api.Services.CreateAsyncScope();
@@ -161,7 +162,7 @@ public sealed class SmsChargeRequestTests(ArteApiFactory api)
     public async Task Invalid_receipt_bytes_are_rejected()
     {
         var (client, tenantId) = await api.NewBusinessAsync();
-        using var form = ReceiptForm(30_000, NotImage, "x.bin");
+        using var form = ReceiptForm("pkg_100k", 1, NotImage, "x.bin");
         var res = await client.PostAsync("/api/v1/sms/charge-requests", form);
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
 
@@ -174,7 +175,7 @@ public sealed class SmsChargeRequestTests(ArteApiFactory api)
     public async Task Approve_resume_after_credit_does_not_double_credit()
     {
         var (client, tenantId) = await api.NewBusinessAsync();
-        using (var form = ReceiptForm(21_900, UniqueJpeg()))
+        using (var form = ReceiptForm("pkg_100k", 1, UniqueJpeg()))
             Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/v1/sms/charge-requests", form)).StatusCode);
 
         await using var scope = api.Services.CreateAsyncScope();
@@ -218,7 +219,7 @@ public sealed class SmsChargeRequestTests(ArteApiFactory api)
     public async Task Approve_retry_after_credit_without_link_uses_ledger_marker()
     {
         var (client, tenantId) = await api.NewBusinessAsync();
-        using (var form = ReceiptForm(21_900, UniqueJpeg()))
+        using (var form = ReceiptForm("pkg_100k", 1, UniqueJpeg()))
             Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/v1/sms/charge-requests", form)).StatusCode);
 
         await using var scope = api.Services.CreateAsyncScope();

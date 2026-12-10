@@ -25,13 +25,26 @@ public sealed class SmsOrderTests(ArteApiFactory api)
         return client;
     }
 
-    private static MultipartFormDataContent ReceiptForm(long amountRials, byte[] bytes)
+    private static MultipartFormDataContent PackageReceiptForm(string packageCode, int quantity, byte[] bytes, string? note = null)
     {
         var form = new MultipartFormDataContent();
         var file = new ByteArrayContent(bytes);
         file.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
         form.Add(file, "file", "r.jpg");
-        form.Add(new StringContent(amountRials.ToString()), "amountRials");
+        form.Add(new StringContent(packageCode), "packageCode");
+        form.Add(new StringContent(quantity.ToString()), "quantity");
+        if (note is not null) form.Add(new StringContent(note), "note");
+        return form;
+    }
+
+    private static MultipartFormDataContent PackageOrderForm(string packageCode, int quantity, byte[] bytes)
+    {
+        var form = new MultipartFormDataContent();
+        var file = new ByteArrayContent(bytes);
+        file.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+        form.Add(file, "file", "r.jpg");
+        form.Add(new StringContent(packageCode), "packageCode");
+        form.Add(new StringContent(quantity.ToString()), "quantity");
         return form;
     }
 
@@ -78,17 +91,19 @@ public sealed class SmsOrderTests(ArteApiFactory api)
     public async Task Charge_create_dual_writes_order_and_payment()
     {
         var (client, tenantId) = await api.NewBusinessAsync();
-        using var form = ReceiptForm(21_900, UniqueJpeg());
-        Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/v1/sms/charge-requests", form)).StatusCode);
+        using var form = PackageReceiptForm("pkg_100k", 1, UniqueJpeg());
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/v1/sms/orders", form)).StatusCode);
 
         await using var scope = api.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
-        var charge = await db.SmsChargeRequests.IgnoreQueryFilters().SingleAsync(x => x.TenantId == tenantId);
-        var order = await db.SmsOrders.IgnoreQueryFilters().SingleAsync(x => x.ChargeRequestId == charge.Id);
+        var order = await db.SmsOrders.IgnoreQueryFilters().SingleAsync(x => x.TenantId == tenantId);
+        var charge = await db.SmsChargeRequests.IgnoreQueryFilters().SingleAsync(x => x.Id == order.ChargeRequestId);
         var payment = await db.SmsOrderPayments.IgnoreQueryFilters().SingleAsync(x => x.OrderId == order.Id);
-        Assert.Equal("legacy_amount", order.PackageCode);
+        Assert.Equal("pkg_100k", order.PackageCode);
         Assert.Equal(charge.Parts, order.Parts);
         Assert.Equal(charge.AmountRial, payment.AmountRial);
+        Assert.Equal(order.TotalRial, charge.AmountRial);
+        Assert.Equal(order.TotalRial, payment.AmountRial);
         Assert.Equal(SmsOrderPaymentStatuses.Pending, payment.Status);
         Assert.NotNull(payment.ReceiptSha256);
     }
@@ -98,8 +113,8 @@ public sealed class SmsOrderTests(ArteApiFactory api)
     {
         var jpeg = UniqueJpeg();
         var (client, tenantId) = await api.NewBusinessAsync();
-        using var form = ReceiptForm(21_900, jpeg);
-        Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/v1/sms/charge-requests", form)).StatusCode);
+        using var form = PackageReceiptForm("pkg_100k", 1, jpeg);
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/v1/sms/orders", form)).StatusCode);
 
         using var admin = await AdminAsync();
         await using var scope = api.Services.CreateAsyncScope();
@@ -109,8 +124,8 @@ public sealed class SmsOrderTests(ArteApiFactory api)
         Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync($"/api/v1/admin/sms/charge-requests/{charge.Id}/approve", new { })).StatusCode);
 
         var (client2, _) = await api.NewBusinessAsync();
-        using var form2 = ReceiptForm(50_000, jpeg);
-        var res = await client2.PostAsync("/api/v1/sms/charge-requests", form2);
+        using var form2 = PackageReceiptForm("pkg_500k", 1, jpeg);
+        var res = await client2.PostAsync("/api/v1/sms/orders", form2);
         Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
     }
 
@@ -118,13 +133,14 @@ public sealed class SmsOrderTests(ArteApiFactory api)
     public async Task CreditOrderAsync_is_idempotent_on_concurrent_approve()
     {
         var (client, tenantId) = await api.NewBusinessAsync();
-        using var form = ReceiptForm(21_900, UniqueJpeg());
-        Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/v1/sms/charge-requests", form)).StatusCode);
+        using var form = PackageReceiptForm("pkg_100k", 1, UniqueJpeg());
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/v1/sms/orders", form)).StatusCode);
 
         await using var scope = api.Services.CreateAsyncScope();
         var sp = scope.ServiceProvider;
         var db = sp.GetRequiredService<ArteDbContext>();
-        var chargeId = await db.SmsChargeRequests.IgnoreQueryFilters().Where(x => x.TenantId == tenantId).Select(x => x.Id).SingleAsync();
+        var chargeId = await db.SmsOrders.IgnoreQueryFilters().Where(x => x.TenantId == tenantId).Select(x => x.ChargeRequestId).SingleAsync();
+        chargeId = chargeId!.Value;
         var orderId = await db.SmsOrders.IgnoreQueryFilters().Where(x => x.ChargeRequestId == chargeId).Select(x => x.Id).SingleAsync();
         var parts = await db.SmsChargeRequests.IgnoreQueryFilters().Where(x => x.Id == chargeId).Select(x => x.Parts).SingleAsync();
         await EnsureCentralHeadroomAsync(sp, tenantId, parts);
@@ -195,5 +211,82 @@ public sealed class SmsOrderTests(ArteApiFactory api)
         Assert.Equal(HttpStatusCode.OK, get.StatusCode);
         var patch = await admin.PatchAsJsonAsync("/api/v1/admin/sms/catalog", new { taxRateBp = 1500 });
         Assert.Equal(HttpStatusCode.OK, patch.StatusCode);
+    }
+
+    [Fact]
+    public async Task Shop_can_read_active_catalog()
+    {
+        var (client, _) = await api.NewBusinessAsync();
+        var res = await client.GetAsync("/api/v1/sms/catalog");
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var json = await res.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.True(json.GetProperty("packages").GetArrayLength() >= 1);
+        Assert.True(json.GetProperty("salePricePerPartRial").GetInt64() > 0);
+    }
+
+    [Fact]
+    public async Task Package_order_create_dual_writes_with_tax_snapshot()
+    {
+        var (client, tenantId) = await api.NewBusinessAsync();
+        using var form = PackageOrderForm("pkg_100k", 2, UniqueJpeg());
+        var res = await client.PostAsync("/api/v1/sms/orders", form);
+        Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+        var body = await res.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.Equal(2_000_000, body.GetProperty("baseAmountRial").GetInt64());
+        Assert.Equal(200_000, body.GetProperty("taxRial").GetInt64());
+        Assert.Equal(2_200_000, body.GetProperty("totalRial").GetInt64());
+
+        await using var scope = api.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+        var orderId = body.GetProperty("id").GetGuid();
+        var order = await db.SmsOrders.IgnoreQueryFilters().SingleAsync(x => x.Id == orderId && x.TenantId == tenantId);
+        var charge = await db.SmsChargeRequests.IgnoreQueryFilters().SingleAsync(x => x.Id == order.ChargeRequestId);
+        Assert.Equal(order.TotalRial, charge.AmountRial);
+        Assert.Equal(order.Parts, charge.Parts);
+        Assert.Equal("pkg_100k", order.PackageCode);
+        Assert.Equal(2, order.Quantity);
+    }
+
+    [Fact]
+    public async Task Member_without_settings_manage_cannot_create_package_order()
+    {
+        var (owner, _) = await api.NewBusinessAsync();
+        var techMobile = ArteApiFactory.NewMobile();
+        (await owner.PostAsJsonAsync("/api/v1/staff", new { mobile = techMobile, displayName = "شاگرد", role = "technician" })).EnsureSuccessStatusCode();
+        var (tech, _) = await api.LoginAsync(techMobile);
+        using var form = PackageOrderForm("pkg_100k", 1, UniqueJpeg());
+        Assert.Equal(HttpStatusCode.Forbidden, (await tech.PostAsync("/api/v1/sms/orders", form)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Other_tenant_gets_404_on_order_receipt()
+    {
+        var (clientA, _) = await api.NewBusinessAsync();
+        using var form = PackageOrderForm("pkg_100k", 1, UniqueJpeg());
+        var created = await clientA.PostAsync("/api/v1/sms/orders", form);
+        var orderId = (await created.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetGuid();
+        var (clientB, _) = await api.NewBusinessAsync();
+        Assert.Equal(HttpStatusCode.NotFound, (await clientB.GetAsync($"/api/v1/sms/orders/{orderId}/receipt")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Admin_approve_order_credits_wallet_once()
+    {
+        var (client, tenantId) = await api.NewBusinessAsync();
+        using var form = PackageOrderForm("pkg_100k", 1, UniqueJpeg());
+        var created = await client.PostAsync("/api/v1/sms/orders", form);
+        var orderId = (await created.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetGuid();
+
+        await using var scope = api.Services.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+        var parts = await sp.GetRequiredService<ArteDbContext>().SmsOrders.IgnoreQueryFilters()
+            .Where(o => o.Id == orderId).Select(o => o.Parts).SingleAsync();
+        await EnsureCentralHeadroomAsync(sp, tenantId, parts);
+        var before = await sp.GetRequiredService<Arte.Api.Sms.SmsWalletService>().BranchBalanceAsync(tenantId, default);
+
+        using var admin = await AdminAsync();
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync($"/api/v1/admin/sms/orders/{orderId}/approve", new { })).StatusCode);
+        var after = await sp.GetRequiredService<Arte.Api.Sms.SmsWalletService>().BranchBalanceAsync(tenantId, default);
+        Assert.Equal(before + parts, after);
     }
 }
