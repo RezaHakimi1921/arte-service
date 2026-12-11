@@ -1,4 +1,3 @@
-using Arte.Api.Billing;
 using Arte.Api.Security;
 using Arte.Core.Billing;
 using Arte.Core.Cases;
@@ -90,43 +89,15 @@ public static class ReportEndpoints
 
     private static async Task<IResult> SummaryAsync(DateTimeOffset from, DateTimeOffset to, ArteDbContext db, Arte.Api.Security.RequestUser me, CancellationToken ct)
     {
-        from = from.ToUniversalTime();
-        to = to.ToUniversalTime();
-        if (to <= from || to - from > TimeSpan.FromDays(400))
-            return Results.ValidationProblem(new Dictionary<string, string[]> { ["to"] = ["بازه نامعتبر است."] });
+        if (!ReportPeriod.TryNormalize(from, to, out from, out to, out var rangeError)) return rangeError!;
 
         var opened = await db.Cases.CountAsync(c => c.OpenedAt >= from && c.OpenedAt < to && !c.IsSample, ct);
         // Sales follow the first delivery, even if the case is reopened or delivered again later.
         // A billable line whose UsedAt is after FirstDeliveredAt is counted in the UsedAt period
         // (cost and sale of that line only). Every other billable line on the case stays with FirstDeliveredAt.
-        var delivered = await db.Cases.AsNoTracking()
-            .Where(c => !c.IsSample && c.FirstDeliveredAt >= from && c.FirstDeliveredAt < to)
-            .Select(c => new { c.Id, First = c.FirstDeliveredAt!.Value })
-            .ToListAsync(ct);
-        var ids = delivered.Select(d => d.Id).ToList();
-        var firstByCase = delivered.ToDictionary(d => d.Id, d => d.First);
-        var caseItems = ids.Count == 0
-            ? []
-            : await db.CaseItems.AsNoTracking().Where(i => ids.Contains(i.CaseId)).ToListAsync(ct);
-        var withDelivery = caseItems.Where(i =>
-        {
-            var first = firstByCase[i.CaseId];
-            return i.UsedAt is null || i.UsedAt <= first;
-        });
-        var late = await db.CaseItems.AsNoTracking()
-            .Where(i => i.UsedAt >= from && i.UsedAt < to)
-            .Join(
-                db.Cases.AsNoTracking().Where(c => !c.IsSample && c.FirstDeliveredAt != null),
-                i => i.CaseId,
-                c => c.Id,
-                (i, c) => new { Item = i, First = c.FirstDeliveredAt })
-            .Where(x => x.Item.UsedAt > x.First)
-            .Select(x => x.Item)
-            .ToListAsync(ct);
-        var seen = new HashSet<Guid>();
-        var items = new List<CaseItem>();
-        foreach (var item in withDelivery.Concat(late))
-            if (seen.Add(item.Id)) items.Add(item);
+        var salesPeriod = await ReportPeriod.SalesAsync(db, from, to, ct);
+        var items = salesPeriod.Lines;
+        var deliveredCount = salesPeriod.DeliveredCaseIds.Count;
 
         var billable = items.Where(i => i.Billable).ToList();
         var sales = billable.Sum(i => i.LineTotalRials);
@@ -148,16 +119,8 @@ public static class ReportEndpoints
                     ? g.Sum(i => i.LineTotalRials - i.LineCostRials) : (long?)null,
             })
             .OrderByDescending(x => x.SalesRials).Take(15).ToList();
-        var received = await (
-            from p in db.Payments
-            join c in db.Cases on p.CaseId equals c.Id
-            where p.PaidAt >= @from && p.PaidAt < to && c.DeletedAt == null && !c.IsSample
-            select (long?)p.AmountRials).SumAsync(ct) ?? 0;
-
-        // Current receivables (not period-bound): delivered cases still owing. Samples stay out.
-        var allDelivered = await (from c in db.Cases join s in db.Stages on c.StageId equals s.Id
-                                  where s.Key == "delivered" && !c.IsSample select c.Id).ToListAsync(ct);
-        var receivables = (await BillingEndpoints.Balances(db, allDelivered, ct)).Values.Where(v => v > 0).Sum();
+        var received = await ReportPeriod.ReceivedAsync(db, from, to, ct);
+        var receivables = await ReportPeriod.ReceivablesAsync(db, ct);
 
         // Staff pay comes from the first-delivery grant. FixedMonthlyRials stays the configured monthly amount
         // (existing reports); fixedSalaryRials is that amount prorated over the selected range.
@@ -184,7 +147,7 @@ public static class ReportEndpoints
         return Results.Ok(new
         {
             From = from, To = to,
-            Opened = opened, Delivered = delivered.Count,
+            Opened = opened, Delivered = deliveredCount,
             SalesRials = sales, PartsRials = parts, WorkRials = work,
             // Profit is the owner's alone.
             PartsProfitRials = me.RequiredMembership.Role == Roles.Owner ? partsProfit : (long?)null,
