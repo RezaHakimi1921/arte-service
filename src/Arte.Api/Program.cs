@@ -255,6 +255,7 @@ Arte.Api.Sms.SmsOrderEndpoints.MapSmsOrders(app);
 Arte.Api.Sms.SmsQueueEndpoints.MapSmsQueue(app);
 Arte.Api.Sms.SmsSendLogEndpoints.MapSmsSendLogs(app);
 app.MapReports();
+app.MapReportV2();
 app.MapStaffPay();
 
 if (config.GetValue("Database:MigrateOnStartup", false))

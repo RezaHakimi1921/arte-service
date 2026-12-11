@@ -29,7 +29,13 @@ public sealed class SurveyService(ArteDbContext db, IClock clock)
         var labor = await db.CaseItems.AsNoTracking()
             .Where(i => i.CaseId == c.Id && i.PerformedBy != null)
             .Select(i => i.PerformedBy!.Value).ToListAsync(ct);
-        var responsible = (c.AssigneeId is { } a ? labor.Prepend(a) : labor).Distinct().ToArray();
+        // B13: whoever actually did a service is responsible, not only the case assignee and labor lines.
+        var performers = await (
+            from p in db.CaseServicePerformers.AsNoTracking()
+            join s in db.CaseServices.AsNoTracking() on p.CaseServiceId equals s.Id
+            where s.CaseId == c.Id && p.VoidedAt == null
+            select p.MembershipId).ToListAsync(ct);
+        var responsible = (c.AssigneeId is { } a ? labor.Prepend(a) : labor).Concat(performers).Distinct().ToArray();
         var due = SurveyRules.IntoSendingHours(now.AddMinutes(t.SurveyDelayMinutes));
 
         var invite = await db.SurveyInvites.SingleOrDefaultAsync(x => x.CaseId == c.Id, ct);
@@ -41,6 +47,13 @@ public sealed class SurveyService(ArteDbContext db, IClock clock)
         }
         invite.CustomerId = c.CustomerId;
         invite.ResponsibleIds = responsible;
+        // B12: a survey that already went out keeps SentAt. Clearing it on a later delivery
+        // moved the old period's response rate. An unsent invite is scheduled again.
+        if (invite.SentAt is not null)
+        {
+            invite.CancelledAt = null;
+            return;
+        }
         invite.DueAt = due;
         invite.ExpiresAt = due.AddDays(SurveyRules.ValidDays);
         invite.CancelledAt = null;

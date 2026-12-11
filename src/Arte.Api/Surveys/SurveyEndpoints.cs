@@ -184,46 +184,100 @@ public static class SurveyEndpoints
         };
     }
 
-    /// <summary>For the reports page: response rate, CSAT, each question, each staff member, the latest low ones.</summary>
-    public static async Task<object?> ReportAsync(ArteDbContext db, Guid tenantId, DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
+    public sealed record SurveyQuestionStat(string Question, decimal Average, int Responses);
+    public sealed record SurveyStaffStat(Guid MembershipId, string Name, int Responses, decimal? Average, int? SatisfiedPercent);
+    public sealed record SurveyLowRow(Guid Id, long Number, string? Customer, decimal? Score, string? Comment, DateTimeOffset? AnsweredAt, bool Followed);
+    public sealed record SurveyStarBucket(int Stars, int Count);
+
+    /// <summary>
+    /// Response rate is answered ÷ sent inside the same cohort: invites whose SentAt is in the range.
+    /// An answer recorded in the range but sent earlier does not enter the rate (B12).
+    /// Staff includes stored responsibles and active CaseServicePerformer rows (B13).
+    /// </summary>
+    public sealed record SurveyPeriodReport(
+        bool Enabled, int Sent, int Responses, int? ResponseRatePercent, decimal? Average, int? SatisfiedPercent,
+        int LowUnanswered, IReadOnlyList<SurveyStarBucket> Distribution, IReadOnlyList<SurveyQuestionStat> Questions,
+        IReadOnlyList<SurveyStaffStat> Staff, IReadOnlyList<SurveyLowRow> Low);
+
+    public static async Task<SurveyPeriodReport> BuildPeriodAsync(ArteDbContext db, Guid tenantId, DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
     {
-        if (!await db.Tenants.AnyAsync(t => t.Id == tenantId && t.SurveyEnabled, ct)) return null;
-        var sent = await db.SurveyInvites.CountAsync(i => i.SentAt >= from && i.SentAt < to, ct);
-        var answered = await db.SurveyInvites.AsNoTracking().Where(i => i.AnsweredAt >= from && i.AnsweredAt < to).ToListAsync(ct);
+        if (!await db.Tenants.AnyAsync(t => t.Id == tenantId && t.SurveyEnabled, ct))
+            return new SurveyPeriodReport(false, 0, 0, null, null, null, 0, [], [], [], []);
+
+        var sentInvites = await db.SurveyInvites.AsNoTracking()
+            .Where(i => i.SentAt >= from && i.SentAt < to).ToListAsync(ct);
+        var answered = sentInvites.Where(i => i.AnsweredAt != null).ToList();
         var inviteIds = answered.Select(i => i.Id).ToList();
-        var answers = await db.SurveyAnswers.AsNoTracking().Where(a => inviteIds.Contains(a.InviteId))
-            .Join(db.SurveyQuestions, a => a.QuestionId, q => q.Id, (a, q) => new { a.QuestionId, q.Text, q.TenantId, q.SortOrder, a.Rating })
-            .ToListAsync(ct);
-        var questions = answers.GroupBy(a => a.QuestionId)
-            .Select(g => new { Question = g.First().Text, g.First().TenantId, g.First().SortOrder, Average = Math.Round(g.Average(a => a.Rating), 2), Responses = g.Count() })
+        var answerRows = inviteIds.Count == 0
+            ? []
+            : await db.SurveyAnswers.AsNoTracking().Where(a => inviteIds.Contains(a.InviteId))
+                .Join(db.SurveyQuestions, a => a.QuestionId, q => q.Id, (a, q) => new { a.QuestionId, q.Text, q.TenantId, q.SortOrder, a.Rating })
+                .ToListAsync(ct);
+        var questions = answerRows.GroupBy(a => a.QuestionId)
+            .Select(g => new { Stat = new SurveyQuestionStat(g.First().Text, Math.Round((decimal)g.Average(a => a.Rating), 2), g.Count()), g.First().TenantId, g.First().SortOrder })
             .OrderBy(x => x.TenantId != null).ThenBy(x => x.SortOrder)
-            .Select(x => new { x.Question, x.Average, x.Responses }).ToList();
+            .Select(x => x.Stat).ToList();
+
+        var caseIds = sentInvites.Select(i => i.CaseId).Distinct().ToList();
+        var performerRows = caseIds.Count == 0
+            ? []
+            : await (
+                from p in db.CaseServicePerformers.AsNoTracking()
+                join s in db.CaseServices.AsNoTracking() on p.CaseServiceId equals s.Id
+                where caseIds.Contains(s.CaseId) && p.VoidedAt == null
+                select new { s.CaseId, p.MembershipId }).ToListAsync(ct);
+        var performersByCase = performerRows.GroupBy(x => x.CaseId)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.MembershipId).ToHashSet());
+        bool Owns(SurveyInvite invite, Guid membershipId) =>
+            invite.ResponsibleIds.Contains(membershipId)
+            || (performersByCase.TryGetValue(invite.CaseId, out var set) && set.Contains(membershipId));
 
         var members = await db.Memberships.AsNoTracking().Include(m => m.User).OrderBy(m => m.CreatedAt).ToListAsync(ct);
         var staff = members.Select(m =>
         {
-            var mine = answered.Where(i => i.ResponsibleIds.Contains(m.Id)).ToList();
-            return new { MembershipId = m.Id, Name = m.DisplayName ?? m.User!.Mobile, Responses = mine.Count, Average = Avg(mine), SatisfiedPercent = Satisfied(mine) };
+            var mine = answered.Where(i => Owns(i, m.Id)).ToList();
+            return new SurveyStaffStat(m.Id, m.DisplayName ?? m.User!.Mobile, mine.Count, Avg(mine), Satisfied(mine));
         }).Where(x => x.Responses > 0).OrderByDescending(x => x.Responses).ToList();
 
         var alertBelow = await db.Tenants.AsNoTracking().Where(t => t.Id == tenantId).Select(t => t.SurveyAlertBelow).SingleAsync(ct);
-        var lowIds = answered.Where(i => i.Score is { } s && SurveyRules.IsLowScore(s, alertBelow))
-            .OrderByDescending(i => i.AnsweredAt).Take(10).Select(i => i.CaseId).ToList();
-        var low = await (from i in db.SurveyInvites.AsNoTracking()
-                         where lowIds.Contains(i.CaseId)
-                         join c in db.Cases on i.CaseId equals c.Id
-                         join cu in db.Customers.IgnoreQueryFilters([ArteDbContext.SoftDeleteFilter]) on c.CustomerId equals cu.Id
-                         where c.DeletedAt == null
-                         orderby i.AnsweredAt descending
-                         select new { c.Id, c.Number, Customer = cu.FullName, i.Score, i.Comment, i.AnsweredAt, Followed = i.FollowedUpAt != null })
-            .ToListAsync(ct);
+        var lowInvites = answered.Where(i => i.Score is { } s && SurveyRules.IsLowScore(s, alertBelow))
+            .OrderBy(i => i.FollowedUpAt != null).ThenByDescending(i => i.AnsweredAt).Take(20).ToList();
+        var lowIds = lowInvites.Select(i => i.CaseId).ToList();
+        var lowRows = lowIds.Count == 0
+            ? []
+            : await (from i in db.SurveyInvites.AsNoTracking()
+                     where lowIds.Contains(i.CaseId)
+                     join c in db.Cases on i.CaseId equals c.Id
+                     join cu in db.Customers.IgnoreQueryFilters([ArteDbContext.SoftDeleteFilter]) on c.CustomerId equals cu.Id
+                     where c.DeletedAt == null
+                     select new { c.Id, c.Number, Customer = cu.FullName, i.Score, i.Comment, i.AnsweredAt, Followed = i.FollowedUpAt != null })
+                .ToListAsync(ct);
+        var lowOrder = lowInvites.Select(i => i.CaseId).ToList();
+        var low = lowRows
+            .OrderBy(x => lowOrder.IndexOf(x.Id))
+            .Select(x => new SurveyLowRow(x.Id, x.Number, x.Customer, x.Score, x.Comment, x.AnsweredAt, x.Followed))
+            .ToList();
 
+        var distribution = Enumerable.Range(1, 5).Select(n => new SurveyStarBucket(n,
+            answered.Count(i => i.Score is { } s && Math.Clamp((int)Math.Round(s, MidpointRounding.AwayFromZero), 1, 5) == n))).ToList();
+        var unansweredLow = answered.Count(i => i.Score is { } s && SurveyRules.IsLowScore(s, alertBelow) && i.FollowedUpAt == null);
+        var sent = sentInvites.Count;
+        return new SurveyPeriodReport(
+            true, sent, answered.Count,
+            sent == 0 ? null : (int)Math.Round(100.0 * answered.Count / sent),
+            Avg(answered), Satisfied(answered), unansweredLow, distribution, questions, staff, low);
+    }
+
+    /// <summary>For the reports page: response rate, CSAT, each question, each staff member, the latest low ones.</summary>
+    public static async Task<object?> ReportAsync(ArteDbContext db, Guid tenantId, DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
+    {
+        var r = await BuildPeriodAsync(db, tenantId, from, to, ct);
+        if (!r.Enabled) return null;
         return new
         {
-            Sent = sent, Responses = answered.Count,
-            ResponseRatePercent = sent == 0 ? (int?)null : (int)Math.Round(100.0 * Math.Min(answered.Count, sent) / sent),
-            Average = Avg(answered), SatisfiedPercent = Satisfied(answered),
-            Questions = questions, Staff = staff, Low = low,
+            Sent = r.Sent, Responses = r.Responses, ResponseRatePercent = r.ResponseRatePercent,
+            Average = r.Average, SatisfiedPercent = r.SatisfiedPercent,
+            Questions = r.Questions, Staff = r.Staff, Low = r.Low,
         };
     }
 

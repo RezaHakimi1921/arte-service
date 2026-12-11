@@ -2515,6 +2515,9 @@ a.lg-text { display: inline-flex; align-items: center; text-decoration: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .report-link { text-align: start; font: inherit; color: inherit; }
 .report-link > span:last-child { margin-top: var(--sp-1); }
+button.report-stat { width: 100%; min-height: 48px; }
+.report-stack { display: flex; flex-direction: column; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.report-hero { font-size: var(--t-lg); font-weight: 700; margin: 0 0 var(--sp-2); }
 
 /* ───────── customer tracking page (tk-*): one centred column, every card the same ───────── */
 .tk-page { min-height: 100dvh; background: var(--bg); }
