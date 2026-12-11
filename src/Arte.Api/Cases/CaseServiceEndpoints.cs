@@ -409,8 +409,9 @@ public static class CaseServiceEndpoints
         var type = status == CaseServiceStatuses.Cancelled ? CaseServiceEventTypes.Cancelled : CaseServiceEventTypes.StatusChanged;
         AddServiceEvent(db, c, svc, type, me.RequiredUserId, now, new { From = from, To = status, Reason = reason });
 
-        if (status == CaseServiceStatuses.InProgress && hasAssign)
-            await TryEnsureActivePerformerAsync(db, c, svc, m.Id, me.RequiredUserId, workNote: null, now, ct);
+        // Assignees become performers when work starts or is approved — even if a supervisor advances the status.
+        if (status is CaseServiceStatuses.InProgress or CaseServiceStatuses.Approved)
+            await CaseServiceWages.EnsureAssigneesAsPerformersAsync(db, c, svc, me.RequiredUserId, now, ct);
 
         return await SaveServiceOr409(db, ct, async () => Results.Ok(await BuildServiceDetail(db, c, svc, m, hasAssign, ct)));
     }
@@ -794,40 +795,9 @@ public static class CaseServiceEndpoints
     /// Ensures an active performer row exists (Added to the tracker; caller saves).
     /// Returns the tracked row, or null when blocked by delivery grant / inactive member / wage cap.
     /// </summary>
-    internal static async Task<CaseServicePerformer?> TryEnsureActivePerformerAsync(ArteDbContext db, Case c, CaseService svc, Guid membershipId,
-        Guid recordedBy, string? workNote, DateTimeOffset now, CancellationToken ct)
-    {
-        var existing = await db.CaseServicePerformers
-            .SingleOrDefaultAsync(p => p.CaseServiceId == svc.Id && p.MembershipId == membershipId && p.VoidedAt == null, ct);
-        if (existing is not null) return existing;
-        if (await db.CaseServiceWageGrants.AnyAsync(g => g.CaseServiceId == svc.Id, ct))
-            return null;
-
-        var member = await db.Memberships.AsNoTracking().SingleOrDefaultAsync(x => x.Id == membershipId && x.IsActive, ct);
-        if (member is null) return null;
-
-        var items = await db.CaseItems.AsNoTracking().Where(i => i.CaseServiceId == svc.Id).ToListAsync(ct);
-        var terms = await CaseServicePay.ResolveTermsAsync(db, member, svc.CatalogKey, ct);
-        var pay = Commission.ForService(items, svc.AgreedPriceRials, terms);
-        var allocated = await CaseServiceWages.ActiveWageSumAsync(db, svc.Id, null, ct);
-        var cap = CaseServiceWages.CapRials(svc, items);
-        if (allocated + pay.CommissionRials > cap)
-            return null;
-
-        var row = new CaseServicePerformer
-        {
-            TenantId = c.TenantId, CaseServiceId = svc.Id, MembershipId = membershipId,
-            WorkNote = NullIfEmpty(workNote), RecordedAt = now, RecordedBy = recordedBy,
-            WageBaseRials = pay.BaseRials, ExpectedWageRials = pay.CommissionRials,
-            CommissionType = terms.Type, CommissionPercent = terms.Percent,
-            CommissionFixedRials = terms.FixedRials, CommissionBase = terms.Base,
-        };
-        db.CaseServicePerformers.Add(row);
-        svc.UpdatedAt = now;
-        AddServiceEvent(db, c, svc, CaseServiceEventTypes.PerformerRecorded, recordedBy, now,
-            new { MembershipId = membershipId, WorkNote = workNote });
-        return row;
-    }
+    internal static Task<CaseServicePerformer?> TryEnsureActivePerformerAsync(ArteDbContext db, Case c, CaseService svc, Guid membershipId,
+        Guid recordedBy, string? workNote, DateTimeOffset now, CancellationToken ct) =>
+        CaseServiceWages.EnsurePerformerAsync(db, c, svc, membershipId, recordedBy, workNote, now, ct);
 
     internal static void AddServiceEvent(ArteDbContext db, Case c, CaseService svc, string type, Guid actor, DateTimeOffset at, object data) =>
         db.CaseServiceEvents.Add(new CaseServiceEvent
