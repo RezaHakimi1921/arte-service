@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { ApiError, api } from "./api";
 import { ROLE_NAMES, caseCode } from "./labels";
 import { useFeedback } from "./feedback";
-import { BottomSheet } from "./sheet";
+import { BottomSheet, SelectField, SelectSheet } from "./sheet";
 import { Field, NumberInput, formatNumber } from "./ui";
 import { Skeleton } from "./design";
 
@@ -14,6 +14,7 @@ export type StaffPayRow = {
   fixedSalaryRials: number; bonusRials: number; deductionRials: number;
   incomeRials: number; afterDeductionsRials: number;
   shopLossCount: number; shopLossRials: number;
+  shopLosses: { id: string; amountRials: number; caseId: string | null; caseNumber: number | null; internalNote: string | null; createdAt: string }[];
   bonuses: { id: string; title: string; amountRials: number; jalaliYear: number; jalaliMonth: number; voidedAt: string | null }[];
   deductions: { id: string; category: string; amountRials: number; reason: string; jalaliYear: number; jalaliMonth: number; voidedAt: string | null }[];
   commissionCases: { caseId: string; caseNumber: number; grantedAt: string; baseRials: number; commissionRials: number }[];
@@ -44,6 +45,7 @@ export function StaffPayBlock({ from, to, canManage, onOpenCase }: {
   const [data, setData] = useState<PayReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [lossMember, setLossMember] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
@@ -93,8 +95,8 @@ export function StaffPayBlock({ from, to, canManage, onOpenCase }: {
                       {s.bonusRials > 0 && <> · پاداش <span className="font-num">{toman(s.bonusRials)}</span></>}
                       {s.deductionRials > 0 && <> · کسر <span className="font-num">{toman(s.deductionRials)}</span></>}
                     </span>
-                    {s.shopLossRials > 0 && (
-                      <span className="muted small">زیان داخلی ثبت‌شده: <span className="font-num">{toman(s.shopLossRials)}</span> ({formatNumber(s.shopLossCount)} مورد) — از درآمد کسر نشده</span>
+                    {s.shopLossCount > 0 && (
+                      <span className="muted small">زیان داخلی جداست و از درآمد کسر نشده</span>
                     )}
                     {s.settlementsInRange.length > 0 && (
                       <span className="muted small">پرداخت تأییدشده: {s.settlementsInRange.map((x) => monthLabel(x.jalaliYear, x.jalaliMonth)).join("، ")}</span>
@@ -102,8 +104,18 @@ export function StaffPayBlock({ from, to, canManage, onOpenCase }: {
                   </span>
                   <strong className="font-num">{toman(s.afterDeductionsRials)}</strong>
                 </button>
+                {s.shopLossCount > 0 && (
+                  <button type="button" className="settings-row" onClick={() => setLossMember(s.membershipId)}>
+                    <span className="settings-row-text">
+                      <span>زیان داخلی</span>
+                      <span className="muted small">{formatNumber(s.shopLossCount)} مورد — از درآمد کسر نشده</span>
+                    </span>
+                    <strong className="font-num">{toman(s.shopLossRials)}</strong>
+                  </button>
+                )}
                 {open && (
                   <StaffPayDetail row={s} canManage={canManage} onOpenCase={onOpenCase}
+                    onShowLosses={() => setLossMember(s.membershipId)}
                     onChanged={() => setReload((n) => n + 1)} />
                 )}
               </div>
@@ -112,12 +124,45 @@ export function StaffPayBlock({ from, to, canManage, onOpenCase }: {
         </div>
       )}
       <p className="hint">جمع نمایش‌داده‌شده = درآمد محاسبه‌شده (حقوق + پورسانت + پاداش) منهای کسورات دستی. زیان داخلی جداست و کسر نشده. تا تأیید پرداخت، «پرداخت‌شده» نیست.</p>
+      <ShopLossSheet row={rows.find((s) => s.membershipId === lossMember) ?? null} onClose={() => setLossMember(null)} onOpenCase={onOpenCase} />
     </>
   );
 }
 
-function StaffPayDetail({ row, canManage, onOpenCase, onChanged }: {
-  row: StaffPayRow; canManage: boolean; onOpenCase: (id: string) => void; onChanged: () => void;
+function ShopLossSheet({ row, onClose, onOpenCase }: {
+  row: StaffPayRow | null; onClose: () => void; onOpenCase: (id: string) => void;
+}) {
+  const when = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { dateStyle: "medium" });
+  return (
+    <BottomSheet open={row != null} title="زیان داخلی" onClose={onClose}>
+      {row && row.shopLosses.length === 0 && <p className="muted small">در این بازه زیانی ثبت نشده است.</p>}
+      <div className="settings-list">
+        {row?.shopLosses.map((l) => {
+          const note = `${when.format(new Date(l.createdAt))}${l.internalNote ? ` · ${l.internalNote}` : ""} — از درآمد کسر نشده`;
+          const body = (
+            <>
+              <span className="settings-row-text">
+                <span>{l.caseNumber != null ? <span className="case-code" dir="ltr">{caseCode(l.caseNumber)}</span> : "بدون پرونده"}</span>
+                <span className="muted small">{note}</span>
+              </span>
+              <strong className="font-num">{toman(l.amountRials)}</strong>
+            </>
+          );
+          return l.caseId ? (
+            <button type="button" key={l.id} className="settings-row" onClick={() => { onOpenCase(l.caseId!); onClose(); }}>
+              {body}
+            </button>
+          ) : (
+            <div key={l.id} className="settings-row static">{body}</div>
+          );
+        })}
+      </div>
+    </BottomSheet>
+  );
+}
+
+function StaffPayDetail({ row, canManage, onOpenCase, onShowLosses, onChanged }: {
+  row: StaffPayRow; canManage: boolean; onOpenCase: (id: string) => void; onShowLosses: () => void; onChanged: () => void;
 }) {
   const { notify } = useFeedback();
   const [sheet, setSheet] = useState<"bonus" | "deduction" | "settle" | "void" | null>(null);
@@ -132,7 +177,13 @@ function StaffPayDetail({ row, canManage, onOpenCase, onChanged }: {
         <Stat label="کسورات دستی" value={toman(row.deductionRials)} />
         <Stat label="درآمد محاسبه‌شده" value={toman(row.incomeRials)} wide />
         <Stat label="مبلغ پس از کسورات" value={toman(row.afterDeductionsRials)} wide />
-        {row.shopLossRials > 0 && <Stat label="زیان داخلی (جدا)" value={toman(row.shopLossRials)} wide />}
+        {row.shopLossRials > 0 && (
+          <button type="button" className="report-stat wide report-link" onClick={onShowLosses}>
+            <span className="muted small">زیان داخلی (جدا) — از درآمد کسر نشده</span>
+            <strong className="font-num">{toman(row.shopLossRials)}</strong>
+            <span className="muted small">{formatNumber(row.shopLossCount)} مورد ‹</span>
+          </button>
+        )}
       </div>
 
       {row.commissionCases.length > 0 && (
@@ -202,7 +253,8 @@ function StaffPayDetail({ row, canManage, onOpenCase, onChanged }: {
 
       <BonusSheet open={sheet === "bonus"} membershipId={row.membershipId} onClose={() => setSheet(null)}
         onSaved={() => { setSheet(null); notify("پاداش ثبت شد"); onChanged(); }} />
-      <DeductionSheet open={sheet === "deduction"} membershipId={row.membershipId} onClose={() => setSheet(null)}
+      <DeductionSheet open={sheet === "deduction"} membershipId={row.membershipId} shopLosses={row.shopLosses}
+        onClose={() => setSheet(null)}
         onSaved={() => { setSheet(null); notify("کسر ثبت شد"); onChanged(); }} />
       <SettleSheet open={sheet === "settle"} membershipId={row.membershipId} onClose={() => setSheet(null)}
         onSaved={() => { setSheet(null); notify("پرداخت تأیید و قفل شد"); onChanged(); }} />
@@ -288,8 +340,8 @@ function BonusSheet({ open, membershipId, onClose, onSaved }: {
   );
 }
 
-function DeductionSheet({ open, membershipId, onClose, onSaved }: {
-  open: boolean; membershipId: string; onClose: () => void; onSaved: () => void;
+function DeductionSheet({ open, membershipId, shopLosses, onClose, onSaved }: {
+  open: boolean; membershipId: string; shopLosses: StaffPayRow["shopLosses"]; onClose: () => void; onSaved: () => void;
 }) {
   const now = partsOf(new Date());
   const [category, setCategory] = useState("advance");
@@ -297,17 +349,25 @@ function DeductionSheet({ open, membershipId, onClose, onSaved }: {
   const [reason, setReason] = useState("");
   const [year, setYear] = useState(String(now.year));
   const [month, setMonth] = useState(String(now.month));
+  const [shopLossId, setShopLossId] = useState<string | null>(null);
+  const [pickLoss, setPickLoss] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const chosen = shopLosses.find((l) => l.id === shopLossId);
 
   useEffect(() => {
     if (!open) return;
-    setCategory("advance"); setAmount(""); setReason(""); setYear(String(now.year)); setMonth(String(now.month)); setError(null);
+    setCategory("advance"); setAmount(""); setReason(""); setYear(String(now.year)); setMonth(String(now.month));
+    setShopLossId(null); setPickLoss(false); setError(null);
   }, [open]);
 
   async function save(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
+    if (category === "loss_linked" && !shopLossId) {
+      setError("زیان را انتخاب کنید.");
+      return;
+    }
     setBusy(true); setError(null);
     try {
       await api("/api/v1/reports/staff-pay/deductions", {
@@ -315,6 +375,7 @@ function DeductionSheet({ open, membershipId, onClose, onSaved }: {
         body: {
           membershipId, category, reason: reason.trim(), amountRials: Number(amount || 0) * 10,
           jalaliYear: Number(year), jalaliMonth: Number(month),
+          ...(category === "loss_linked" ? { shopLossId } : {}),
         },
       });
       onSaved();
@@ -325,23 +386,42 @@ function DeductionSheet({ open, membershipId, onClose, onSaved }: {
     }
   }
 
+  const lossItems = shopLosses.map((l) => ({
+    value: l.id,
+    label: l.caseNumber != null ? caseCode(l.caseNumber) : "بدون پرونده",
+    hint: `${toman(l.amountRials)}${l.internalNote ? ` · ${l.internalNote}` : ""}`,
+  }));
+
   return (
-    <BottomSheet open={open} title="ثبت کسر دستی" onClose={onClose}>
-      <form onSubmit={save} noValidate>
-        <span className="label">دسته</span>
-        <div className="segmented wide" role="radiogroup" aria-label="دسته کسر">
-          {Object.entries(DEDUCTION_LABELS).map(([v, l]) => (
-            <button type="button" key={v} role="radio" aria-checked={category === v} className={category === v ? "on" : ""} onClick={() => setCategory(v)}>{l}</button>
-          ))}
-        </div>
-        <Field label="مبلغ"><NumberInput value={amount} onChange={setAmount} max={11} suffix="تومان" /></Field>
-        <Field label="شرح / علت"><input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} required /></Field>
-        <MonthFields year={year} month={month} setYear={setYear} setMonth={setMonth} />
-        <p className="hint">کسر نمی‌تواند از درآمد همان ماه بیشتر شود. زیان ثبت‌شده به‌تنهایی کسر نمی‌سازد.</p>
-        {error && <p className="error" role="alert">{error}</p>}
-        <button className="primary block" disabled={busy} aria-busy={busy}>{busy ? "در حال ثبت…" : "ثبت کسر"}</button>
-      </form>
-    </BottomSheet>
+    <>
+      <BottomSheet open={open} title="ثبت کسر دستی" onClose={onClose}>
+        <form onSubmit={save} noValidate>
+          <span className="label">دسته</span>
+          <div className="segmented wide" role="radiogroup" aria-label="دسته کسر">
+            {Object.entries(DEDUCTION_LABELS).map(([v, l]) => (
+              <button type="button" key={v} role="radio" aria-checked={category === v} className={category === v ? "on" : ""}
+                onClick={() => { setCategory(v); if (v !== "loss_linked") setShopLossId(null); }}>{l}</button>
+            ))}
+          </div>
+          {category === "loss_linked" && (
+            <>
+              <span className="label">زیان این همکار</span>
+              <SelectField label={chosen ? `${chosen.caseNumber != null ? caseCode(chosen.caseNumber) : "بدون پرونده"} · ${toman(chosen.amountRials)}` : undefined}
+                placeholder="زیان را انتخاب کنید" invalid={!shopLossId && !!error} onOpen={() => setPickLoss(true)} />
+              {shopLosses.length === 0 && <p className="hint">در این بازه زیانی برای این همکار ثبت نشده است.</p>}
+            </>
+          )}
+          <Field label="مبلغ"><NumberInput value={amount} onChange={setAmount} max={11} suffix="تومان" /></Field>
+          <Field label="شرح / علت"><input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} required /></Field>
+          <MonthFields year={year} month={month} setYear={setYear} setMonth={setMonth} />
+          <p className="hint">کسر نمی‌تواند از درآمد همان ماه بیشتر شود. زیان ثبت‌شده به‌تنهایی کسر نمی‌سازد.</p>
+          {error && <p className="error" role="alert">{error}</p>}
+          <button className="primary block" disabled={busy} aria-busy={busy}>{busy ? "در حال ثبت…" : "ثبت کسر"}</button>
+        </form>
+      </BottomSheet>
+      <SelectSheet open={pickLoss} title="زیان این همکار" items={lossItems} value={shopLossId}
+        onClose={() => setPickLoss(false)} onSelect={(id) => { setShopLossId(id); setPickLoss(false); }} />
+    </>
   );
 }
 

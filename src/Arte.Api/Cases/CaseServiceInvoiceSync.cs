@@ -86,6 +86,7 @@ public static class CaseServiceInvoiceSync
                 UnitPriceRials = price.Value,
                 Supplier = Suppliers.Shop,
                 Status = ItemStatuses.Used,
+                UsedAt = now,
                 PerformedBy = c.AssigneeId,
                 AddedBy = actorUserId,
                 AddedAt = now,
@@ -118,6 +119,7 @@ public static class CaseServiceInvoiceSync
         primary.Title = svc.Title;
         primary.Quantity = 1;
         primary.Status = ItemStatuses.Used;
+        primary.StampFirstUsed(now);
         primary.Supplier = Suppliers.Shop;
         primary.UpdatedAt = now;
         if (primary.DeletedAt is not null)

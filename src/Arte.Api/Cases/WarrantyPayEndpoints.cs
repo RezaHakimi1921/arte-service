@@ -72,6 +72,8 @@ public static class WarrantyPayEndpoints
             return Results.Problem(statusCode: 409, title: "پرداخت ضمانتی فقط برای پروندهٔ برگشتی یا دارای ضمانت است.",
                 extensions: new Dictionary<string, object?> { ["code"] = "not_warranty_case" });
         if (!await db.Memberships.AnyAsync(m => m.Id == req.MembershipId, ct)) return Results.NotFound();
+        if (await StaffPayEndpoints.IsMonthLockedAsync(db, req.MembershipId, y, mo, ct))
+            return Results.Problem(statusCode: 409, title: StaffPayEndpoints.MonthLockedMessage);
 
         var row = new StaffBonus
         {

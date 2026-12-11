@@ -63,6 +63,7 @@ public static class CaseServiceLifecycle
                 item.DeletedAt = now;
                 item.DeletedBy = actor;
                 item.UpdatedAt = now;
+                await DamageEndpoints.SoftDeleteCompensationLossAsync(db, item.CompensationShopLossId, actor, now, ct);
                 removed++;
                 AddCaseEvent(db, c, CaseEventTypes.ItemRemoved, actor, now,
                     new { item.Id, item.Title, item.Kind, Source = "service_cancelled" });

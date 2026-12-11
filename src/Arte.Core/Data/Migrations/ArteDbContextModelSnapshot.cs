@@ -204,6 +204,9 @@ namespace Arte.Core.Data.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int?>("WarrantyDays")
                         .HasColumnType("integer");
 
@@ -224,6 +227,8 @@ namespace Arte.Core.Data.Migrations
                     b.HasIndex("TenantId", "CaseId");
 
                     b.HasIndex("TenantId", "PerformedBy");
+
+                    b.HasIndex("TenantId", "UsedAt");
 
                     b.ToTable("CaseItems");
                 });
@@ -450,13 +455,13 @@ namespace Arte.Core.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<bool>("KeepForShop")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Method")
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
-
-                    b.Property<bool>("KeepForShop")
-                        .HasColumnType("boolean");
 
                     b.Property<string>("Note")
                         .HasMaxLength(300)
@@ -2323,6 +2328,9 @@ namespace Arte.Core.Data.Migrations
                     b.Property<long?>("EstimatedAmountRials")
                         .HasColumnType("bigint");
 
+                    b.Property<DateTimeOffset?>("FirstDeliveredAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<short?>("FuelLevel")
                         .HasColumnType("smallint");
 
@@ -2437,6 +2445,8 @@ namespace Arte.Core.Data.Migrations
                     b.HasIndex("TenantId", "AssigneeId");
 
                     b.HasIndex("TenantId", "CustomerId");
+
+                    b.HasIndex("TenantId", "FirstDeliveredAt");
 
                     b.HasIndex("TenantId", "Number")
                         .IsUnique();
@@ -2927,6 +2937,9 @@ namespace Arte.Core.Data.Migrations
                     b.Property<Guid?>("CaseId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("CaseServiceId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -2956,9 +2969,13 @@ namespace Arte.Core.Data.Migrations
 
                     b.HasIndex("CaseId");
 
+                    b.HasIndex("CaseServiceId");
+
                     b.HasIndex("ResponsibleUserId");
 
                     b.HasIndex("TenantId", "CaseId");
+
+                    b.HasIndex("TenantId", "CaseServiceId");
 
                     b.HasIndex("TenantId", "CreatedAt");
 
@@ -5294,6 +5311,11 @@ namespace Arte.Core.Data.Migrations
                     b.HasOne("Arte.Core.Cases.Case", null)
                         .WithMany()
                         .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Arte.Core.Cases.CaseService", null)
+                        .WithMany()
+                        .HasForeignKey("CaseServiceId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Arte.Core.Identity.Membership", null)

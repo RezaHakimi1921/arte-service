@@ -29,6 +29,8 @@ public sealed class ShopLossReport : ITenantOwned, ISoftDeletable
     public Guid Id { get; set; } = Guid.CreateVersion7();
     public Guid TenantId { get; set; }
     public Guid? CaseId { get; set; }
+    /// <summary>Service this loss belongs to, when it came from that service's part. Null on older rows.</summary>
+    public Guid? CaseServiceId { get; set; }
     public long AmountRials { get; set; }
     public string? InternalNote { get; set; }
     public Guid ResponsibleUserId { get; set; }

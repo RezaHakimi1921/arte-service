@@ -95,20 +95,46 @@ public static class ReportEndpoints
         if (to <= from || to - from > TimeSpan.FromDays(400))
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["to"] = ["بازه نامعتبر است."] });
 
-        var opened = await db.Cases.CountAsync(c => c.OpenedAt >= from && c.OpenedAt < to, ct);
-        var delivered = await (from c in db.Cases.AsNoTracking()
-                               join s in db.Stages on c.StageId equals s.Id
-                               where s.Key == "delivered" && c.ClosedAt >= @from && c.ClosedAt < to
-                               select new { c.Id, c.AssigneeId }).ToListAsync(ct);
+        var opened = await db.Cases.CountAsync(c => c.OpenedAt >= from && c.OpenedAt < to && !c.IsSample, ct);
+        // Sales follow the first delivery, even if the case is reopened or delivered again later.
+        // A billable line whose UsedAt is after FirstDeliveredAt is counted in the UsedAt period
+        // (cost and sale of that line only). Every other billable line on the case stays with FirstDeliveredAt.
+        var delivered = await db.Cases.AsNoTracking()
+            .Where(c => !c.IsSample && c.FirstDeliveredAt >= from && c.FirstDeliveredAt < to)
+            .Select(c => new { c.Id, First = c.FirstDeliveredAt!.Value })
+            .ToListAsync(ct);
         var ids = delivered.Select(d => d.Id).ToList();
-        var items = await db.CaseItems.AsNoTracking().Where(i => ids.Contains(i.CaseId)).ToListAsync(ct);
+        var firstByCase = delivered.ToDictionary(d => d.Id, d => d.First);
+        var caseItems = ids.Count == 0
+            ? []
+            : await db.CaseItems.AsNoTracking().Where(i => ids.Contains(i.CaseId)).ToListAsync(ct);
+        var withDelivery = caseItems.Where(i =>
+        {
+            var first = firstByCase[i.CaseId];
+            return i.UsedAt is null || i.UsedAt <= first;
+        });
+        var late = await db.CaseItems.AsNoTracking()
+            .Where(i => i.UsedAt >= from && i.UsedAt < to)
+            .Join(
+                db.Cases.AsNoTracking().Where(c => !c.IsSample && c.FirstDeliveredAt != null),
+                i => i.CaseId,
+                c => c.Id,
+                (i, c) => new { Item = i, First = c.FirstDeliveredAt })
+            .Where(x => x.Item.UsedAt > x.First)
+            .Select(x => x.Item)
+            .ToListAsync(ct);
+        var seen = new HashSet<Guid>();
+        var items = new List<CaseItem>();
+        foreach (var item in withDelivery.Concat(late))
+            if (seen.Add(item.Id)) items.Add(item);
 
         var billable = items.Where(i => i.Billable).ToList();
         var sales = billable.Sum(i => i.LineTotalRials);
         var parts = billable.Where(i => i.Kind == ItemKinds.Part).Sum(i => i.LineTotalRials);
         var work = billable.Where(i => i.Kind is ItemKinds.Labor or ItemKinds.Service).Sum(i => i.LineTotalRials);
-        var partsProfit = billable.Where(i => i.Kind == ItemKinds.Part && i.UnitCostRials != null)
-            .Sum(i => i.LineTotalRials - i.LineCostRials);
+        // Missing purchase price is zero cost, so the sale still counts — same rule as the case page.
+        var partsProfit = CaseMoney.PartsProfitRials(billable);
+        var missingPurchasePrice = CaseMoney.MissingPurchasePriceCount(billable);
         // What was sold most: goods and work of the delivered cases, by name (one name = one row in the catalog).
         var isOwner = me.RequiredMembership.Role == Roles.Owner;
         var topItems = billable.GroupBy(i => (Kind: i.Kind == ItemKinds.Part ? ItemKinds.Part : ItemKinds.Labor, i.Title))
@@ -118,14 +144,19 @@ public static class ReportEndpoints
                 Cases = g.Select(i => i.CaseId).Distinct().Count(),
                 Quantity = g.Sum(i => i.Quantity),
                 SalesRials = g.Sum(i => i.LineTotalRials),
-                ProfitRials = isOwner && g.Key.Kind == ItemKinds.Part && g.All(i => i.UnitCostRials != null)
+                ProfitRials = isOwner && g.Key.Kind == ItemKinds.Part
                     ? g.Sum(i => i.LineTotalRials - i.LineCostRials) : (long?)null,
             })
             .OrderByDescending(x => x.SalesRials).Take(15).ToList();
-        var received = await db.Payments.Where(p => p.PaidAt >= from && p.PaidAt < to).SumAsync(p => (long?)p.AmountRials, ct) ?? 0;
+        var received = await (
+            from p in db.Payments
+            join c in db.Cases on p.CaseId equals c.Id
+            where p.PaidAt >= @from && p.PaidAt < to && c.DeletedAt == null && !c.IsSample
+            select (long?)p.AmountRials).SumAsync(ct) ?? 0;
 
-        // Current receivables (not period-bound): delivered cases still owing.
-        var allDelivered = await (from c in db.Cases join s in db.Stages on c.StageId equals s.Id where s.Key == "delivered" select c.Id).ToListAsync(ct);
+        // Current receivables (not period-bound): delivered cases still owing. Samples stay out.
+        var allDelivered = await (from c in db.Cases join s in db.Stages on c.StageId equals s.Id
+                                  where s.Key == "delivered" && !c.IsSample select c.Id).ToListAsync(ct);
         var receivables = (await BillingEndpoints.Balances(db, allDelivered, ct)).Values.Where(v => v > 0).Sum();
 
         // Staff pay comes from the first-delivery grant. FixedMonthlyRials stays the configured monthly amount
@@ -157,6 +188,7 @@ public static class ReportEndpoints
             SalesRials = sales, PartsRials = parts, WorkRials = work,
             // Profit is the owner's alone.
             PartsProfitRials = me.RequiredMembership.Role == Roles.Owner ? partsProfit : (long?)null,
+            MissingPurchasePriceCount = me.RequiredMembership.Role == Roles.Owner ? missingPurchasePrice : (int?)null,
             ReceivedRials = received, ReceivablesRials = receivables,
             Staff = staff,
             TopItems = topItems,

@@ -416,6 +416,36 @@ public sealed class CaseServiceTests(ArteApiFactory api)
     }
 
     [Fact]
+    public async Task Percent_labor_commission_on_services_after_supervisor_delivery()
+    {
+        var (owner, _) = await api.NewBusinessAsync();
+        await owner.PutAsJsonAsync("/api/v1/settings/business", new { requireFinalReview = false });
+        var (techId, _) = await AddTechWithPay(owner, new { commissionType = "percent", commissionPercent = 20, commissionBase = "labor" });
+
+        var (caseId, detail) = await OpenCase(owner, ["روغن", "ترمز"]);
+        var oil = ServiceId(detail, "روغن");
+        var brakes = ServiceId(detail, "ترمز");
+        (await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}", new { agreedPriceRials = 4_000_000 })).EnsureSuccessStatusCode();
+        (await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{brakes}", new { agreedPriceRials = 6_000_000 })).EnsureSuccessStatusCode();
+        (await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}/assign", new { membershipIds = new[] { techId } })).EnsureSuccessStatusCode();
+        (await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{brakes}/assign", new { membershipIds = new[] { techId } })).EnsureSuccessStatusCode();
+        await ApproveService(owner, caseId, oil);
+        await ApproveService(owner, caseId, brakes);
+        await WalkToDelivered(owner, caseId);
+
+        var from = Uri.EscapeDataString(DateTimeOffset.UtcNow.AddDays(-1).ToString("O"));
+        var to = Uri.EscapeDataString(DateTimeOffset.UtcNow.AddDays(1).ToString("O"));
+        var report = await Json(await owner.GetAsync($"/api/v1/reports/staff-pay?from={from}&to={to}"));
+        var row = report.GetProperty("staff").EnumerateArray().Single(s => s.GetProperty("membershipId").GetGuid() == techId);
+        Assert.Equal(10_000_000, row.GetProperty("baseRials").GetInt64());
+        Assert.Equal(2_000_000, row.GetProperty("commissionRials").GetInt64());
+
+        var blocked = await owner.DeleteAsync($"/api/v1/cases/{caseId}");
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        Assert.Contains("این پرونده دستمزد دارد و حذف نمی‌شود.", await blocked.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task Wage_cap_rejects_over_allocation_but_allows_under_cap()
     {
         var (owner, _) = await api.NewBusinessAsync();

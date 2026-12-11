@@ -52,6 +52,11 @@ public sealed class CaseItem : ITenantOwned, ISoftDeletable
     public long DiscountRials { get; set; }
     public string Supplier { get; set; } = Suppliers.Shop;
     public string Status { get; set; } = ItemStatuses.Used;
+    /// <summary>
+    /// First time this line became <see cref="ItemStatuses.Used"/>. Kept if the line later waits for a part,
+    /// so a part fitted after delivery is attributed to this moment, not to a later edit.
+    /// </summary>
+    public DateTimeOffset? UsedAt { get; set; }
     /// <summary>Membership of the staff member who did the labor (wage / commission reports).</summary>
     public Guid? PerformedBy { get; set; }
     public int? WarrantyDays { get; set; }
@@ -73,6 +78,13 @@ public sealed class CaseItem : ITenantOwned, ISoftDeletable
     public Guid? DeletedBy { get; set; }
 
     public bool Billable => Status == ItemStatuses.Used && Supplier == Suppliers.Shop;
+
+    /// <summary>Stamps <see cref="UsedAt"/> the first time the line is used. Later transitions do not move it.</summary>
+    public void StampFirstUsed(DateTimeOffset now)
+    {
+        if (Status == ItemStatuses.Used && UsedAt is null)
+            UsedAt = now;
+    }
 
     /// <summary>What the customer is charged for this line.</summary>
     public long LineTotalRials => Billable ? Math.Max(0, (long)Math.Round(Quantity * UnitPriceRials) - DiscountRials) : 0;
@@ -161,6 +173,17 @@ public sealed record CaseMoney(long TotalRials, long PaidRials, long BalanceRial
             discount, total + discount,
             billable.Where(i => i.IsPendingForProfit && i.UnitCostRials != null).Sum(i => i.ExpectedProfitRials));
     }
+
+    /// <summary>
+    /// Profit on billed shop parts. A missing purchase price is zero cost (see <see cref="CaseItem.LineCostRials"/>),
+    /// so the whole sale counts as profit — the same rule <see cref="Of"/> uses for the case page.
+    /// </summary>
+    public static long PartsProfitRials(IEnumerable<CaseItem> items) =>
+        items.Where(i => i.Kind == ItemKinds.Part).Sum(i => i.LineTotalRials - i.LineCostRials);
+
+    /// <summary>Billed shop parts with no purchase price. They stay inside <see cref="PartsProfitRials"/>; the owner is warned.</summary>
+    public static int MissingPurchasePriceCount(IEnumerable<CaseItem> items) =>
+        items.Count(i => i.Kind == ItemKinds.Part && i.UnitCostRials is null);
 }
 
 /// <summary>

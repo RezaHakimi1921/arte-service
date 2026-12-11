@@ -184,12 +184,12 @@ public static class OnboardingEndpoints
             new CaseItem
             {
                 TenantId = tenantId, CaseId = c.Id, Kind = ItemKinds.Part, Title = moto ? "روغن موتور ۱ لیتری" : "روغن موتور ۴ لیتری",
-                UnitCostRials = 3_000_000, UnitPriceRials = 3_800_000, WarrantyDays = 0, AddedBy = owner.UserId, AddedAt = now, UpdatedAt = now,
+                UnitCostRials = 3_000_000, UnitPriceRials = 3_800_000, WarrantyDays = 0, UsedAt = now, AddedBy = owner.UserId, AddedAt = now, UpdatedAt = now,
             },
             new CaseItem
             {
                 TenantId = tenantId, CaseId = c.Id, Kind = ItemKinds.Labor, Title = laborTitle,
-                UnitPriceRials = 2_500_000, PerformedBy = owner.Id, AddedBy = owner.UserId, AddedAt = now, UpdatedAt = now,
+                UnitPriceRials = 2_500_000, UsedAt = now, PerformedBy = owner.Id, AddedBy = owner.UserId, AddedAt = now, UpdatedAt = now,
             });
         db.Payments.Add(new Payment
         {
