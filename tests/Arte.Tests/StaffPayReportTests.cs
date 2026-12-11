@@ -412,7 +412,7 @@ public sealed class StaffPayReportTests(ArteApiFactory api)
         }));
         var techUserId = (await Json(await owner.GetAsync("/api/v1/staff"))).EnumerateArray()
             .Single(s => s.GetProperty("id").GetGuid() == techId).GetProperty("userId").GetGuid();
-        var recorded = Tehran(monthStart).AddDays(1);
+        var recorded = Tehran(monthStart).AddDays(1).ToUniversalTime();
         await using (var scope = api.Services.CreateAsyncScope())
         {
             scope.ServiceProvider.GetRequiredService<TenantContext>().Set(tenantId);
