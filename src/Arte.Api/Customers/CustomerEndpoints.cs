@@ -5,6 +5,7 @@ using Arte.Core.Common;
 using Arte.Core.Customers;
 using Arte.Core.Data;
 using Arte.Core.Identity;
+using Arte.Core.Workflows;
 using Microsoft.EntityFrameworkCore;
 
 namespace Arte.Api.Customers;
@@ -299,7 +300,7 @@ public static class CustomerEndpoints
         return errors;
     }
 
-    /// <summary>Visits are real cases. Value is money actually paid, in rials. Debt is نسیه on delivered cases. Sample data is left out.</summary>
+    /// <summary>Visits are real cases. Value is money actually paid, in rials. Debt is outstanding balances (open + نسیه). Sample data is left out.</summary>
     private sealed record CustomerStats(int VisitCount, long ValueRials, long DebtRials, DateTimeOffset? LastVisitAt);
 
     private static async Task<Dictionary<Guid, CustomerStats>> StatsFor(ArteDbContext db, IReadOnlyCollection<Guid> ids, CancellationToken ct)
@@ -326,21 +327,24 @@ public static class CustomerEndpoints
         });
     }
 
-    /// <summary>Same definition as receivables: positive CaseMoney balance on delivered, non-sample cases.</summary>
+    /// <summary>
+    /// Outstanding what the customer still owes: positive CaseMoney balance on every non-sample,
+    /// non-cancelled case (open work + delivered نسیه). Same CaseMoney as the case page — no second formula.
+    /// </summary>
     private static async Task<Dictionary<Guid, long>> DebtFor(ArteDbContext db, IReadOnlyCollection<Guid> customerIds, CancellationToken ct)
     {
         if (customerIds.Count == 0) return [];
-        var delivered = await (
+        var owing = await (
             from k in db.Cases.AsNoTracking()
             where customerIds.Contains(k.CustomerId) && !k.IsSample
             join s in db.Stages on k.StageId equals s.Id
-            where s.Key == "delivered"
+            where s.Category != StageCategories.Cancelled
             select new { k.Id, k.CustomerId }
         ).ToListAsync(ct);
-        var balances = await BillingEndpoints.Balances(db, delivered.Select(d => d.Id).ToList(), ct);
+        var balances = await BillingEndpoints.Balances(db, owing.Select(d => d.Id).ToList(), ct);
         return customerIds.ToDictionary(
             id => id,
-            id => delivered.Where(d => d.CustomerId == id).Sum(d => Math.Max(0L, balances.GetValueOrDefault(d.Id))));
+            id => owing.Where(d => d.CustomerId == id).Sum(d => Math.Max(0L, balances.GetValueOrDefault(d.Id))));
     }
 
     private static object ToView(Customer c, CustomerStats? stats = null) => new
