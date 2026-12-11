@@ -147,8 +147,8 @@ public static class CaseEndpoints
             }
         }
 
-        // نسیه only: delivered with positive balance, filtered before pagination (doc 51).
-        if (credit == true) rows = rows.Where(r => r.s.Key == "delivered");
+        // بدهکار: any non-cancelled case with positive balance (open work + نسیه), before pagination.
+        if (credit == true) rows = rows.Where(r => r.s.Category != StageCategories.Cancelled);
 
         var p = Math.Clamp(page ?? 1, 1, 1000);
         List<Guid>? creditPageIds = null;

@@ -108,12 +108,16 @@ public sealed class CustomerDirectoryTests(ArteApiFactory api)
             new { amountRials = 1_000_000, method = "cash" }));
         await DeliverOnCredit(owner, case1);
 
-        var credit = await Json(await owner.GetAsync($"/api/v1/cases?all=true&customerId={customerId}&credit=true"));
-        Assert.Equal(case1, credit.EnumerateArray().Single().GetProperty("id").GetGuid());
-        Assert.True(credit[0].GetProperty("isCredit").GetBoolean());
+        // Open case with a remaining balance also counts as بدهکار (not only delivered نسیه).
+        await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{case2}/items",
+            new { kind = "labor", title = "اجرت باز", unitPriceRials = 2_000_000 }));
 
-        // Other asset's open case is not credit.
-        Assert.DoesNotContain(credit.EnumerateArray(), r => r.GetProperty("id").GetGuid() == case2);
+        var credit = await Json(await owner.GetAsync($"/api/v1/cases?all=true&customerId={customerId}&credit=true"));
+        var creditIds = credit.EnumerateArray().Select(r => r.GetProperty("id").GetGuid()).ToHashSet();
+        Assert.Contains(case1, creditIds);
+        Assert.Contains(case2, creditIds);
+        Assert.True(credit.EnumerateArray().Single(r => r.GetProperty("id").GetGuid() == case1).GetProperty("isCredit").GetBoolean());
+        Assert.False(credit.EnumerateArray().Single(r => r.GetProperty("id").GetGuid() == case2).GetProperty("isCredit").GetBoolean());
 
         var (other, _) = await api.NewBusinessAsync();
         var foreign = await Json(await other.GetAsync($"/api/v1/cases?all=true&customerId={customerId}"));
@@ -121,7 +125,7 @@ public sealed class CustomerDirectoryTests(ArteApiFactory api)
     }
 
     [Fact]
-    public async Task Debt_sums_delivered_balances_and_ignores_voided_payments()
+    public async Task Debt_sums_open_and_delivered_balances_and_ignores_voided_payments()
     {
         var (owner, _) = await api.NewBusinessAsync();
         var mobile = ArteApiFactory.NewMobile();
@@ -142,6 +146,11 @@ public sealed class CustomerDirectoryTests(ArteApiFactory api)
         await Json(await owner.DeleteAsync($"/api/v1/cases/{caseId}/payments/{payId}"));
         await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/payments",
             new { amountRials = 2_000_000, method = "cash" }));
+
+        // Still open: مانده باید در بدهی مشتری بیاید (مثل CASE-39 حکیمی).
+        var openView = await Json(await owner.GetAsync($"/api/v1/customers/{customerId}"));
+        Assert.Equal(8_000_000, openView.GetProperty("debtRials").GetInt64());
+
         await DeliverOnCredit(owner, caseId);
 
         var view = await Json(await owner.GetAsync($"/api/v1/customers/{customerId}"));
