@@ -82,8 +82,9 @@ public sealed class CustomerDirectoryTests(ArteApiFactory api)
             newAsset = new { title = "هوندا", identifier = "123-45678" },
         }));
         var case1 = first.GetProperty("id").GetGuid();
-        var customerId = first.GetProperty("customer").GetProperty("id").GetGuid();
-        var asset1 = first.GetProperty("asset").GetProperty("id").GetGuid();
+        var detail1 = await Json(await owner.GetAsync($"/api/v1/cases/{case1}"));
+        var customerId = detail1.GetProperty("customer").GetProperty("id").GetGuid();
+        var asset1 = detail1.GetProperty("asset").GetProperty("id").GetGuid();
 
         var second = await Json(await owner.PostAsJsonAsync("/api/v1/cases", new
         {
@@ -91,7 +92,9 @@ public sealed class CustomerDirectoryTests(ArteApiFactory api)
             newAsset = new { title = "ویو", identifier = "987-65432" },
         }));
         var case2 = second.GetProperty("id").GetGuid();
-        var asset2 = second.GetProperty("asset").GetProperty("id").GetGuid();
+        var detail2 = await Json(await owner.GetAsync($"/api/v1/cases/{case2}"));
+        var asset2 = detail2.GetProperty("asset").GetProperty("id").GetGuid();
+        Assert.NotEqual(asset1, asset2);
 
         var byCustomer = await Json(await owner.GetAsync($"/api/v1/cases?all=true&customerId={customerId}"));
         Assert.Equal(2, byCustomer.GetArrayLength());
@@ -128,7 +131,8 @@ public sealed class CustomerDirectoryTests(ArteApiFactory api)
             newAsset = new { title = "سی جی", identifier = "111-22222" },
         }));
         var caseId = created.GetProperty("id").GetGuid();
-        var customerId = created.GetProperty("customer").GetProperty("id").GetGuid();
+        var customerId = (await Json(await owner.GetAsync($"/api/v1/cases/{caseId}")))
+            .GetProperty("customer").GetProperty("id").GetGuid();
 
         await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/items",
             new { kind = "labor", title = "اجرت", unitPriceRials = 10_000_000 }));
@@ -158,7 +162,8 @@ public sealed class CustomerDirectoryTests(ArteApiFactory api)
             newAsset = new { title = "ویو", identifier = "333-44444" },
         }));
         var caseId = created.GetProperty("id").GetGuid();
-        var customerId = created.GetProperty("customer").GetProperty("id").GetGuid();
+        var customerId = (await Json(await owner.GetAsync($"/api/v1/cases/{caseId}")))
+            .GetProperty("customer").GetProperty("id").GetGuid();
 
         var openBlock = await owner.DeleteAsync($"/api/v1/customers/{customerId}");
         Assert.Equal(HttpStatusCode.Conflict, openBlock.StatusCode);

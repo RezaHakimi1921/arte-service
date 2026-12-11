@@ -36,9 +36,11 @@ public static class CustomerEndpoints
                 if (digitLike)
                 {
                     var needle = digits.StartsWith("98") ? digits[2..] : digits;
-                    // Moto plate 123-45678 looks numeric — search mobile OR plate (doc 51).
+                    // Moto plate 123-45678 looks numeric — search mobile OR plate (with/without dashes).
                     query = query.Where(c => c.Mobile.Contains(needle)
-                        || c.Assets.Any(a => a.Identifier != null && a.Identifier.Contains(needle)));
+                        || c.Assets.Any(a => a.Identifier != null
+                            && (a.Identifier.Contains(term)
+                                || a.Identifier.Replace("-", "").Contains(needle))));
                 }
                 else
                 {
