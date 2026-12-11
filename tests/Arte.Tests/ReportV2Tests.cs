@@ -293,8 +293,10 @@ public sealed class ReportV2Tests(ArteApiFactory api)
         await DeliverAsync(owner, b.Id);
         await DeliverAsync(owner, c.Id);
         var due = (await Json(await owner.GetAsync($"/api/v1/cases/{c.Id}"))).GetProperty("survey").GetProperty("dueAt").GetDateTimeOffset();
-        var sent = await api.Services.GetRequiredService<SurveySender>().RunOnceAsync(CancellationToken.None, SurveyRules.IntoSendingHours(due.AddMinutes(1)));
-        Assert.Equal(3, sent);
+        // The sender returns every tenant's accepted SMS, including invites left by other tests.
+        await api.Services.GetRequiredService<SurveySender>().RunOnceAsync(CancellationToken.None, SurveyRules.IntoSendingHours(due.AddMinutes(1)));
+        foreach (var item in new[] { a, b, c })
+            Assert.Equal("sent", (await Json(await owner.GetAsync($"/api/v1/cases/{item.Id}"))).GetProperty("survey").GetProperty("state").GetString());
 
         async Task Answer(string code, int rating)
         {
