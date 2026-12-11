@@ -385,6 +385,36 @@ public sealed class CaseServiceTests(ArteApiFactory api)
         Assert.Equal(1_200_000, wage.CommissionRials);
     }
 
+    /// <summary>
+    /// CASE-42 style: supervisor assigns the tech then advances status themselves without an explicit performer POST.
+    /// Assignees must still become performers and receive a wage grant at delivery.
+    /// </summary>
+    [Fact]
+    public async Task Supervisor_approve_makes_assignee_a_performer_and_grants_wage_at_delivery()
+    {
+        var (owner, tenantId) = await api.NewBusinessAsync();
+        await owner.PutAsJsonAsync("/api/v1/settings/business", new { requireFinalReview = false });
+        var (techId, _) = await AddTechWithPay(owner, new { commissionType = "percent", commissionPercent = 20, commissionBase = "labor" });
+
+        var (caseId, detail) = await OpenCase(owner, ["روغن"]);
+        var svc = ServiceId(detail, "روغن");
+        await owner.PatchAsJsonAsync($"/api/v1/cases/{caseId}/services/{svc}", new { agreedPriceRials = 10_000_000 });
+        (await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{svc}/assign", new { membershipIds = new[] { techId } }))
+            .EnsureSuccessStatusCode();
+        // Owner advances status — no POST /performers (the bug that left Zare unpaid on CASE-42).
+        await ApproveService(owner, caseId, svc);
+        await WalkToDelivered(owner, caseId);
+
+        await using var scope = api.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<Arte.Core.Tenancy.TenantContext>().Set(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+        Assert.True(await db.CaseServicePerformers.AnyAsync(p => p.CaseServiceId == svc && p.MembershipId == techId && p.VoidedAt == null));
+        var wage = await db.CaseServiceWageGrants.SingleAsync(g => g.CaseId == caseId);
+        Assert.Equal(techId, wage.MembershipId);
+        Assert.Equal(2_000_000, wage.CommissionRials); // 20% of 10M agreed (no linked labor lines)
+        Assert.Equal(0, await db.CaseCommissionGrants.CountAsync(g => g.CaseId == caseId));
+    }
+
     [Fact]
     public async Task Wage_cap_rejects_over_allocation_but_allows_under_cap()
     {
