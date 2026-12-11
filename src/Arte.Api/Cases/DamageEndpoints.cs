@@ -21,7 +21,7 @@ public static class DamageEndpoints
 
     public sealed record DamageInput(long? AmountRials, string? InternalNote, bool? ShowReportToCustomer, bool? ShowMediaToCustomer);
     public sealed record VoidInput(string? Reason);
-    public sealed record ShopLossInput(long? AmountRials, string? InternalNote, Guid? ResponsibleUserId, Guid? CaseId);
+    public sealed record ShopLossInput(long? AmountRials, string? InternalNote, Guid? ResponsibleUserId, Guid? CaseId, Guid? CaseServiceId = null);
     public sealed record ReturnInput(string? Reason);
 
     public static void MapDamage(this IEndpointRouteBuilder app)
@@ -172,6 +172,8 @@ public static class DamageEndpoints
 
         var report = await db.CustomerDamageReports.SingleOrDefaultAsync(x => x.Id == reportId && x.CaseId == caseId && x.VoidedAt == null, ct);
         if (report is null) return Results.NotFound();
+        if (await db.CaseItems.AnyAsync(i => i.CustomerDamageId == report.Id && i.DeletedAt == null, ct))
+            return Results.Problem(statusCode: 409, title: "تا قطعهٔ جبرانی وصل است ابطال خسارت ممکن نیست.");
         var reason = req.Reason?.Trim() ?? "";
         if (reason.Length is 0 or > 500)
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["reason"] = ["علت ابطال لازم است (حداکثر ۵۰۰ حرف)."] });
@@ -309,18 +311,7 @@ public static class DamageEndpoints
         var c = await db.Cases.AsNoTracking().SingleOrDefaultAsync(x => x.Id == caseId, ct);
         if (c is null || !CaseAccess.CanSee(m, c)) return Results.NotFound();
 
-        var rows = await (
-            from x in db.ShopLossReports.AsNoTracking()
-            where x.CaseId == caseId
-            join mem in db.Memberships.IgnoreQueryFilters([ArteDbContext.SupportFilter]).AsNoTracking()
-                on x.ResponsibleUserId equals mem.Id into mj
-            from mem in mj.DefaultIfEmpty()
-            orderby x.CreatedAt descending
-            select new
-            {
-                x.Id, x.CaseId, x.AmountRials, x.InternalNote, x.ResponsibleUserId, x.CreatedAt, x.UpdatedAt,
-                ResponsibleName = mem == null ? null : (mem.DisplayName ?? mem.User!.Mobile),
-            }).ToListAsync(ct);
+        var rows = await ProjectShopLosses(db, db.ShopLossReports.AsNoTracking().Where(x => x.CaseId == caseId), ct);
         return Results.Ok(rows);
     }
 
@@ -330,10 +321,7 @@ public static class DamageEndpoints
         if (from is { } f) q = q.Where(x => x.CreatedAt >= f);
         if (to is { } t) q = q.Where(x => x.CreatedAt < t);
         if (caseId is { } cid) q = q.Where(x => x.CaseId == cid);
-        var rows = await q.OrderByDescending(x => x.CreatedAt).Take(200).Select(x => new
-        {
-            x.Id, x.CaseId, x.AmountRials, x.InternalNote, x.ResponsibleUserId, x.CreatedAt, x.UpdatedAt,
-        }).ToListAsync(ct);
+        var rows = await ProjectShopLosses(db, q.OrderByDescending(x => x.CreatedAt).Take(200), ct);
         return Results.Ok(rows);
     }
 
@@ -343,27 +331,23 @@ public static class DamageEndpoints
         var errors = ValidateShopLoss(req, isNew: true);
         if (errors.Count > 0) return Results.ValidationProblem(errors);
 
-        if (req.CaseId is { } cid)
-        {
-            var c = await db.Cases.AsNoTracking().SingleOrDefaultAsync(x => x.Id == cid, ct);
-            if (c is null || !CaseAccess.CanSee(m, c)) return Results.NotFound();
-        }
-        if (!await db.Memberships.AnyAsync(x => x.Id == req.ResponsibleUserId && x.IsActive, ct))
-            return Results.ValidationProblem(new Dictionary<string, string[]> { ["responsibleUserId"] = ["مسئول پیدا نشد."] });
+        var link = await ResolveShopLossTarget(db, m, req.CaseId, req.CaseServiceId, req.ResponsibleUserId, ct);
+        if (link.Error is not null) return link.Error;
 
         var now = clock.UtcNow;
         var row = new ShopLossReport
         {
-            CaseId = req.CaseId,
+            CaseId = link.CaseId,
+            CaseServiceId = link.CaseServiceId,
             AmountRials = req.AmountRials!.Value,
             InternalNote = string.IsNullOrWhiteSpace(req.InternalNote) ? null : req.InternalNote.Trim(),
-            ResponsibleUserId = req.ResponsibleUserId!.Value,
+            ResponsibleUserId = link.ResponsibleUserId,
             CreatedBy = me.RequiredUserId,
             CreatedAt = now,
             UpdatedAt = now,
         };
         db.ShopLossReports.Add(row);
-        if (req.CaseId is { } caseId)
+        if (link.CaseId is { } caseId)
         {
             var c = await db.Cases.SingleAsync(x => x.Id == caseId, ct);
             AddEvent(db, c, CaseEventTypes.ShopLossCreated, me.RequiredUserId, now, new { row.AmountRials, row.ResponsibleUserId });
@@ -381,9 +365,17 @@ public static class DamageEndpoints
 
         if (req.AmountRials is { } amount) row.AmountRials = amount;
         if (req.InternalNote is not null) row.InternalNote = string.IsNullOrWhiteSpace(req.InternalNote) ? null : req.InternalNote.Trim();
-        if (req.ResponsibleUserId is { } resp)
+        if (req.CaseServiceId is { } sid)
         {
-            if (!await db.Memberships.AnyAsync(x => x.Id == resp && x.IsActive, ct))
+            var link = await ResolveShopLossTarget(db, me.RequiredMembership, row.CaseId, sid, req.ResponsibleUserId, ct);
+            if (link.Error is not null) return link.Error;
+            row.CaseId = link.CaseId;
+            row.CaseServiceId = link.CaseServiceId;
+            row.ResponsibleUserId = link.ResponsibleUserId;
+        }
+        else if (req.ResponsibleUserId is { } resp)
+        {
+            if (!await ResponsibleAllowedAsync(db, resp, row.CaseServiceId, ct))
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["responsibleUserId"] = ["مسئول پیدا نشد."] });
             row.ResponsibleUserId = resp;
         }
@@ -402,6 +394,8 @@ public static class DamageEndpoints
     {
         var row = await db.ShopLossReports.SingleOrDefaultAsync(x => x.Id == id, ct);
         if (row is null) return Results.NotFound();
+        if (await db.StaffDeductions.AnyAsync(d => d.ShopLossId == row.Id && d.VoidedAt == null, ct))
+            return Results.Problem(statusCode: 409, title: "اول کسر مرتبط را باطل کنید.");
         row.DeletedAt = clock.UtcNow;
         row.DeletedBy = me.RequiredUserId;
         if (row.CaseId is { } caseId)
@@ -430,12 +424,114 @@ public static class DamageEndpoints
         return Results.Ok(row);
     }
 
+    private sealed record ShopLossTarget(IResult? Error, Guid? CaseId, Guid? CaseServiceId, Guid ResponsibleUserId);
+
+    /// <summary>
+    /// Optional service must belong to the same case and tenant. Responsible is the active performer,
+    /// otherwise the single assignee, otherwise the case assignee — unless the caller picked someone.
+    /// </summary>
+    private static async Task<ShopLossTarget> ResolveShopLossTarget(
+        ArteDbContext db, Membership m, Guid? caseId, Guid? caseServiceId, Guid? responsibleUserId, CancellationToken ct)
+    {
+        var ambiguous = false;
+        if (caseServiceId is { } sid)
+        {
+            var svc = await db.CaseServices.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sid, ct);
+            if (svc is null)
+                return LossTarget(FieldError("caseServiceId", "خدمت پیدا نشد."));
+            if (svc.Status == CaseServiceStatuses.Cancelled)
+                return LossTarget(FieldError("caseServiceId", "خدمت لغو شده است."));
+            if (caseId is { } cid && svc.CaseId != cid)
+                return LossTarget(FieldError("caseServiceId", "این خدمت مال این پرونده نیست."));
+            var c = await db.Cases.AsNoTracking().SingleOrDefaultAsync(x => x.Id == svc.CaseId, ct);
+            if (c is null || !CaseAccess.CanSee(m, c))
+                return LossTarget(Results.NotFound());
+            caseId = svc.CaseId;
+            if (responsibleUserId is null)
+            {
+                var auto = await AutoResponsibleAsync(db, svc.Id, c.AssigneeId, ct);
+                responsibleUserId = auto.Id;
+                ambiguous = auto.Ambiguous;
+            }
+        }
+        else if (caseId is { } onlyCase)
+        {
+            var c = await db.Cases.AsNoTracking().SingleOrDefaultAsync(x => x.Id == onlyCase, ct);
+            if (c is null || !CaseAccess.CanSee(m, c))
+                return LossTarget(Results.NotFound());
+        }
+
+        if (responsibleUserId is null)
+            return LossTarget(FieldError("responsibleUserId", ambiguous
+                ? "چند نفر روی این خدمت هستند؛ یکی را انتخاب کنید."
+                : "مسئول لازم است."));
+        if (!await ResponsibleAllowedAsync(db, responsibleUserId.Value, caseServiceId, ct))
+            return LossTarget(FieldError("responsibleUserId", "مسئول پیدا نشد."));
+        return new ShopLossTarget(null, caseId, caseServiceId, responsibleUserId.Value);
+    }
+
+    private static async Task<(Guid? Id, bool Ambiguous)> AutoResponsibleAsync(
+        ArteDbContext db, Guid serviceId, Guid? caseAssigneeId, CancellationToken ct)
+    {
+        var performers = await db.CaseServicePerformers.AsNoTracking()
+            .Where(p => p.CaseServiceId == serviceId && p.VoidedAt == null)
+            .Select(p => p.MembershipId).Distinct().ToListAsync(ct);
+        if (performers.Count == 1) return (performers[0], false);
+        if (performers.Count > 1) return (null, true);
+
+        var assignees = await db.CaseServiceAssignments.AsNoTracking()
+            .Where(a => a.CaseServiceId == serviceId && a.UnassignedAt == null)
+            .Select(a => a.MembershipId).Distinct().ToListAsync(ct);
+        if (assignees.Count == 1) return (assignees[0], false);
+        if (assignees.Count > 1) return (null, true);
+        return (caseAssigneeId, false);
+    }
+
+    /// <summary>Active colleagues, plus an inactive member who performed this service.</summary>
+    private static async Task<bool> ResponsibleAllowedAsync(
+        ArteDbContext db, Guid membershipId, Guid? caseServiceId, CancellationToken ct)
+    {
+        var member = await db.Memberships.AsNoTracking().SingleOrDefaultAsync(x => x.Id == membershipId, ct);
+        if (member is null) return false;
+        if (member.IsActive) return true;
+        if (caseServiceId is null) return false;
+        return await db.CaseServicePerformers.AsNoTracking()
+            .AnyAsync(p => p.CaseServiceId == caseServiceId && p.MembershipId == membershipId, ct);
+    }
+
+    private static ShopLossTarget LossTarget(IResult error) => new(error, null, null, Guid.Empty);
+
+    private static IResult FieldError(string key, string message) =>
+        Results.ValidationProblem(new Dictionary<string, string[]> { [key] = [message] });
+
+    private static async Task<List<ShopLossListItem>> ProjectShopLosses(
+        ArteDbContext db, IQueryable<ShopLossReport> losses, CancellationToken ct) =>
+        await (
+            from x in losses
+            join c in db.Cases.AsNoTracking() on x.CaseId equals c.Id into cj
+            from c in cj.DefaultIfEmpty()
+            join s in db.CaseServices.AsNoTracking() on x.CaseServiceId equals s.Id into sj
+            from s in sj.DefaultIfEmpty()
+            join mem in db.Memberships.IgnoreQueryFilters([ArteDbContext.SupportFilter]).AsNoTracking()
+                on x.ResponsibleUserId equals mem.Id into mj
+            from mem in mj.DefaultIfEmpty()
+            orderby x.CreatedAt descending
+            select new ShopLossListItem(
+                x.Id, x.CaseId, x.CaseServiceId, x.AmountRials, x.InternalNote, x.ResponsibleUserId, x.CreatedAt, x.UpdatedAt,
+                s == null ? null : s.Title,
+                c == null ? (long?)null : c.Number,
+                mem == null ? null : (mem.DisplayName ?? mem.User!.Mobile))).ToListAsync(ct);
+
+    private sealed record ShopLossListItem(
+        Guid Id, Guid? CaseId, Guid? CaseServiceId, long AmountRials, string? InternalNote,
+        Guid ResponsibleUserId, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
+        string? ServiceTitle, long? CaseNumber, string? ResponsibleName);
+
     private static Dictionary<string, string[]> ValidateShopLoss(ShopLossInput req, bool isNew)
     {
         var e = new Dictionary<string, string[]>();
         if (isNew && (req.AmountRials is not > 0 or > MaxRials)) e["amountRials"] = ["مبلغ لازم است."];
         if (!isNew && req.AmountRials is not null and (<= 0 or > MaxRials)) e["amountRials"] = ["مبلغ نامعتبر است."];
-        if (isNew && req.ResponsibleUserId is null) e["responsibleUserId"] = ["مسئول لازم است."];
         if (req.InternalNote is { Length: > 500 }) e["internalNote"] = ["حداکثر ۵۰۰ حرف."];
         return e;
     }
@@ -447,16 +543,7 @@ public static class DamageEndpoints
     {
         if (customerDamageId is null)
         {
-            if (item.CompensationShopLossId is { } oldLossId)
-            {
-                var old = await db.ShopLossReports.SingleOrDefaultAsync(x => x.Id == oldLossId, ct);
-                if (old is not null && old.DeletedAt is null)
-                {
-                    old.DeletedAt = now;
-                    old.DeletedBy = userId;
-                    old.UpdatedAt = now;
-                }
-            }
+            await SoftDeleteCompensationLossAsync(db, item.CompensationShopLossId, userId, now, ct);
             DamageCompensation.ClearCompensation(item);
             return null;
         }
@@ -476,6 +563,8 @@ public static class DamageEndpoints
 
         if (item.Status != ItemStatuses.Used)
         {
+            // Not billed yet: the excess loss must not stay on the books. Keep the id so returning to «used» revives it.
+            await SoftDeleteCompensationLossAsync(db, item.CompensationShopLossId, userId, now, ct);
             item.DiscountRials = 0;
             item.CompensationCreditRials = 0;
             item.CompensationExcessMode = null;
@@ -515,9 +604,10 @@ public static class DamageEndpoints
                 loss = new ShopLossReport
                 {
                     CaseId = c.Id,
+                    CaseServiceId = item.CaseServiceId,
                     AmountRials = shopLossExcess,
                     InternalNote = $"مابه‌التفاوت جبران قطعه «{item.Title}»",
-                    ResponsibleUserId = item.PerformedBy ?? m.Id,
+                    ResponsibleUserId = await CompensationResponsibleAsync(db, c, item, m.Id, ct),
                     CreatedBy = userId,
                     CreatedAt = now,
                     UpdatedAt = now,
@@ -529,16 +619,50 @@ public static class DamageEndpoints
         }
         else if (item.CompensationShopLossId is { } unusedLossId)
         {
-            var unused = await db.ShopLossReports.SingleOrDefaultAsync(x => x.Id == unusedLossId, ct);
-            if (unused is not null && unused.DeletedAt is null)
-            {
-                unused.DeletedAt = now;
-                unused.DeletedBy = userId;
-                unused.UpdatedAt = now;
-            }
+            await SoftDeleteCompensationLossAsync(db, unusedLossId, userId, now, ct);
             item.CompensationShopLossId = null;
         }
 
         return null;
+    }
+
+    /// <summary>Active performer of the part's service, otherwise the case assignee, otherwise whoever is recording.</summary>
+    private static async Task<Guid> CompensationResponsibleAsync(
+        ArteDbContext db, Case c, CaseItem item, Guid fallbackMembershipId, CancellationToken ct)
+    {
+        if (item.CaseServiceId is { } svcId)
+        {
+            var performerId = await db.CaseServicePerformers.AsNoTracking()
+                .Where(p => p.CaseServiceId == svcId && p.VoidedAt == null)
+                .OrderBy(p => p.RecordedAt).ThenBy(p => p.Id)
+                .Select(p => (Guid?)p.MembershipId)
+                .FirstOrDefaultAsync(ct);
+            if (performerId is { } id) return id;
+        }
+        if (c.AssigneeId is { } assignee) return assignee;
+        return fallbackMembershipId;
+    }
+
+    internal static async Task SoftDeleteCompensationLossAsync(
+        ArteDbContext db, Guid? lossId, Guid userId, DateTimeOffset now, CancellationToken ct)
+    {
+        if (lossId is not { } id) return;
+        var loss = await db.ShopLossReports.SingleOrDefaultAsync(x => x.Id == id, ct);
+        if (loss is null || loss.DeletedAt is not null) return;
+        loss.DeletedAt = now;
+        loss.DeletedBy = userId;
+        loss.UpdatedAt = now;
+    }
+
+    internal static async Task RestoreCompensationLossAsync(
+        ArteDbContext db, Guid? lossId, DateTimeOffset now, CancellationToken ct)
+    {
+        if (lossId is not { } id) return;
+        var loss = await db.ShopLossReports.IgnoreQueryFilters([ArteDbContext.SoftDeleteFilter])
+            .SingleOrDefaultAsync(x => x.Id == id && x.DeletedAt != null, ct);
+        if (loss is null) return;
+        loss.DeletedAt = null;
+        loss.DeletedBy = null;
+        loss.UpdatedAt = now;
     }
 }

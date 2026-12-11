@@ -129,6 +129,7 @@ public static class BillingEndpoints
             if (await WageCapAfterItemChangeAsync(db, item, exceptItemId: null, ct) is { } wageProblem) return wageProblem;
             if (req.CustomerDamageId is not null && req.DiscountRials is not null)
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["discountRials"] = ["تخفیف جبران خودکار محاسبه می‌شود."] });
+            item.StampFirstUsed(now);
             db.CaseItems.Add(item);
             if (req.CustomerDamageId is not null)
             {
@@ -187,6 +188,7 @@ public static class BillingEndpoints
         if (req.UnitCostRials is not null && m.Has(Permissions.ReportsView)) item.UnitCostRials = req.UnitCostRials;
         if (req.Supplier is not null && item.Kind == ItemKinds.Part) item.Supplier = req.Supplier;
         if (req.Status is not null) item.Status = req.Status;
+        item.StampFirstUsed(clock.UtcNow);
         if (req.PerformedBy is not null) item.PerformedBy = req.PerformedBy;
         if (req.WarrantyDays is not null) item.WarrantyDays = req.WarrantyDays == 0 ? null : req.WarrantyDays;
         if (req.ClearCaseServiceId) item.CaseServiceId = null;
@@ -258,6 +260,7 @@ public static class BillingEndpoints
 
         item.DeletedAt = clock.UtcNow;
         item.DeletedBy = me.RequiredUserId;
+        await DamageEndpoints.SoftDeleteCompensationLossAsync(db, item.CompensationShopLossId, me.RequiredUserId, item.DeletedAt.Value, ct);
         AddEvent(db, c, CaseEventTypes.ItemRemoved, me.RequiredUserId, item.DeletedAt.Value, new { item.Title });
         await db.SaveChangesAsync(ct);
         return Results.Ok(await MoneyView(db, c.Id, m, ct));
@@ -272,11 +275,43 @@ public static class BillingEndpoints
         var item = await db.CaseItems.IgnoreQueryFilters([ArteDbContext.SoftDeleteFilter])
             .SingleOrDefaultAsync(x => x.Id == itemId && x.CaseId == caseId && x.DeletedAt != null, ct);
         if (item is null) return Results.NotFound();
+        if (item.CustomerDamageId is { } damageId && item.Status == ItemStatuses.Used)
+        {
+            if (await CompensationRestoreBlockedAsync(db, c.Id, item, damageId, ct) is { } blocked) return blocked;
+        }
+        var restoredAt = clock.UtcNow;
         item.DeletedAt = null;
         item.DeletedBy = null;
-        AddEvent(db, c, CaseEventTypes.ItemAdded, me.RequiredUserId, clock.UtcNow, new { item.Title, Restored = true });
+        if (item.Status == ItemStatuses.Used)
+            await DamageEndpoints.RestoreCompensationLossAsync(db, item.CompensationShopLossId, restoredAt, ct);
+        AddEvent(db, c, CaseEventTypes.ItemAdded, me.RequiredUserId, restoredAt, new { item.Title, Restored = true });
         await db.SaveChangesAsync(ct);
         return Results.Ok(await MoneyView(db, c.Id, m, ct));
+    }
+
+    /// <summary>
+    /// A restored used line spends damage credit again. Reject when that spend no longer fits.
+    /// Shop-loss excess already recorded on the line is allowed. A customer-purchase line is allowed
+    /// when its stored credit slice still fits; the extra was billed, not taken from the credit.
+    /// </summary>
+    private static async Task<IResult?> CompensationRestoreBlockedAsync(
+        ArteDbContext db, Guid caseId, CaseItem item, Guid damageId, CancellationToken ct)
+    {
+        var report = await db.CustomerDamageReports.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == damageId && x.CaseId == caseId, ct);
+        if (report is null || report.VoidedAt is not null)
+            return Results.Problem(statusCode: 409, title: "گزارش خسارت این قطعه دیگر فعال نیست.");
+
+        var linked = await db.CaseItems.AsNoTracking()
+            .Where(i => i.CustomerDamageId == damageId && i.Id != item.Id && i.DeletedAt == null)
+            .ToListAsync(ct);
+        var remaining = DamageEndpoints.RemainingAsync(report.AmountRials, linked);
+        var gross = DamageCompensation.LineGrossRials(item);
+        if (item.CompensationExcessMode == CompensationExcessModes.ShopLoss || gross <= remaining)
+            return null;
+        if (item.CompensationExcessMode == CompensationExcessModes.CustomerPurchase && item.CompensationCreditRials <= remaining)
+            return null;
+        return Results.Problem(statusCode: 409, title: "ماندهٔ بستانکاری خسارت برای بازگرداندن این قطعه کافی نیست.");
     }
 
     // ───────── payments ─────────

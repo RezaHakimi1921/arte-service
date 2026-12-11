@@ -29,6 +29,7 @@ public sealed record StaffPayRow(
     long IncomeRials, long AfterDeductionsRials, int ShopLossCount, long ShopLossRials,
     IReadOnlyList<StaffPayBonusRow> Bonuses, IReadOnlyList<StaffPayDeductionRow> Deductions,
     IReadOnlyList<StaffPayCommissionCaseRow> CommissionCases, IReadOnlyList<StaffPaySettlementRow> SettlementsInRange,
+    IReadOnlyList<StaffPayShopLossRow> ShopLosses,
     long WarrantyRials = 0);
 
 /// <summary>One commission grant of either kind (case-level or per-service) as the pay screen sees it.</summary>
@@ -37,7 +38,12 @@ internal sealed record GrantSlice(
     string CommissionType, decimal? CommissionPercent, long? CommissionFixedRials, string CommissionBase,
     Guid? ServiceId, string? ServiceTitle);
 
-public readonly record struct ShopLossSlice(Guid Id, Guid ResponsibleMembershipId, long AmountRials, DateTimeOffset Period);
+public readonly record struct ShopLossSlice(
+    Guid Id, Guid ResponsibleMembershipId, long AmountRials, DateTimeOffset CreatedAt,
+    Guid? CaseId, long? CaseNumber, string? InternalNote);
+
+public sealed record StaffPayShopLossRow(
+    Guid Id, long AmountRials, Guid? CaseId, long? CaseNumber, string? InternalNote, DateTimeOffset CreatedAt);
 
 /// <summary>Builds staff-pay rows from grants, prorated salary, full-month bonuses, deductions, and shop losses.</summary>
 public static class StaffPayCalculator
@@ -122,6 +128,8 @@ public static class StaffPayCalculator
                 mineSettlements.Select(s => new StaffPaySettlementRow(
                     s.Id, s.JalaliYear, s.JalaliMonth, s.FixedSalaryRials, s.CommissionRials, s.BonusRials,
                     s.DeductionRials, s.ShopLossRials, s.IncomeRials, s.AfterDeductionsRials, s.ConfirmedAt, s.ConfirmedBy)).ToList(),
+                mineLosses.OrderBy(l => l.CreatedAt).Select(l => new StaffPayShopLossRow(
+                    l.Id, l.AmountRials, l.CaseId, l.CaseNumber, l.InternalNote, l.CreatedAt)).ToList(),
                 mineBonuses.Where(b => b.VoidedAt == null && b.Kind == StaffBonusKinds.Warranty).Sum(b => b.AmountRials)));
         }
         return rows;
@@ -160,21 +168,29 @@ public static class StaffPayCalculator
     public static async Task<long> ShopLossRialsAsync(ArteDbContext db, Guid membershipId, DateTimeOffset from, DateTimeOffset to, CancellationToken ct) =>
         (await LossesInRangeAsync(db, from, to, ct)).Where(l => l.ResponsibleMembershipId == membershipId).Sum(l => l.AmountRials);
 
-    /// <summary>Case-linked losses use the case open time; the rest use when the loss was recorded.</summary>
+    /// <summary>
+    /// Every shop loss, linked or not, is dated only by <see cref="Arte.Core.Cases.ShopLossReport.CreatedAt"/>.
+    /// A loss recorded in Azar on a Mehr case changes Azar, not the month the case was opened.
+    /// </summary>
     public static async Task<List<ShopLossSlice>> LossesInRangeAsync(ArteDbContext db, DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
     {
         var start = from.ToUniversalTime();
         var end = to.ToUniversalTime();
-        var unlinked = await db.ShopLossReports.AsNoTracking()
-            .Where(l => l.CaseId == null && l.CreatedAt >= start && l.CreatedAt < end)
-            .Select(l => new ShopLossSlice(l.Id, l.ResponsibleUserId, l.AmountRials, l.CreatedAt))
+        var losses = await db.ShopLossReports.AsNoTracking()
+            .Where(l => l.CreatedAt >= start && l.CreatedAt < end)
+            .Select(l => new { l.Id, l.ResponsibleUserId, l.AmountRials, l.CreatedAt, l.CaseId, l.InternalNote })
             .ToListAsync(ct);
-        var linked = await (
-            from loss in db.ShopLossReports.AsNoTracking()
-            join c in db.Cases.AsNoTracking() on loss.CaseId equals c.Id
-            where c.OpenedAt >= start && c.OpenedAt < end
-            select new ShopLossSlice(loss.Id, loss.ResponsibleUserId, loss.AmountRials, c.OpenedAt)).ToListAsync(ct);
-        unlinked.AddRange(linked);
-        return unlinked;
+        var caseIds = losses.Where(l => l.CaseId != null).Select(l => l.CaseId!.Value).Distinct().ToList();
+        var numbers = caseIds.Count == 0
+            ? new Dictionary<Guid, long>()
+            : await db.Cases.IgnoreQueryFilters([ArteDbContext.SoftDeleteFilter]).AsNoTracking()
+                .Where(c => caseIds.Contains(c.Id))
+                .Select(c => new { c.Id, c.Number })
+                .ToDictionaryAsync(c => c.Id, c => c.Number, ct);
+        return losses.Select(l =>
+        {
+            long? number = l.CaseId is { } id && numbers.TryGetValue(id, out var n) ? n : null;
+            return new ShopLossSlice(l.Id, l.ResponsibleUserId, l.AmountRials, l.CreatedAt, l.CaseId, number, l.InternalNote);
+        }).ToList();
     }
 }

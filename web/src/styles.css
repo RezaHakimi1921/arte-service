@@ -1924,6 +1924,9 @@ button[aria-busy="true"]::before {
 .report-stat.warn strong { color: var(--warning-text); }
 .report-pay strong { white-space: nowrap; }
 .custom-range { display: flex; flex-direction: column; gap: var(--sp-1-5); margin-bottom: var(--sp-3); }
+.month-nav { display: flex; align-items: center; gap: var(--sp-2); }
+.month-nav > button { min-height: 48px; flex: 1; }
+.month-nav > span { flex: 1.4; text-align: center; font-weight: 700; }
 .day-chips {
   display: flex; gap: var(--sp-1-5); overflow-x: auto; padding-bottom: var(--sp-1);
   -webkit-overflow-scrolling: touch; scrollbar-width: thin;

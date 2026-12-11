@@ -29,6 +29,20 @@ function jalaliMonthStart(d: Date) {
   while (Number(jalaliDay.format(x)) !== 1) x = addDays(x, -1);
   return x;
 }
+function nextJalaliMonth(start: Date) {
+  let x = addDays(midnight(start), 1);
+  while (Number(jalaliDay.format(x)) !== 1) x = addDays(x, 1);
+  return x;
+}
+function daysOfJalaliMonth(start: Date) {
+  const days: Date[] = [];
+  let x = midnight(start);
+  do {
+    days.push(x);
+    x = addDays(x, 1);
+  } while (Number(jalaliDay.format(x)) !== 1);
+  return days;
+}
 
 const PERIODS = [
   { key: "today", label: "امروز", range: (now: Date) => [midnight(now), addDays(midnight(now), 1)] as [Date, Date] },
@@ -50,7 +64,9 @@ export function ReportsPage({ onBack, onReceivables, onOpenCase, canManageStaff 
   const now = new Date();
   const [period, setPeriod] = useState<(typeof PERIODS)[number]["key"]>("month");
   const [customFrom, setCustomFrom] = useState(() => jalaliMonthStart(now));
-  const [customTo, setCustomTo] = useState(() => addDays(midnight(now), 1));
+  // Inclusive end day. The API bound is the next midnight, so this day is inside the range.
+  const [customTo, setCustomTo] = useState(() => midnight(now));
+  const [chipMonth, setChipMonth] = useState(() => jalaliMonthStart(now));
   const [data, setData] = useState<Summary | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -58,7 +74,9 @@ export function ReportsPage({ onBack, onReceivables, onOpenCase, canManageStaff 
     if (period === "custom") {
       const a = midnight(customFrom);
       const b = midnight(customTo);
-      return a < b ? [a, b] as [Date, Date] : [b, addDays(a, 1)] as [Date, Date];
+      const start = a <= b ? a : b;
+      const endDay = a <= b ? b : a;
+      return [start, addDays(endDay, 1)] as [Date, Date];
     }
     return PERIODS.find((p) => p.key === period)!.range!(now);
   }, [period, customFrom.getTime(), customTo.getTime()]);
@@ -77,7 +95,11 @@ export function ReportsPage({ onBack, onReceivables, onOpenCase, canManageStaff 
     ? `${monthName.format(from)} ← ${monthName.format(addDays(to, -1))}`
     : period === "month" || period === "last" ? monthName.format(from) : null;
 
-  const customDays = useMemo(() => Array.from({ length: 60 }, (_, i) => addDays(midnight(now), -45 + i)), [now.toDateString()]);
+  const earliestMonth = jalaliMonthStart(addDays(midnight(now), -400));
+  const canPrev = chipMonth.getTime() > earliestMonth.getTime();
+  const nextMonth = nextJalaliMonth(chipMonth);
+  const canNext = nextMonth.getTime() <= midnight(now).getTime();
+  const customDays = daysOfJalaliMonth(chipMonth);
 
   return (
     <SubPage title="گزارش‌ها" onBack={onBack}>
@@ -88,6 +110,12 @@ export function ReportsPage({ onBack, onReceivables, onOpenCase, canManageStaff 
       </div>
       {period === "custom" && (
         <div className="custom-range">
+          <div className="month-nav">
+            <button type="button" onClick={() => setChipMonth(jalaliMonthStart(addDays(chipMonth, -1)))} disabled={!canPrev}>ماه قبل</button>
+            <span>{monthName.format(chipMonth)}</span>
+            <button type="button" onClick={() => setChipMonth(nextMonth)} disabled={!canNext}>ماه بعد</button>
+          </div>
+          <p className="hint">تا حدود چهارصد روز قبل. روزی که برای «تا روز» انتخاب می‌کنید داخل بازه است.</p>
           <span className="label">از روز</span>
           <div className="day-chips" role="listbox" aria-label="شروع بازه">
             {customDays.map((d) => (
@@ -97,7 +125,7 @@ export function ReportsPage({ onBack, onReceivables, onOpenCase, canManageStaff 
               </button>
             ))}
           </div>
-          <span className="label">تا روز (پایان؛ خودش داخل بازه نیست)</span>
+          <span className="label">تا روز (پایان داخل بازه است)</span>
           <div className="day-chips" role="listbox" aria-label="پایان بازه">
             {customDays.map((d) => (
               <button type="button" key={`t-${d.toISOString()}`} role="option" aria-selected={midnight(customTo).getTime() === d.getTime()}

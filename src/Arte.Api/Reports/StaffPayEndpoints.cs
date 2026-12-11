@@ -11,6 +11,7 @@ namespace Arte.Api.Reports;
 public static class StaffPayEndpoints
 {
     private const long MaxRials = 100_000_000_000;
+    internal const string MonthLockedMessage = "این ماه تأیید شده و قفل است.";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public sealed record BonusInput(Guid MembershipId, long AmountRials, string? Title, int JalaliYear, int JalaliMonth);
@@ -53,6 +54,7 @@ public static class StaffPayEndpoints
         if (!Jalali.ValidMonth(req.JalaliYear, req.JalaliMonth)) errors["jalaliMonth"] = ["ماه شمسی نامعتبر است."];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
         if (await db.Memberships.AnyAsync(m => m.Id == req.MembershipId, ct) is false) return Results.NotFound();
+        if (await RejectIfMonthLocked(db, req.MembershipId, req.JalaliYear, req.JalaliMonth, ct) is { } locked) return locked;
 
         var now = clock.UtcNow;
         var row = new StaffBonus
@@ -81,6 +83,9 @@ public static class StaffPayEndpoints
         if (!Jalali.ValidMonth(year, month)) errors["jalaliMonth"] = ["ماه شمسی نامعتبر است."];
         var reason = CleanReason(req.Reason, errors);
         if (errors.Count > 0) return Results.ValidationProblem(errors);
+        if (await RejectIfMonthLocked(db, row.MembershipId, row.JalaliYear, row.JalaliMonth, ct) is { } locked) return locked;
+        if ((year != row.JalaliYear || month != row.JalaliMonth)
+            && await RejectIfMonthLocked(db, row.MembershipId, year, month, ct) is { } targetLocked) return targetLocked;
 
         var before = BonusSnap(row);
         if (title is not null) row.Title = title;
@@ -101,6 +106,7 @@ public static class StaffPayEndpoints
         var errors = new Dictionary<string, string[]>();
         var reason = CleanReason(req.Reason, errors, required: true);
         if (errors.Count > 0) return Results.ValidationProblem(errors);
+        if (await RejectIfMonthLocked(db, row.MembershipId, row.JalaliYear, row.JalaliMonth, ct) is { } locked) return locked;
 
         var before = BonusSnap(row);
         var now = clock.UtcNow;
@@ -124,6 +130,7 @@ public static class StaffPayEndpoints
 
         var member = await db.Memberships.SingleOrDefaultAsync(m => m.Id == req.MembershipId, ct);
         if (member is null) return Results.NotFound();
+        if (await RejectIfMonthLocked(db, member.Id, req.JalaliYear, req.JalaliMonth, ct) is { } locked) return locked;
         var lossError = await CheckShopLoss(db, member.Id, category!, req.ShopLossId, ct);
         if (lossError is not null) return lossError;
         var cap = await OverCap(db, member, req.JalaliYear, req.JalaliMonth, req.AmountRials, exceptId: null, ct);
@@ -160,6 +167,9 @@ public static class StaffPayEndpoints
         if (req.Note is not null) note = CleanReason(req.Note, errors, required: true);
         var reason = CleanReason(req.Reason, errors);
         if (errors.Count > 0) return Results.ValidationProblem(errors);
+        if (await RejectIfMonthLocked(db, row.MembershipId, row.JalaliYear, row.JalaliMonth, ct) is { } locked) return locked;
+        if ((year != row.JalaliYear || month != row.JalaliMonth)
+            && await RejectIfMonthLocked(db, row.MembershipId, year, month, ct) is { } targetLocked) return targetLocked;
 
         var shopLossId = req.ShopLossId ?? (category == DeductionCategories.LossLinked ? row.ShopLossId : null);
         if (category != DeductionCategories.LossLinked) shopLossId = null;
@@ -191,6 +201,7 @@ public static class StaffPayEndpoints
         var errors = new Dictionary<string, string[]>();
         var reason = CleanReason(req.Reason, errors, required: true);
         if (errors.Count > 0) return Results.ValidationProblem(errors);
+        if (await RejectIfMonthLocked(db, row.MembershipId, row.JalaliYear, row.JalaliMonth, ct) is { } locked) return locked;
 
         var before = DeductionSnap(row);
         var now = clock.UtcNow;
@@ -208,6 +219,8 @@ public static class StaffPayEndpoints
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["jalaliMonth"] = ["ماه شمسی نامعتبر است."] });
         var member = await db.Memberships.SingleOrDefaultAsync(m => m.Id == req.MembershipId, ct);
         if (member is null) return Results.NotFound();
+        if (clock.UtcNow < Jalali.MonthEndUtc(req.JalaliYear, req.JalaliMonth))
+            return Results.Problem(statusCode: 409, title: "تا پایان این ماه نمی‌توان آن را تأیید کرد.");
         if (await db.StaffPaySettlements.AnyAsync(s => s.MembershipId == member.Id && s.JalaliYear == req.JalaliYear && s.JalaliMonth == req.JalaliMonth, ct))
             return Results.Problem(statusCode: 409, title: "این ماه قبلاً تأیید شده است.");
 
@@ -242,6 +255,14 @@ public static class StaffPayEndpoints
         return Results.Created($"/api/v1/reports/staff-pay/settlements/{row.Id}", SettlementSnap(row));
     }
 
+    internal static Task<bool> IsMonthLockedAsync(ArteDbContext db, Guid membershipId, int year, int month, CancellationToken ct) =>
+        db.StaffPaySettlements.AnyAsync(s => s.MembershipId == membershipId && s.JalaliYear == year && s.JalaliMonth == month, ct);
+
+    private static async Task<IResult?> RejectIfMonthLocked(ArteDbContext db, Guid membershipId, int year, int month, CancellationToken ct) =>
+        await IsMonthLockedAsync(db, membershipId, year, month, ct)
+            ? Results.Problem(statusCode: 409, title: MonthLockedMessage)
+            : null;
+
     private static async Task<IResult?> OverCap(ArteDbContext db, Membership member, int year, int month, long amount, Guid? exceptId, CancellationToken ct)
     {
         var income = await StaffPayCalculator.MonthIncomeAsync(db, member, year, month, ct);
@@ -255,6 +276,8 @@ public static class StaffPayEndpoints
 
     private static async Task<IResult?> CheckShopLoss(ArteDbContext db, Guid membershipId, string category, Guid? shopLossId, CancellationToken ct)
     {
+        if (category == DeductionCategories.LossLinked && shopLossId is null)
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["shopLossId"] = ["برای کسر مرتبط با زیان باید یک زیان انتخاب شود."] });
         if (shopLossId is null) return null;
         if (category != DeductionCategories.LossLinked)
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["shopLossId"] = ["اتصال زیان فقط برای کسر مرتبط با زیان است."] });

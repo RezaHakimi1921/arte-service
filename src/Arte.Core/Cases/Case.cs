@@ -158,6 +158,11 @@ public sealed class Case : ITenantOwned, ISoftDeletable
     public DateTimeOffset OpenedAt { get; set; }
     public DateTimeOffset StageEnteredAt { get; set; }
     public DateTimeOffset? ClosedAt { get; set; }
+    /// <summary>
+    /// First time the case was delivered. Stays set if the case is reopened or delivered again,
+    /// so a closed month's sales do not move.
+    /// </summary>
+    public DateTimeOffset? FirstDeliveredAt { get; set; }
     public Guid OpenedBy { get; set; }
 
     public DateTimeOffset? DeletedAt { get; set; }

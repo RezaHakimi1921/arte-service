@@ -2,8 +2,10 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Arte.Core.Cases;
 using Arte.Core.Common;
 using Arte.Core.Data;
+using Arte.Core.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -206,6 +208,7 @@ public sealed class StaffPayReportTests(ArteApiFactory api)
             mobile = ArteApiFactory.NewMobile(), request = "زیان", assigneeId = techId,
         }));
         var caseId = opened.GetProperty("id").GetGuid();
+        var caseNumber = opened.GetProperty("number").GetInt64();
         var openedAt = Tehran(JalaliDay(1404, 10, 5)).AddHours(4).ToUniversalTime();
         await using (var scope = api.Services.CreateAsyncScope())
         {
@@ -214,7 +217,8 @@ public sealed class StaffPayReportTests(ArteApiFactory api)
             Assert.Equal(1, await db.Cases.Where(c => c.Id == caseId).ExecuteUpdateAsync(s => s.SetProperty(c => c.OpenedAt, openedAt)));
         }
 
-        await Json(await owner.PostAsJsonAsync("/api/v1/shop-losses", new { amountRials = 700_000, responsibleUserId = techId, caseId }));
+        // Both losses are recorded now. The case was opened in 1404/10, but the period is CreatedAt.
+        await Json(await owner.PostAsJsonAsync("/api/v1/shop-losses", new { amountRials = 700_000, responsibleUserId = techId, caseId, internalNote = "قطعه" }));
         await Json(await owner.PostAsJsonAsync("/api/v1/shop-losses", new { amountRials = 900_000, responsibleUserId = techId }));
 
         Assert.Equal(HttpStatusCode.NoContent, (await owner.PatchAsJsonAsync($"/api/v1/staff/{techId}", new
@@ -224,16 +228,57 @@ public sealed class StaffPayReportTests(ArteApiFactory api)
 
         var monthStart = Tehran(JalaliDay(1404, 10, 1));
         var historical = StaffRow(await Json(await owner.GetAsync(PayReport(monthStart, Tehran(JalaliDay(1404, 11, 1))))), techId);
-        Assert.Equal(1, historical.GetProperty("shopLossCount").GetInt32());
-        Assert.Equal(700_000, historical.GetProperty("shopLossRials").GetInt64());
-        Assert.Equal(historical.GetProperty("incomeRials").GetInt64(), historical.GetProperty("afterDeductionsRials").GetInt64());
-        Assert.NotEqual(historical.GetProperty("incomeRials").GetInt64() - 700_000, historical.GetProperty("afterDeductionsRials").GetInt64());
+        Assert.Equal(0, historical.GetProperty("shopLossCount").GetInt32());
+        Assert.Equal(0, historical.GetProperty("shopLossRials").GetInt64());
+        Assert.Empty(historical.GetProperty("shopLosses").EnumerateArray());
 
         var nowFrom = DateTimeOffset.UtcNow.AddDays(-1);
         var nowTo = DateTimeOffset.UtcNow.AddDays(1);
         var current = StaffRow(await Json(await owner.GetAsync(PayReport(nowFrom, nowTo))), techId);
-        Assert.Equal(1, current.GetProperty("shopLossCount").GetInt32());
-        Assert.Equal(900_000, current.GetProperty("shopLossRials").GetInt64());
+        Assert.Equal(2, current.GetProperty("shopLossCount").GetInt32());
+        Assert.Equal(1_600_000, current.GetProperty("shopLossRials").GetInt64());
+        Assert.Equal(current.GetProperty("incomeRials").GetInt64(), current.GetProperty("afterDeductionsRials").GetInt64());
+        Assert.NotEqual(current.GetProperty("incomeRials").GetInt64() - 1_600_000, current.GetProperty("afterDeductionsRials").GetInt64());
+        var linked = current.GetProperty("shopLosses").EnumerateArray().Single(l => l.GetProperty("caseId").ValueKind != JsonValueKind.Null);
+        Assert.Equal(caseId, linked.GetProperty("caseId").GetGuid());
+        Assert.Equal(caseNumber, linked.GetProperty("caseNumber").GetInt64());
+        Assert.Equal("قطعه", linked.GetProperty("internalNote").GetString());
+    }
+
+    [Fact]
+    public async Task Loss_linked_deduction_requires_a_shop_loss_and_blocks_deleting_it()
+    {
+        var (owner, _) = await api.NewBusinessAsync();
+        var (other, _) = await api.NewBusinessAsync();
+        var techId = await AddTech(owner);
+        await Json(await owner.PostAsJsonAsync("/api/v1/reports/staff-pay/bonuses", new
+        {
+            membershipId = techId, amountRials = 1_000_000, title = "پاداش ماه", jalaliYear = 1404, jalaliMonth = 8,
+        }));
+
+        var missing = await owner.PostAsJsonAsync("/api/v1/reports/staff-pay/deductions", new
+        {
+            membershipId = techId, amountRials = 100_000, reason = "بابت زیان", category = "loss_linked", jalaliYear = 1404, jalaliMonth = 8,
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+        Assert.Contains("shopLossId", await missing.Content.ReadAsStringAsync());
+
+        var loss = await Json(await owner.PostAsJsonAsync("/api/v1/shop-losses", new { amountRials = 100_000, responsibleUserId = techId, internalNote = "ابزار" }));
+        var lossId = loss.GetProperty("id").GetGuid();
+        var deduction = await Json(await owner.PostAsJsonAsync("/api/v1/reports/staff-pay/deductions", new
+        {
+            membershipId = techId, amountRials = 100_000, reason = "بابت زیان", category = "loss_linked",
+            jalaliYear = 1404, jalaliMonth = 8, shopLossId = lossId,
+        }));
+
+        var blocked = await owner.DeleteAsync($"/api/v1/shop-losses/{lossId}");
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        Assert.Contains("اول کسر مرتبط را باطل کنید.", await blocked.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.NotFound, (await other.DeleteAsync($"/api/v1/shop-losses/{lossId}")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PostAsJsonAsync(
+            $"/api/v1/reports/staff-pay/deductions/{deduction.GetProperty("id").GetGuid()}/void", new { reason = "بخشیده شد" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync($"/api/v1/shop-losses/{lossId}")).StatusCode);
     }
 
     [Fact]
@@ -345,12 +390,14 @@ public sealed class StaffPayReportTests(ArteApiFactory api)
     [Fact]
     public async Task Settlement_snapshots_the_month_once_and_does_not_subtract_shop_loss()
     {
-        var (owner, _) = await api.NewBusinessAsync();
+        var (owner, tenantId) = await api.NewBusinessAsync();
         var techId = await AddTech(owner);
         var today = Jalali.ToTehranDate(DateTimeOffset.UtcNow);
-        var (year, month, _) = Jalali.Parts(today);
+        var (nowYear, nowMonth, _) = Jalali.Parts(today);
+        var year = nowMonth == 1 ? nowYear - 1 : nowYear;
+        var month = nowMonth == 1 ? 12 : nowMonth - 1;
         var monthStart = JalaliDay(year, month, 1);
-        var next = month == 12 ? JalaliDay(year + 1, 1, 1) : JalaliDay(year, month + 1, 1);
+        var next = JalaliDay(nowYear, nowMonth, 1);
         Assert.Equal(HttpStatusCode.NoContent, (await owner.PatchAsJsonAsync($"/api/v1/staff/{techId}", new
         {
             fixedMonthlyRials = 3_000_000, employmentStartedOn = monthStart,
@@ -363,7 +410,20 @@ public sealed class StaffPayReportTests(ArteApiFactory api)
         {
             membershipId = techId, amountRials = 500_000, reason = "بابت تست", category = "advance", jalaliYear = year, jalaliMonth = month,
         }));
-        await Json(await owner.PostAsJsonAsync("/api/v1/shop-losses", new { amountRials = 700_000, responsibleUserId = techId }));
+        var techUserId = (await Json(await owner.GetAsync("/api/v1/staff"))).EnumerateArray()
+            .Single(s => s.GetProperty("id").GetGuid() == techId).GetProperty("userId").GetGuid();
+        var recorded = Tehran(monthStart).AddDays(1).ToUniversalTime();
+        await using (var scope = api.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<TenantContext>().Set(tenantId);
+            var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+            db.ShopLossReports.Add(new ShopLossReport
+            {
+                TenantId = tenantId, AmountRials = 700_000, ResponsibleUserId = techId,
+                CreatedBy = techUserId, CreatedAt = recorded, UpdatedAt = recorded,
+            });
+            await db.SaveChangesAsync();
+        }
 
         var confirmed = await Json(await owner.PostAsJsonAsync("/api/v1/reports/staff-pay/settlements", new
         {
@@ -389,6 +449,77 @@ public sealed class StaffPayReportTests(ArteApiFactory api)
         var earlier = await Json(await owner.GetAsync(PayReport(Tehran(previousStart), Tehran(monthStart))));
         Assert.DoesNotContain(earlier.GetProperty("staff").EnumerateArray(), s =>
             s.GetProperty("membershipId").GetGuid() == techId && s.GetProperty("settlementsInRange").GetArrayLength() > 0);
+    }
+
+    [Fact]
+    public async Task Unfinished_month_cannot_be_confirmed_and_locked_month_blocks_edits()
+    {
+        var (owner, _) = await api.NewBusinessAsync();
+        var techId = await AddTech(owner);
+        var today = Jalali.ToTehranDate(DateTimeOffset.UtcNow);
+        var (year, month, _) = Jalali.Parts(today);
+        var unfinished = await owner.PostAsJsonAsync("/api/v1/reports/staff-pay/settlements", new
+        {
+            membershipId = techId, jalaliYear = year, jalaliMonth = month,
+        });
+        Assert.Equal(HttpStatusCode.Conflict, unfinished.StatusCode);
+        Assert.Contains("تا پایان", await unfinished.Content.ReadAsStringAsync());
+
+        var prevYear = month == 1 ? year - 1 : year;
+        var prevMonth = month == 1 ? 12 : month - 1;
+        var bonus = await Json(await owner.PostAsJsonAsync("/api/v1/reports/staff-pay/bonuses", new
+        {
+            membershipId = techId, amountRials = 100_000, title = "پاداش قفل", jalaliYear = prevYear, jalaliMonth = prevMonth,
+        }));
+        var deduction = await Json(await owner.PostAsJsonAsync("/api/v1/reports/staff-pay/deductions", new
+        {
+            membershipId = techId, amountRials = 10_000, reason = "بابت تست", category = "advance", jalaliYear = prevYear, jalaliMonth = prevMonth,
+        }));
+        await Json(await owner.PostAsJsonAsync("/api/v1/reports/staff-pay/settlements", new
+        {
+            membershipId = techId, jalaliYear = prevYear, jalaliMonth = prevMonth,
+        }));
+
+        async Task AssertLocked(HttpResponseMessage res)
+        {
+            Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
+            Assert.Contains("قفل", await res.Content.ReadAsStringAsync());
+        }
+
+        var bonusId = bonus.GetProperty("id").GetGuid();
+        var deductionId = deduction.GetProperty("id").GetGuid();
+        await AssertLocked(await owner.PostAsJsonAsync($"/api/v1/reports/staff-pay/bonuses/{bonusId}/void", new { reason = "باطل" }));
+        await AssertLocked(await owner.PatchAsJsonAsync($"/api/v1/reports/staff-pay/bonuses/{bonusId}", new { amountRials = 50_000, reason = "تغییر" }));
+        await AssertLocked(await owner.PostAsJsonAsync("/api/v1/reports/staff-pay/bonuses", new
+        {
+            membershipId = techId, amountRials = 1_000, title = "بعد از قفل", jalaliYear = prevYear, jalaliMonth = prevMonth,
+        }));
+        await AssertLocked(await owner.PostAsJsonAsync($"/api/v1/reports/staff-pay/deductions/{deductionId}/void", new { reason = "باطل" }));
+        await AssertLocked(await owner.PostAsJsonAsync("/api/v1/reports/staff-pay/deductions", new
+        {
+            membershipId = techId, amountRials = 1_000, reason = "بعد از قفل", category = "advance", jalaliYear = prevYear, jalaliMonth = prevMonth,
+        }));
+
+        var created = await Json(await owner.PostAsJsonAsync("/api/v1/cases", new
+        {
+            mobile = ArteApiFactory.NewMobile(), request = "ضمانت",
+            newAsset = new { title = "پژو", kind = "car" },
+        }));
+        var caseId = created.GetProperty("id").GetGuid();
+        await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/items",
+            new { kind = "labor", title = "اجرت", unitPriceRials = 100_000, warrantyDays = 30 }));
+        await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/payments", new { amountRials = 100_000, method = "cash" }));
+        await WalkToDelivered(owner, caseId);
+        await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/mark-returned", new { reason = "برگشت تست" }));
+
+        await AssertLocked(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/warranty-pays", new
+        {
+            membershipId = techId, amountRials = 10_000, reason = "ضمانت ماه قفل", jalaliYear = prevYear, jalaliMonth = prevMonth,
+        }));
+        await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/warranty-pays", new
+        {
+            membershipId = techId, amountRials = 10_000, reason = "ضمانت ماه جاری",
+        }));
     }
 
     [Fact]

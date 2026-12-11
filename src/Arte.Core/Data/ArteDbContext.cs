@@ -477,6 +477,7 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
             e.Property(x => x.TrackingCode).HasMaxLength(16);
             e.HasIndex(x => x.TrackingCode).IsUnique().HasFilter("\"TrackingCode\" IS NOT NULL");
             e.HasIndex(x => new { x.TenantId, x.StageId });
+            e.HasIndex(x => new { x.TenantId, x.FirstDeliveredAt });
             e.HasIndex(x => new { x.TenantId, x.AssigneeId });
             e.HasIndex(x => new { x.TenantId, x.CustomerId });
             e.HasIndex(x => new { x.TenantId, x.AssetId });
@@ -522,6 +523,7 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
             e.Ignore(x => x.ExpectedProfitRials);
             e.HasIndex(x => new { x.TenantId, x.CaseId });
             e.HasIndex(x => new { x.TenantId, x.PerformedBy });
+            e.HasIndex(x => new { x.TenantId, x.UsedAt });
             e.HasOne<Case>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Membership>().WithMany().HasForeignKey(x => x.PerformedBy).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.CompensationExcessMode).HasMaxLength(20);
@@ -622,8 +624,10 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
         {
             e.Property(x => x.InternalNote).HasMaxLength(500);
             e.HasIndex(x => new { x.TenantId, x.CaseId });
+            e.HasIndex(x => new { x.TenantId, x.CaseServiceId });
             e.HasIndex(x => new { x.TenantId, x.CreatedAt });
             e.HasOne<Case>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<CaseService>().WithMany().HasForeignKey(x => x.CaseServiceId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Membership>().WithMany().HasForeignKey(x => x.ResponsibleUserId).OnDelete(DeleteBehavior.Restrict);
         });
 

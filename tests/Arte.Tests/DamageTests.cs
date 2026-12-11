@@ -272,4 +272,210 @@ public sealed class DamageTests(ArteApiFactory api)
 
         Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync($"/api/v1/cases/{id}/shop-losses")).StatusCode);
     }
+
+    [Fact]
+    public async Task Shop_loss_case_service_fills_responsible_and_rejects_another_case()
+    {
+        var (owner, _) = await api.NewBusinessAsync();
+        var (other, _) = await api.NewBusinessAsync();
+        await owner.PutAsJsonAsync("/api/v1/settings/business", new { offeredServiceKeys = new[] { "moto.engine", "moto.brakes" } });
+        var performer = (await Json(await owner.PostAsJsonAsync("/api/v1/staff", new { mobile = ArteApiFactory.NewMobile(), role = "technician" }))).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PatchAsJsonAsync($"/api/v1/staff/{performer}", new { displayName = "مهدی" })).StatusCode);
+
+        var (id, _) = await OpenCase(owner);
+        var detail = await Json(await owner.GetAsync($"/api/v1/cases/{id}"));
+        var caseNumber = detail.GetProperty("number").GetInt64();
+        var engine = (await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{id}/services", new { catalogKey = "moto.engine" }))).GetProperty("id").GetGuid();
+        var brakes = (await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{id}/services", new { catalogKey = "moto.brakes" }))).GetProperty("id").GetGuid();
+        await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{id}/services/{engine}/performers", new { membershipId = performer }));
+
+        var created = await Json(await owner.PostAsJsonAsync("/api/v1/shop-losses", new
+        {
+            amountRials = 250_000, internalNote = "زنجیر", caseId = id, caseServiceId = engine,
+        }));
+        Assert.Equal(performer, created.GetProperty("responsibleUserId").GetGuid());
+        Assert.Equal(engine, created.GetProperty("caseServiceId").GetGuid());
+
+        var listed = (await Json(await owner.GetAsync($"/api/v1/cases/{id}/shop-losses"))).EnumerateArray().Single();
+        Assert.Equal("موتور موتورسیکلت", listed.GetProperty("serviceTitle").GetString());
+        Assert.Equal(caseNumber, listed.GetProperty("caseNumber").GetInt64());
+        Assert.Equal("مهدی", listed.GetProperty("responsibleName").GetString());
+
+        var (otherCase, _) = await OpenCase(owner);
+        var wrong = await owner.PostAsJsonAsync("/api/v1/shop-losses", new
+        {
+            amountRials = 100_000, responsibleUserId = performer, caseId = otherCase, caseServiceId = engine,
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
+        Assert.Contains("caseServiceId", await wrong.Content.ReadAsStringAsync());
+
+        var patched = await Json(await owner.PatchAsJsonAsync($"/api/v1/shop-losses/{created.GetProperty("id").GetGuid()}", new { caseServiceId = brakes, responsibleUserId = performer }));
+        Assert.Equal(brakes, patched.GetProperty("caseServiceId").GetGuid());
+        Assert.Equal("ترمز موتور", (await Json(await owner.GetAsync($"/api/v1/cases/{id}/shop-losses")))[0].GetProperty("serviceTitle").GetString());
+
+        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync($"/api/v1/cases/{id}/shop-losses")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PatchAsJsonAsync($"/api/v1/shop-losses/{created.GetProperty("id").GetGuid()}", new { amountRials = 1 })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Removing_compensation_item_soft_deletes_its_shop_loss_and_restore_brings_it_back()
+    {
+        var (owner, _) = await api.NewBusinessAsync();
+        var (id, itemId, lossId) = await AddShopLossPart(owner, price: 900_000, credit: 500_000);
+
+        Assert.Equal(HttpStatusCode.OK, (await owner.DeleteAsync($"/api/v1/cases/{id}/items/{itemId}")).StatusCode);
+        Assert.Empty((await Json(await owner.GetAsync($"/api/v1/cases/{id}/shop-losses"))).EnumerateArray());
+
+        await Json(await owner.PostAsync($"/api/v1/cases/{id}/items/{itemId}/restore", null));
+        var restored = await Json(await owner.GetAsync($"/api/v1/cases/{id}/shop-losses"));
+        Assert.Equal(lossId, restored.EnumerateArray().Single().GetProperty("id").GetGuid());
+    }
+
+    [Fact]
+    public async Task Cancelling_service_soft_deletes_the_compensation_shop_loss()
+    {
+        var (owner, _) = await api.NewBusinessAsync();
+        await owner.PutAsJsonAsync("/api/v1/settings/business", new { offeredServiceKeys = new[] { "moto.engine" } });
+        var (id, _) = await OpenCase(owner);
+        var svcId = (await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{id}/services", new { catalogKey = "moto.engine" }))).GetProperty("id").GetGuid();
+        var (_, _, lossId) = await AddShopLossPart(owner, price: 900_000, credit: 500_000, caseId: id, caseServiceId: svcId);
+        Assert.Equal(lossId, (await Json(await owner.GetAsync($"/api/v1/cases/{id}/shop-losses")))[0].GetProperty("id").GetGuid());
+
+        await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{id}/services/{svcId}/status",
+            new { status = "cancelled", reason = "لغو تست", itemsAction = "remove" }));
+        Assert.Empty((await Json(await owner.GetAsync($"/api/v1/cases/{id}/shop-losses"))).EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Marking_compensation_part_needed_soft_deletes_shop_loss_until_used_again()
+    {
+        var (owner, _) = await api.NewBusinessAsync();
+        var (id, itemId, lossId) = await AddShopLossPart(owner, price: 900_000, credit: 500_000);
+
+        await Json(await owner.PatchAsJsonAsync($"/api/v1/cases/{id}/items/{itemId}", new { status = "needed" }));
+        Assert.Empty((await Json(await owner.GetAsync($"/api/v1/cases/{id}/shop-losses"))).EnumerateArray());
+
+        await Json(await owner.PatchAsJsonAsync($"/api/v1/cases/{id}/items/{itemId}",
+            new { status = "used", compensationExcessMode = "shop_loss" }));
+        Assert.Equal(lossId, (await Json(await owner.GetAsync($"/api/v1/cases/{id}/shop-losses")))[0].GetProperty("id").GetGuid());
+    }
+
+    [Fact]
+    public async Task Restore_rejects_when_another_item_already_spent_the_damage_credit()
+    {
+        var (owner, _) = await api.NewBusinessAsync();
+        var (id, _) = await OpenCase(owner);
+        var damageId = (await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{id}/customer-damages", new { amountRials = 1_000_000 }))).GetProperty("id").GetGuid();
+        var first = await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{id}/items", new
+        {
+            kind = "part", title = "قطعه الف", unitPriceRials = 1_000_000, status = "used", customerDamageId = damageId,
+        }));
+        var itemA = first.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("title").GetString() == "قطعه الف").GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK, (await owner.DeleteAsync($"/api/v1/cases/{id}/items/{itemA}")).StatusCode);
+
+        await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{id}/items", new
+        {
+            kind = "part", title = "قطعه ب", unitPriceRials = 1_000_000, status = "used", customerDamageId = damageId,
+        }));
+        var blocked = await owner.PostAsync($"/api/v1/cases/{id}/items/{itemA}/restore", null);
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        Assert.Contains("ماندهٔ بستانکاری", await blocked.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Restore_allows_shop_loss_excess_and_a_customer_purchase_whose_credit_still_fits()
+    {
+        var (owner, _) = await api.NewBusinessAsync();
+        var (id, shopItem, _) = await AddShopLossPart(owner, price: 900_000, credit: 500_000);
+        Assert.Equal(HttpStatusCode.OK, (await owner.DeleteAsync($"/api/v1/cases/{id}/items/{shopItem}")).StatusCode);
+        await Json(await owner.PostAsync($"/api/v1/cases/{id}/items/{shopItem}/restore", null));
+
+        var (other, _) = await api.NewBusinessAsync();
+        var (otherId, _) = await OpenCase(other);
+        var damageId = (await Json(await other.PostAsJsonAsync($"/api/v1/cases/{otherId}/customer-damages", new { amountRials = 500_000 }))).GetProperty("id").GetGuid();
+        var billing = await Json(await other.PostAsJsonAsync($"/api/v1/cases/{otherId}/items", new
+        {
+            kind = "part", title = "خرید مشتری", unitPriceRials = 900_000, status = "used",
+            customerDamageId = damageId, compensationExcessMode = "customer_purchase",
+        }));
+        var itemId = billing.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("title").GetString() == "خرید مشتری").GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK, (await other.DeleteAsync($"/api/v1/cases/{otherId}/items/{itemId}")).StatusCode);
+        await Json(await other.PostAsync($"/api/v1/cases/{otherId}/items/{itemId}/restore", null));
+    }
+
+    [Fact]
+    public async Task Void_damage_is_blocked_while_a_compensation_item_is_linked()
+    {
+        var (owner, _) = await api.NewBusinessAsync();
+        var (id, _) = await OpenCase(owner);
+        var damageId = (await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{id}/customer-damages", new { amountRials = 1_000_000 }))).GetProperty("id").GetGuid();
+        var billing = await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{id}/items", new
+        {
+            kind = "part", title = "جبرانی", unitPriceRials = 1_000_000, status = "used", customerDamageId = damageId,
+        }));
+        var itemId = billing.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("title").GetString() == "جبرانی").GetProperty("id").GetGuid();
+
+        var blocked = await owner.PostAsJsonAsync($"/api/v1/cases/{id}/customer-damages/{damageId}/void", new { reason = "اشتباه" });
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        Assert.Contains("تا قطعهٔ جبرانی وصل است ابطال خسارت ممکن نیست.", await blocked.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.OK, (await owner.DeleteAsync($"/api/v1/cases/{id}/items/{itemId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await owner.PostAsJsonAsync($"/api/v1/cases/{id}/customer-damages/{damageId}/void", new { reason = "اشتباه" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Compensation_shop_loss_responsible_follows_performer_then_assignee()
+    {
+        var (owner, _) = await api.NewBusinessAsync();
+        await owner.PutAsJsonAsync("/api/v1/settings/business", new { offeredServiceKeys = new[] { "moto.engine" } });
+        var assignee = (await Json(await owner.PostAsJsonAsync("/api/v1/staff", new { mobile = ArteApiFactory.NewMobile(), role = "technician" }))).GetProperty("id").GetGuid();
+        var performer = (await Json(await owner.PostAsJsonAsync("/api/v1/staff", new { mobile = ArteApiFactory.NewMobile(), role = "technician" }))).GetProperty("id").GetGuid();
+
+        var withService = (await Json(await owner.PostAsJsonAsync("/api/v1/cases", new
+        {
+            mobile = ArteApiFactory.NewMobile(), customerName = "خسارت", request = "تست", assigneeId = assignee,
+            newAsset = new { title = "هوندا", kind = "motorcycle" },
+        }))).GetProperty("id").GetGuid();
+        var svcId = (await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{withService}/services", new { catalogKey = "moto.engine" }))).GetProperty("id").GetGuid();
+        await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{withService}/services/{svcId}/performers", new { membershipId = performer }));
+        var (_, _, lossOnService) = await AddShopLossPart(owner, 900_000, 500_000, withService, svcId);
+        var serviceLoss = (await Json(await owner.GetAsync($"/api/v1/cases/{withService}/shop-losses"))).EnumerateArray().Single(l => l.GetProperty("id").GetGuid() == lossOnService);
+        Assert.Equal(performer, serviceLoss.GetProperty("responsibleUserId").GetGuid());
+        Assert.Equal(svcId, serviceLoss.GetProperty("caseServiceId").GetGuid());
+
+        var assigned = (await Json(await owner.PostAsJsonAsync("/api/v1/cases", new
+        {
+            mobile = ArteApiFactory.NewMobile(), customerName = "خسارت", request = "تست", assigneeId = assignee,
+            newAsset = new { title = "هوندا", kind = "motorcycle" },
+        }))).GetProperty("id").GetGuid();
+        await AddShopLossPart(owner, 900_000, 500_000, assigned, null);
+        Assert.Equal(assignee, (await Json(await owner.GetAsync($"/api/v1/cases/{assigned}/shop-losses")))[0].GetProperty("responsibleUserId").GetGuid());
+        Assert.Equal(JsonValueKind.Null, (await Json(await owner.GetAsync($"/api/v1/cases/{assigned}/shop-losses")))[0].GetProperty("caseServiceId").ValueKind);
+
+        var plain = (await Json(await owner.PostAsJsonAsync("/api/v1/cases", new
+        {
+            mobile = ArteApiFactory.NewMobile(), customerName = "خسارت", request = "تست",
+            newAsset = new { title = "هوندا", kind = "motorcycle" },
+        }))).GetProperty("id").GetGuid();
+        await AddShopLossPart(owner, 900_000, 500_000, plain, null);
+        var ownerId = (await Json(await owner.GetAsync("/api/v1/staff"))).EnumerateArray()
+            .Single(s => s.GetProperty("role").GetString() == "owner").GetProperty("id").GetGuid();
+        Assert.Equal(ownerId, (await Json(await owner.GetAsync($"/api/v1/cases/{plain}/shop-losses")))[0].GetProperty("responsibleUserId").GetGuid());
+    }
+
+    private static async Task<(Guid CaseId, Guid ItemId, Guid LossId)> AddShopLossPart(
+        HttpClient owner, long price, long credit, Guid? caseId = null, Guid? caseServiceId = null)
+    {
+        var id = caseId ?? (await OpenCase(owner)).Id;
+        var damageId = (await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{id}/customer-damages", new { amountRials = credit }))).GetProperty("id").GetGuid();
+        var billing = await Json(await owner.PostAsJsonAsync($"/api/v1/cases/{id}/items", new
+        {
+            kind = "part", title = "قطعه جبرانی", unitPriceRials = price, status = "used",
+            customerDamageId = damageId, compensationExcessMode = "shop_loss", caseServiceId,
+        }));
+        var itemId = billing.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("title").GetString() == "قطعه جبرانی").GetProperty("id").GetGuid();
+        var lossId = (await Json(await owner.GetAsync($"/api/v1/cases/{id}/shop-losses")))[0].GetProperty("id").GetGuid();
+        return (id, itemId, lossId);
+    }
 }

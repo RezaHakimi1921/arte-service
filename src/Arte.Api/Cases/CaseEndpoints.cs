@@ -794,6 +794,8 @@ public static class CaseEndpoints
         if (to.IsTerminal) c.ClosedAt = now;
         if (to.Key == "delivered")
         {
+            // Reopen and a later delivery must not move the first delivery (report months stay put).
+            if (c.FirstDeliveredAt is null) c.FirstDeliveredAt = now;
             c.CustodyStatus = CustodyStatuses.WithCustomer;
             AddEvent(db, c, CaseEventTypes.Delivered, userId, now, new { c.OdometerKm });
             await surveys.ScheduleOnDeliveryAsync(c, ct);
@@ -866,6 +868,9 @@ public static class CaseEndpoints
     {
         var c = await db.Cases.SingleOrDefaultAsync(x => x.Id == id, ct);
         if (c is null) return Results.NotFound();
+        if (await db.CaseCommissionGrants.AnyAsync(g => g.CaseId == c.Id, ct)
+            || await db.CaseServiceWageGrants.AnyAsync(g => g.CaseId == c.Id, ct))
+            return Results.Problem(statusCode: 409, title: "این پرونده دستمزد دارد و حذف نمی‌شود.");
         await surveys.CancelUnsentAsync(c.Id, ct);
         var now = clock.UtcNow;
         c.DeletedAt = now;
