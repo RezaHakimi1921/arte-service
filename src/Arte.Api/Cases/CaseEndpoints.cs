@@ -92,6 +92,7 @@ public static class CaseEndpoints
     // ───────── queries ─────────
 
     private static async Task<IResult> ListAsync(string? category, bool? all, bool? mine, string? q, int? page,
+        Guid? customerId, Guid? assetId, bool? credit,
         RequestUser me, ArteDbContext db, CancellationToken ct)
     {
         var m = me.RequiredMembership;
@@ -109,6 +110,9 @@ public static class CaseEndpoints
             join mem in db.Memberships on c.AssigneeId equals mem.Id into mj
             from mem in mj.DefaultIfEmpty()
             select new { c, s, cu, a, AssigneeName = mem == null ? null : mem.DisplayName ?? mem.User!.Mobile };
+
+        if (customerId is { } cid) rows = rows.Where(r => r.c.CustomerId == cid);
+        if (assetId is { } aid) rows = rows.Where(r => r.c.AssetId == aid);
 
         if (!string.IsNullOrEmpty(category))
         {
@@ -143,10 +147,28 @@ public static class CaseEndpoints
             }
         }
 
+        // نسیه only: delivered with positive balance, filtered before pagination (doc 51).
+        if (credit == true) rows = rows.Where(r => r.s.Key == "delivered");
+
         var p = Math.Clamp(page ?? 1, 1, 1000);
-        var items = await rows
-            .OrderBy(r => r.s.IsTerminal).ThenByDescending(r => r.c.OpenedAt)
-            .Skip((p - 1) * 30).Take(30)
+        List<Guid>? creditPageIds = null;
+        if (credit == true)
+        {
+            var candidateIds = await rows
+                .OrderByDescending(r => r.c.OpenedAt).ThenByDescending(r => r.c.Id)
+                .Select(r => r.c.Id)
+                .ToListAsync(ct);
+            var creditBalances = await BillingEndpoints.Balances(db, candidateIds, ct);
+            creditPageIds = candidateIds
+                .Where(id => creditBalances.GetValueOrDefault(id) > 0)
+                .Skip((p - 1) * 30).Take(30)
+                .ToList();
+            rows = rows.Where(r => creditPageIds.Contains(r.c.Id));
+        }
+
+        var ordered = rows.OrderBy(r => r.s.IsTerminal).ThenByDescending(r => r.c.OpenedAt).ThenByDescending(r => r.c.Id);
+        var pageQuery = creditPageIds is null ? ordered.Skip((p - 1) * 30).Take(30) : ordered;
+        var items = await pageQuery
             .Select(r => new
             {
                 r.c.Id, r.c.Number,
@@ -161,6 +183,11 @@ public static class CaseEndpoints
                     .Select(e => new { e.Type, e.OccurredAt, e.Data }).FirstOrDefault(),
             })
             .ToListAsync(ct);
+        if (creditPageIds is { Count: > 0 })
+        {
+            var rank = creditPageIds.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i);
+            items = items.OrderBy(i => rank.GetValueOrDefault(i.Id, int.MaxValue)).ToList();
+        }
         var now = DateTimeOffset.UtcNow;
         var money = await BillingEndpoints.Totals(db, items.Select(i => i.Id).ToList(), ct);
         var caseIds = items.Select(i => i.Id).ToList();

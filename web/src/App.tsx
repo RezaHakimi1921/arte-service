@@ -21,7 +21,7 @@ import { VideoTrashPage, WorkshopListsPage } from "./workshop";
 import { FinancePage } from "./finance";
 import { AccountPage, AppearancePage, BusinessPage, ChecklistBindingsPage, CustomerPage, IntakeRulesPage, ROLE_NAMES, ServicesProfilePage, SettingsHome, SmsCreditPage, StaffPage, type SettingsPage } from "./settings";
 import { CatalogView, ReceivablesView } from "./billing";
-import { Customers } from "./customers";
+import { Customers, type CustomerProfileState } from "./customers";
 import { Skeleton } from "./design";
 
 type Me = {
@@ -270,6 +270,7 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
   const [caseFilter, setCaseFilter] = useState<CaseFilter>({});
   const [undoCase, setUndoCase] = useState<{ id: string; number: number } | null>(null);
   const [morePage, setMorePage] = useState<SettingsPage | null>(null);
+  const [customerProfile, setCustomerProfile] = useState<CustomerProfileState | null>(null);
   const can = (p: string) => me.business!.permissions.includes(p);
   const canIntake = (can("cases.create") || can("cases.intake")) && (me.openMode || me.business!.license.state !== "expired");
   const { notify } = useFeedback();
@@ -365,6 +366,7 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
     setSurveyCase(null);
     setNewCase(false);
     setMorePage(null);
+    if (next !== "customers") setCustomerProfile(null);
   }
   function openCases(filter: CaseFilter) {
     setCaseFilter(filter);
@@ -398,7 +400,7 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
     { id: "settings", label: "تنظیمات", icon: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z", go: () => go("settings") },
   ];
   // Home and the case list use the full width on a desktop; forms and the case page stay narrow and readable.
-  const wide = (tab === "home" && !caseId && !newCase) || (tab === "cases" && !caseId && !newCase) || tab === "customers";
+  const wide = (tab === "home" && !caseId && !newCase) || (tab === "cases" && !caseId && !newCase) || (tab === "customers" && !caseId);
 
   let page;
   if (tab === "cases" && newCase)
@@ -409,7 +411,13 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
   else if (tab === "cases")
     page = <CasesView key={JSON.stringify(caseFilter)} initialFilter={caseFilter} onOpen={setCaseId} onNewCase={startNewCase} canCreate={canIntake}
       draft={hasDraft(`${me.id}:${me.business!.tenantId}`)} onDraft={startNewCase} />;
-  else if (tab === "customers") page = <Customers canEdit={can("cases.create")} onNewCase={canIntake ? startIntakeFor : undefined} />;
+  else if (tab === "customers" && caseId)
+    page = <CaseDetail key={caseId} id={caseId} offeredServiceKeys={me.business!.offeredServiceKeys} focusSurvey={false}
+      onBack={() => setCaseId(null)}
+      onDeleted={(number) => { setUndoCase({ id: caseId, number }); setCaseId(null); }} />;
+  else if (tab === "customers")
+    page = <Customers canEdit={can("cases.create")} onNewCase={canIntake ? startIntakeFor : undefined}
+      profile={customerProfile} onProfileChange={setCustomerProfile} onOpenCase={setCaseId} />;
   else if (tab === "settings") {
     const back = () => setMorePage(null);
     if (morePage === "receivables") page = <ReceivablesView onBack={() => setMorePage("reports")} onOpenCase={(id) => { setTab("cases"); setCaseId(id); }} />;

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Arte.Api.Billing;
 using Arte.Api.Security;
 using Arte.Core.Common;
 using Arte.Core.Customers;
@@ -30,31 +31,49 @@ public static class CustomerEndpoints
             {
                 if (term.Length > 60) return Results.ValidationProblem(new Dictionary<string, string[]> { ["q"] = ["عبارت جستجو طولانی است."] });
                 var digits = Digits(term);
-                if (digits.Length >= 3 && digits.Length == term.Count(c => !char.IsWhiteSpace(c) && c != '-'))
+                var digitLike = digits.Length >= 3 && digits.Length == term.Count(c => !char.IsWhiteSpace(c) && c != '-');
+                var like = $"%{EscapeLike(term)}%";
+                if (digitLike)
                 {
                     var needle = digits.StartsWith("98") ? digits[2..] : digits;
-                    query = query.Where(c => c.Mobile.Contains(needle));
+                    // Moto plate 123-45678 looks numeric — search mobile OR plate (with/without dashes).
+                    query = query.Where(c => c.Mobile.Contains(needle)
+                        || c.Assets.Any(a => a.Identifier != null
+                            && (a.Identifier.Contains(term)
+                                || a.Identifier.Replace("-", "").Contains(needle))));
                 }
                 else
-                    query = query.Where(c => c.FullName != null && EF.Functions.ILike(c.FullName, $"%{EscapeLike(term)}%", "\\"));
+                {
+                    query = query.Where(c =>
+                        (c.FullName != null && EF.Functions.ILike(c.FullName, like, "\\"))
+                        || c.Assets.Any(a => a.Identifier != null && EF.Functions.ILike(a.Identifier, like, "\\")));
+                }
             }
 
             var p = Math.Clamp(page ?? 1, 1, 1000);
             var items = await query
-                .OrderByDescending(c => c.UpdatedAt)
-                .Skip((p - 1) * 30).Take(30)
                 .Select(c => new
                 {
-                    c.Id, c.Mobile, c.FullName,
+                    c.Id, c.Mobile, c.FullName, c.CreatedAt,
                     AssetCount = c.Assets.Count,
                     VehicleTitle = c.Assets.OrderByDescending(a => a.CreatedAt).Select(a => a.Title).FirstOrDefault(),
+                    LastVisitAt = db.Cases.Where(k => k.CustomerId == c.Id && !k.IsSample)
+                        .Max(k => (DateTimeOffset?)k.OpenedAt),
                 })
+                .OrderByDescending(c => c.LastVisitAt ?? c.CreatedAt)
+                .ThenByDescending(c => c.Id)
+                .Skip((p - 1) * 30).Take(30)
                 .ToListAsync(ct);
             var stats = await StatsFor(db, items.Select(c => c.Id).ToList(), ct);
             return Results.Ok(items.Select(c =>
             {
                 var s = stats[c.Id];
-                return new { c.Id, c.Mobile, c.FullName, c.AssetCount, c.VehicleTitle, s.VisitCount, s.ValueRials };
+                return new
+                {
+                    c.Id, c.Mobile, c.FullName, c.AssetCount, c.VehicleTitle,
+                    s.VisitCount, s.ValueRials, DebtRials = s.DebtRials,
+                    LastVisitAt = s.LastVisitAt ?? c.LastVisitAt,
+                };
             }));
         });
 
@@ -131,10 +150,24 @@ public static class CustomerEndpoints
         });
 
         // Soft delete: the customer and their motorcycles disappear from lists and search, and can be restored from the trash.
-        write.MapDelete("/customers/{id:guid}", async (Guid id, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct) =>
+        write.MapDelete("/customers/{id:guid}", async (Guid id, bool? force, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct) =>
         {
             var c = await db.Customers.Include(x => x.Assets).SingleOrDefaultAsync(x => x.Id == id, ct);
             if (c is null) return Results.NotFound();
+
+            var hasOpen = await db.Cases.AsNoTracking()
+                .AnyAsync(k => k.CustomerId == id && !k.IsSample
+                    && db.Stages.Any(s => s.Id == k.StageId && !s.IsTerminal), ct);
+            if (hasOpen)
+                return Results.Problem(statusCode: 409, title: "اول پرونده‌های باز را تحویل یا لغو کنید.",
+                    extensions: new Dictionary<string, object?> { ["code"] = "has_open_cases" });
+
+            var debt = await DebtFor(db, [id], ct);
+            var debtRials = debt.GetValueOrDefault(id);
+            if (debtRials > 0 && force != true)
+                return Results.Problem(statusCode: 409, title: "این مشتری بدهی دارد.",
+                    extensions: new Dictionary<string, object?> { ["code"] = "has_debt", ["debtRials"] = debtRials });
+
             var now = clock.UtcNow;
             c.DeletedAt = now;
             c.DeletedBy = me.RequiredUserId;
@@ -266,8 +299,8 @@ public static class CustomerEndpoints
         return errors;
     }
 
-    /// <summary>Visits are real cases. Value is money actually paid, in rials. Sample data is left out.</summary>
-    private sealed record CustomerStats(int VisitCount, long ValueRials, DateTimeOffset? LastVisitAt);
+    /// <summary>Visits are real cases. Value is money actually paid, in rials. Debt is نسیه on delivered cases. Sample data is left out.</summary>
+    private sealed record CustomerStats(int VisitCount, long ValueRials, long DebtRials, DateTimeOffset? LastVisitAt);
 
     private static async Task<Dictionary<Guid, CustomerStats>> StatsFor(ArteDbContext db, IReadOnlyCollection<Guid> ids, CancellationToken ct)
     {
@@ -282,14 +315,32 @@ public static class CustomerEndpoints
             .GroupBy(p => p.CustomerId)
             .Select(g => new { Id = g.Key, Sum = g.Sum(p => p.AmountRials) })
             .ToListAsync(ct);
+        var debtMap = await DebtFor(db, ids, ct);
         var visitMap = visits.ToDictionary(v => v.Id);
         var payMap = paid.ToDictionary(p => p.Id, p => p.Sum);
         return ids.ToDictionary(id => id, id =>
         {
             visitMap.TryGetValue(id, out var v);
             payMap.TryGetValue(id, out var money);
-            return new CustomerStats(v?.Count ?? 0, money, v?.Last);
+            return new CustomerStats(v?.Count ?? 0, money, debtMap.GetValueOrDefault(id), v?.Last);
         });
+    }
+
+    /// <summary>Same definition as receivables: positive CaseMoney balance on delivered, non-sample cases.</summary>
+    private static async Task<Dictionary<Guid, long>> DebtFor(ArteDbContext db, IReadOnlyCollection<Guid> customerIds, CancellationToken ct)
+    {
+        if (customerIds.Count == 0) return [];
+        var delivered = await (
+            from k in db.Cases.AsNoTracking()
+            where customerIds.Contains(k.CustomerId) && !k.IsSample
+            join s in db.Stages on k.StageId equals s.Id
+            where s.Key == "delivered"
+            select new { k.Id, k.CustomerId }
+        ).ToListAsync(ct);
+        var balances = await BillingEndpoints.Balances(db, delivered.Select(d => d.Id).ToList(), ct);
+        return customerIds.ToDictionary(
+            id => id,
+            id => delivered.Where(d => d.CustomerId == id).Sum(d => Math.Max(0L, balances.GetValueOrDefault(d.Id))));
     }
 
     private static object ToView(Customer c, CustomerStats? stats = null) => new
@@ -297,6 +348,7 @@ public static class CustomerEndpoints
         c.Id, c.Mobile, c.FullName, c.Notes, c.CreatedAt,
         VisitCount = stats?.VisitCount ?? 0,
         ValueRials = stats?.ValueRials ?? 0L,
+        DebtRials = stats?.DebtRials ?? 0L,
         LastVisitAt = stats?.LastVisitAt,
         Assets = c.Assets.OrderBy(a => a.CreatedAt).Select(AssetView),
     };
