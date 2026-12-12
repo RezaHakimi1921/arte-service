@@ -32,6 +32,13 @@ public static class Jalali
         return new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TehranOffset).ToUniversalTime();
     }
 
+    /// <summary>UTC start of the Jalali month that contains <paramref name="utcNow"/> in Tehran.</summary>
+    public static DateTimeOffset CurrentMonthStartUtc(DateTimeOffset utcNow)
+    {
+        var (year, month, _) = Parts(ToTehranDate(utcNow));
+        return MonthStartUtc(year, month);
+    }
+
     public static DateTimeOffset MonthEndUtc(int year, int month)
     {
         var nextMonth = month == 12 ? 1 : month + 1;

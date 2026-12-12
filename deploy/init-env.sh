@@ -35,6 +35,12 @@ BUGSINK_SECRET_KEY=$(openssl rand -hex 40)
 BUGSINK_ADMIN=admin@artepersia.com:$(openssl rand -hex 12)
 # Filled after creating the project in Bugsink (see CLAUDE.md, Server notes).
 SENTRY_DSN=
+# ArteGroups monitoring API (docs/52–53). Value is not printed.
+MONITORING_TOKEN=$(openssl rand -hex 32)
+MONITORING_ENVIRONMENT=production
+MONITORING_ALLOWED_IPS=
+MONITORING_RATE_LIMIT_PER_MINUTE=60
 ENV
 echo "Wrote $(pwd)/.env (mode 600)."
 echo "Signup invite code: $(grep SIGNUP_INVITE_CODE .env | cut -d= -f2)"
+echo "MONITORING_TOKEN was generated (not shown). Copy it into ArteGroups deploy/.env when wiring the panel."
