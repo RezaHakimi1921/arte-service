@@ -167,7 +167,15 @@ builder.Services.AddRateLimiter(o =>
         {
             PermitLimit = config.GetValue("RateLimits:SessionPerMinute", 60), Window = TimeSpan.FromMinutes(1),
         }));
+    o.AddPolicy("monitoring", http =>
+        RateLimitPartition.GetFixedWindowLimiter(ClientIp(http), _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = config.GetValue("Monitoring:RateLimitPerMinute",
+                config.GetValue("RateLimits:MonitoringPerMinute", 60)),
+            Window = TimeSpan.FromMinutes(1),
+        }));
 });
+builder.Services.AddScoped<Arte.Api.Monitoring.MonitoringSummaryService>();
 
 // The API is only reachable through the reverse proxy on the internal Docker network.
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
@@ -221,6 +229,7 @@ app.UseMiddleware<Arte.Api.Licensing.LicenseEnforcementMiddleware>();
 app.UseAuthorization();
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" })).DisableRateLimiting();
+Arte.Api.Monitoring.MonitoringEndpoints.MapMonitoring(app);
 app.MapAuth();
 app.MapOpenMode();
 app.MapAccount();

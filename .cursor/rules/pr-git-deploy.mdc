@@ -1,0 +1,19 @@
+---
+description: کار فقط از طریق PR؛ deploy توسط مالک از Git — بدون deploy مستقیم agent
+alwaysApply: true
+---
+
+# گردش کار Git / PR / Deploy
+
+## الزام
+
+1. **هر تغییر معنادار باید به صورت Pull Request** روی remote برود (نه push مستقیم به `main` مگر مالک صریحاً بگوید).
+2. **Deploy production را agent انجام ندهد.** مالک خودش از Git (merge PR + `ship.sh`/pipeline روی سرور) deploy می‌کند.
+3. Agent **نباید** با SSH/SCP مستقیم روی production کد را عوض کند یا stack را rebuild کند — مگر مالک در همان پیام صریحاً «deploy کن / روی سرور بزن» بگوید.
+4. خروجی کار agent: branch + commit + **PR URL** + خلاصهٔ تست محلی.
+5. Secret و `.env` را در chat/PR commit نکن.
+6. اتصال به ArteGroups هم از همین مسیر PR می‌گذرد.
+
+## استثنا
+
+فقط وقتی مالک صریحاً دستور deploy/SSH/production بدهد.

@@ -67,6 +67,11 @@ services:
       Sms__IranPayamak__Templates__survey_request: ${IRANPAYAMAK_SURVEY:-}
       Platform__SupportPhone: ${SUPPORT_PHONE:-}
       Sentry__Dsn: ${SENTRY_DSN:-}
+      # ArteGroups panel (docs/52–53). Empty = endpoint always 401 until set on the server.
+      Monitoring__Token: ${MONITORING_TOKEN:-}
+      Monitoring__Environment: ${MONITORING_ENVIRONMENT:-production}
+      Monitoring__AllowedIps: ${MONITORING_ALLOWED_IPS:-}
+      Monitoring__RateLimitPerMinute: ${MONITORING_RATE_LIMIT_PER_MINUTE:-60}
     # "egress" is the only route out (to the SMS provider); the database stays on the internal-only network.
     # Unique alias: the web container also sits on the edge network, where plain "api"
     # resolves to the PersonalWallet API.

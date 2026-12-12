@@ -17,6 +17,7 @@ namespace Arte.Tests;
 public class ArteApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     public const string InviteCode = "test-invite-code";
+    public const string MonitoringToken = "test-monitoring-token-artegroups";
 
     private PostgreSqlContainer? _pg;
     private string _connectionString = Environment.GetEnvironmentVariable("ARTE_TEST_DB") ?? "";
@@ -61,6 +62,10 @@ public class ArteApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Surveys:SenderEnabled", "false");
         builder.UseSetting("Sms:OutboundDispatcherEnabled", "false");
         builder.UseSetting("Storage:VideoTrashEnabled", "false");
+        // ArteGroups monitoring API (docs/52–53); production token comes from env, not this value.
+        builder.UseSetting("Monitoring:Token", MonitoringToken);
+        builder.UseSetting("Monitoring:Environment", "testing");
+        builder.UseSetting("Monitoring:RateLimitPerMinute", "100000");
         Configure(builder);
     }
 
