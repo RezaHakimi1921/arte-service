@@ -98,16 +98,29 @@ public sealed class MonitoringSummaryTests(ArteApiFactory api)
             .Single(m => m.GetProperty("id").GetString() == "users_total").GetProperty("value").GetInt64();
 
         var mobile = ArteApiFactory.NewMobile();
-        var (client, tenant1) = await api.NewBusinessAsync(mobile);
-        // Second branch for the same person → still one User row.
-        var res = await client.PostAsJsonAsync("/api/v1/tenants", new
+        var (_, firstTenant) = await api.NewBusinessAsync(mobile);
+
+        // Owners cannot POST /tenants again; second branch is created by platform admin.
+        var adminMobile = ArteApiFactory.NewMobile();
+        var (admin, _) = await api.LoginAsync(adminMobile);
+        await using (var scope = api.Services.CreateAsyncScope())
         {
-            name = "شعبه دوم",
-            ownerName = "مالک تست",
-            serviceKeys = new[] { "moto.periodic", "moto.brakes", "moto.engine" },
+            var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+            await db.Users.Where(u => u.Mobile == adminMobile)
+                .ExecuteUpdateAsync(s => s.SetProperty(u => u.IsPlatformAdmin, true));
+        }
+
+        var branchRes = await admin.PostAsJsonAsync("/api/v1/admin/branches", new
+        {
+            name = "شعبه دوم پایش",
+            newBrandName = "برند پایش",
+            ownerMobile = mobile,
+            businessType = "motorcycle_repair",
+            copyFromId = firstTenant,
         });
-        res.EnsureSuccessStatusCode();
-        Assert.NotEqual(tenant1, (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+        Assert.True(branchRes.IsSuccessStatusCode, await branchRes.Content.ReadAsStringAsync());
+        var secondTenant = (await branchRes.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.NotEqual(firstTenant, secondTenant);
 
         await using (var scope = api.Services.CreateAsyncScope())
         {
@@ -128,7 +141,9 @@ public sealed class MonitoringSummaryTests(ArteApiFactory api)
         var after = await ReadJson(await MonitoringClient().GetAsync("/api/v1/monitoring/summary"));
         var usersAfter = after.GetProperty("metrics").EnumerateArray()
             .Single(m => m.GetProperty("id").GetString() == "users_total").GetProperty("value").GetInt64();
-        Assert.Equal(usersBefore + 1, usersAfter);
+        // Owner (+1) and platform-admin login (+1). Second branch does not add another User.
+        // Sample/open-mode mobile is seeded but excluded from users_total.
+        Assert.Equal(usersBefore + 2, usersAfter);
     }
 
     [Fact]
