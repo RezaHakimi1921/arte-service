@@ -4,6 +4,7 @@ import { useFeedback } from "./feedback";
 import { BottomSheet, SelectField, SelectSheet, SheetOption } from "./sheet";
 import { Field, NumberInput, formatNumber, onlyDigits, toLatinDigits } from "./ui";
 import { Skeleton } from "./design";
+import { MediaLockNote } from "./license";
 
 export type DamageMedia = { id: string; isVideo: boolean };
 export type CustomerDamage = {
@@ -104,8 +105,9 @@ export function ReturnBanner({ caseId, canManage, stageKey, stageName, returnMar
 }
 
 /** یک ماژول خسارت روی پرونده: انتخاب نوع (مشتری / داخلی) سپس فرم همان نوع. */
-export function CustomerDamageSection({ caseId, canManage, caseAssigneeId, onChanged }: {
+export function CustomerDamageSection({ caseId, canManage, caseAssigneeId, onChanged, mediaLocked = false, onBuyAddon }: {
   caseId: string; canManage: boolean; caseAssigneeId?: string | null; onChanged?: () => void;
+  mediaLocked?: boolean; onBuyAddon?: () => void;
 }) {
   const { notify } = useFeedback();
   const [customers, setCustomers] = useState<CustomerDamage[] | null>(null);
@@ -126,6 +128,7 @@ export function CustomerDamageSection({ caseId, canManage, caseAssigneeId, onCha
   const [responsibleId, setResponsibleId] = useState<string | null>(caseAssigneeId ?? null);
   const [err, setErr] = useState<string | null>(null);
   const [voidErr, setVoidErr] = useState<string | null>(null);
+  const [lockText, setLockText] = useState<string | null>(null);
 
   const load = async () => {
     try {
@@ -254,7 +257,11 @@ export function CustomerDamageSection({ caseId, canManage, caseAssigneeId, onCha
       await api(`/api/v1/cases/${caseId}/customer-damages/${reportId}/photos`, { method: "POST", body: fd });
       notify("رسانه افزوده شد");
       await load();
-    } catch (ex) { notify(ex instanceof ApiError ? ex.message : "آپلود نشد", "error"); }
+    } catch (ex) {
+      const code = ex instanceof ApiError ? String(ex.body?.code ?? "") : "";
+      if (code === "feature_not_in_plan" || code === "media_quota_exhausted") setLockText(ex instanceof ApiError ? ex.message : "عکس و فیلم در این پلن نیست");
+      else notify(ex instanceof ApiError ? ex.message : "آپلود نشد", "error");
+    }
     finally { setBusy(false); }
   }
 
@@ -292,13 +299,18 @@ export function CustomerDamageSection({ caseId, canManage, caseAssigneeId, onCha
                 </div>
                 <strong className="inv-damage-amount font-num">{toman(r.amountRials)}</strong>
               </div>
+              {canManage && (mediaLocked || lockText) && (
+                <MediaLockNote text={lockText ?? "عکس و فیلم خسارت در پلن فعلی نیست. فایل‌های قبلی همین‌جا می‌مانند."} onBuy={onBuyAddon} />
+              )}
               {canManage && (
                 <div className="inv-damage-actions">
-                  <label className="btn-file">
-                    افزودن عکس یا فیلم
-                    <input type="file" accept="image/*,video/*" hidden disabled={busy}
-                      onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(r.id, f); e.target.value = ""; }} />
-                  </label>
+                  {!mediaLocked && !lockText && (
+                    <label className="btn-file">
+                      افزودن عکس یا فیلم
+                      <input type="file" accept="image/*,video/*" hidden disabled={busy}
+                        onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(r.id, f); e.target.value = ""; }} />
+                    </label>
+                  )}
                   <button type="button" className="danger-outline" disabled={busy}
                     onClick={() => { setVoidId(r.id); setVoidReason(""); setVoidErr(null); }}>
                     ابطال

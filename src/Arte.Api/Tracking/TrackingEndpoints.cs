@@ -165,8 +165,8 @@ public static class TrackingEndpoints
 
             // The satisfaction survey, once the vehicle is delivered (the SMS links here too).
             object? survey = null;
-            if (t.SurveyEnabled
-                && await db.SurveyInvites.AsNoTracking().SingleOrDefaultAsync(x => x.CaseId == c.Id, ct) is { } invite)
+            if (await db.SurveyInvites.AsNoTracking().SingleOrDefaultAsync(x => x.CaseId == c.Id, ct) is { } invite
+                && (t.SurveyEnabled || invite.SentAt != null))
             {
                 var state = Arte.Api.Surveys.SurveyService.State(invite, sp.GetRequiredService<Arte.Core.Common.IClock>().UtcNow);
                 if (state != "closed")

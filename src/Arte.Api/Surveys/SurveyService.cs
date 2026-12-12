@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Arte.Api.Cases;
+using Arte.Api.Licensing;
 using Arte.Core.Cases;
 using Arte.Core.Common;
 using Arte.Core.Data;
@@ -24,6 +25,8 @@ public sealed class SurveyService(ArteDbContext db, IClock clock)
         if (c.IsSample) return;
         var t = await db.Tenants.AsNoTracking().SingleAsync(x => x.Id == c.TenantId, ct);
         if (!t.SurveyEnabled || !t.SurveySendOn) return;
+        var access = await LicenseService.AccessAsync(db, c.TenantId, clock.UtcNow, ct);
+        if (!LicenseService.AllowsFreshSurvey(access)) return;
 
         var now = clock.UtcNow;
         var labor = await db.CaseItems.AsNoTracking()

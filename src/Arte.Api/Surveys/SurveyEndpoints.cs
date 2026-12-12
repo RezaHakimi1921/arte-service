@@ -34,7 +34,11 @@ public static class SurveyEndpoints
             if (found is null) return Results.NotFound();
             sp.GetRequiredService<TenantContext>().Set(found.TenantId);
             var t = await db.Tenants.AsNoTracking().SingleAsync(x => x.Id == found.TenantId, ct);
-            if (!t.IsActive || !t.SurveyEnabled) return Results.NotFound();
+            if (!t.IsActive) return Results.NotFound();
+            // A link that already went out keeps working after the add-on or the admin toggle is switched off.
+            var alreadySent = await db.SurveyInvites.AsNoTracking()
+                .AnyAsync(i => i.CaseId == found.Id && i.SentAt != null, ct);
+            if (!t.SurveyEnabled && !alreadySent) return Results.NotFound();
 
             var c = await db.Cases.AsNoTracking().SingleAsync(x => x.Id == found.Id, ct);
             var error = await sp.GetRequiredService<SurveyService>().AnswerAsync(c, req.Answers ?? [], req.Comment, ct);

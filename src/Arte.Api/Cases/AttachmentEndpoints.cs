@@ -98,9 +98,13 @@ public static class AttachmentEndpoints
             if (!await MayUploadWorkPhotoAsync(db, m, c, ct))
                 return Results.Problem(statusCode: 403, title: "دسترسی لازم را ندارید.");
             var access = await LicenseService.AccessAsync(db, m.TenantId, clock.UtcNow, ct);
-            if (!access.CanGrow)
-                return Results.Problem(statusCode: 402, title: access.LockMessage,
-                    extensions: new Dictionary<string, object?> { ["code"] = access.LockCode });
+            if (!c.IsSample)
+            {
+                var blocked = LicenseService.MediaBlocked(access, video: false, caseAlreadyHas: true, photos: 0, videos: 0);
+                // Missing feature or an ended licence fails here. A live trial waits for the quota check once the file type is known.
+                if (blocked is not null && !access.OnCaseTrial)
+                    return blocked;
+            }
         }
         // Visible to the customer: as chosen at upload, otherwise the business default.
         var visible = !receipt && (bool.TryParse(form["visibleToCustomer"].ToString(), out var v) ? v
@@ -121,9 +125,35 @@ public static class AttachmentEndpoints
         var id = Guid.CreateVersion7();
         var relative = Path.Combine(c.TenantId.ToString("N"), c.Id.ToString("N"), $"{id:N}.{kind.Ext}");
         var full = Path.Combine(Root(config, env), relative);
+
+        if (!receipt && !c.IsSample)
+        {
+            var access = await LicenseService.AccessAsync(db, m.TenantId, clock.UtcNow, ct);
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await LicenseService.LockMediaQuotaAsync(db, m.TenantId, ct);
+            var (photos, videos) = await LicenseService.MediaCaseCountsAsync(db, m.TenantId, ct);
+            var already = await LicenseService.CaseHasMediaAsync(db, m.TenantId, c.Id, video is not null, ct);
+            if (LicenseService.MediaBlocked(access, video is not null, already, photos, videos) is { } blocked)
+                return blocked;
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            await File.WriteAllBytesAsync(full, bytes, ct);
+            var saved = RememberUpload(db, c, me, clock, id, stageKey, kind, bytes, relative, caption, visible, receipt: false, video is not null);
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            return Results.Created($"/api/v1/attachments/{id}", new { saved.Id, saved.StageKey, saved.CreatedAt, saved.Caption, saved.VisibleToCustomer });
+        }
+
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
         await File.WriteAllBytesAsync(full, bytes, ct);
 
+        var attachment = RememberUpload(db, c, me, clock, id, stageKey, kind, bytes, relative, caption, visible, receipt, video is not null);
+        await db.SaveChangesAsync(ct);
+        return Results.Created($"/api/v1/attachments/{id}", new { attachment.Id, attachment.StageKey, attachment.CreatedAt, attachment.Caption, attachment.VisibleToCustomer });
+    }
+
+    private static CaseAttachment RememberUpload(ArteDbContext db, Case c, RequestUser me, IClock clock, Guid id, string stageKey,
+        (string Type, string Ext) kind, byte[] bytes, string relative, string caption, bool visible, bool receipt, bool isVideo)
+    {
         var attachment = new CaseAttachment
         {
             Id = id, CaseId = c.Id, StageKey = stageKey, ContentType = kind.Type, SizeBytes = bytes.Length,
@@ -135,10 +165,9 @@ public static class AttachmentEndpoints
         if (!receipt) db.CaseEvents.Add(new CaseEvent
         {
             CaseId = c.Id, Type = "case.photo_added", ActorUserId = me.RequiredUserId, OccurredAt = attachment.CreatedAt,
-            Data = System.Text.Json.JsonSerializer.SerializeToDocument(new { stage = stageKey, caption = attachment.Caption, video = video is not null }),
+            Data = System.Text.Json.JsonSerializer.SerializeToDocument(new { stage = stageKey, caption = attachment.Caption, video = isVideo }),
         });
-        await db.SaveChangesAsync(ct);
-        return Results.Created($"/api/v1/attachments/{id}", new { attachment.Id, attachment.StageKey, attachment.CreatedAt, attachment.Caption, attachment.VisibleToCustomer });
+        return attachment;
     }
 
     private static async Task<IResult> DownloadAsync(Guid id, RequestUser me, ArteDbContext db, IConfiguration config, IHostEnvironment env, CancellationToken ct)

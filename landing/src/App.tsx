@@ -14,6 +14,7 @@ type PublicPackage = {
 };
 type CompareRow = { id: string; title: string; freeValue: string; coreValue: string; fullValue: string };
 type PublicPricing = { supportPhone: string | null; packages: PublicPackage[]; comparison: CompareRow[] };
+type PublicInfo = { supportPhone?: string | null; bankCardNumber?: string | null; bankCardHolderName?: string | null };
 
 function freeMonthsLabel(v: number | null) {
   if (v == null || v < 0.5) return null;
@@ -175,7 +176,12 @@ function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [heroVisible, setHeroVisible] = useState(true);
+  const [supportPhone, setSupportPhone] = useState<string | null>(null);
   const heroRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    fetch(`${API}/api/v1/public/info`).then((r) => r.json()).then((j: PublicInfo) => setSupportPhone(j.supportPhone || null)).catch(() => {});
+  }, []);
 
   useEffect(() => {
     const reveals = document.querySelectorAll(".reveal");
@@ -351,7 +357,7 @@ function App() {
         <div className="container footer-grid">
           <div><Logo /><p>تعمیرگاه منظم</p></div>
           <nav aria-label="پیوندهای پاورقی"><a href="#features">قابلیت‌ها</a><a href="#pricing">قیمت</a><a href="#faq">سؤال‌های پرتکرار</a></nav>
-          <nav aria-label="قوانین"><a href="#">قوانین استفاده</a><a href="#">حریم خصوصی</a><a href="tel:09362660550">تماس با ما</a></nav>
+          <nav aria-label="قوانین"><a href="#">قوانین استفاده</a><a href="#">حریم خصوصی</a>{supportPhone && <a href={`tel:${supportPhone}`}>تماس با ما</a>}</nav>
         </div>
         <div className="container copyright"><span>© ۱۴۰۵ آرته پرشیا؛ همه حقوق محفوظ است.</span><span>ساخته‌شده با دقت در ایران</span></div>
       </footer>
@@ -375,12 +381,19 @@ function PricingSection() {
   const [months, setMonths] = useState(12);
   const [data, setData] = useState<PublicPricing | null>(null);
   const [failed, setFailed] = useState(false);
+  const [bankCard, setBankCard] = useState<{ number: string; holder: string } | null>(null);
 
   useEffect(() => {
     fetch(`${API}/api/v1/public/pricing`)
       .then((r) => { if (!r.ok) throw new Error("bad"); return r.json(); })
       .then((j: PublicPricing) => setData(j))
       .catch(() => setFailed(true));
+    fetch(`${API}/api/v1/public/info`)
+      .then((r) => r.json())
+      .then((j: PublicInfo) => {
+        if (j.bankCardNumber) setBankCard({ number: j.bankCardNumber, holder: j.bankCardHolderName || "" });
+      })
+      .catch(() => {});
   }, []);
 
   const packages = data?.packages ?? [];
@@ -441,6 +454,14 @@ function PricingSection() {
             featured
           />
         </div>
+
+        {bankCard && (
+          <p className="pricing-fallback reveal" dir="rtl">
+            کارت‌به‌کارت: <span dir="ltr" className="font-num">{bankCard.number}</span>
+            {bankCard.holder && <> به نام {bankCard.holder}</>}
+            {phone && <> · پشتیبانی: <a href={`tel:${phone}`} dir="ltr">{phone}</a></>}
+          </p>
+        )}
 
         {data && data.comparison.length > 0 && (
           <div className="pricing-compare-block reveal">
@@ -527,13 +548,13 @@ function FaqSupport() {
   useEffect(() => {
     fetch(`${API}/api/v1/public/info`).then((r) => r.json()).then((j: { supportPhone?: string }) => setPhone(j.supportPhone ?? null)).catch(() => {});
   }, []);
-  const display = phone ?? "09362660550";
+  const display = phone ?? "";
   return (
     <div className="faq-intro reveal">
       <span className="mini-label">سؤال‌های پرتکرار</span>
       <h2>اگر هنوز سؤالی دارید، احتمالاً جوابش اینجاست.</h2>
       <p>پاسختان را پیدا نکردید؟ با ما تماس بگیرید؛ آدم واقعی جواب می‌دهد.</p>
-      <a href={`tel:${display}`} dir="ltr">{display} <Icon name="arrow" /></a>
+      {display && <a href={`tel:${display}`} dir="ltr">{display} <Icon name="arrow" /></a>}
     </div>
   );
 }
@@ -549,7 +570,7 @@ function CtaSignup() {
     const digits = mobile.replace(/\D/g, "").slice(0, 11);
     window.location.href = signupUrl({ mobile: digits || undefined });
   }
-  const support = phone ?? "09362660550";
+  const support = phone ?? "";
   return (
     <div className="cta-copy">
       <span>وقت شروع است</span>
@@ -563,7 +584,7 @@ function CtaSignup() {
         </label>
         <button className="button" type="submit">ثبت‌نام رایگان <Icon name="arrow" /></button>
       </form>
-      <a className="support-link" href={`tel:${support}`}>تماس با پشتیبانی: <b dir="ltr">{support}</b></a>
+      {support && <a className="support-link" href={`tel:${support}`}>تماس با پشتیبانی: <b dir="ltr">{support}</b></a>}
     </div>
   );
 }

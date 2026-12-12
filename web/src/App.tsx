@@ -407,12 +407,15 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
     page = <NewCaseView draftScope={`${me.id}:${me.business!.tenantId}`} canAssign={can("cases.assign")} requireAssignee={me.business!.requireAssigneeOnIntake} vehicleKinds={me.business!.vehicleKinds} offeredServiceKeys={me.business!.offeredServiceKeys} seedMobile={intakeSeed} onCreated={(id) => { setNewCase(false); setCaseId(id); }} onCancel={() => setNewCase(false)}
       onOpenStaff={() => { go("settings"); if (can("staff.manage")) setMorePage("staff"); }} />;
   else if (tab === "cases" && caseId)
-    page = <CaseDetail key={caseId} id={caseId} offeredServiceKeys={me.business!.offeredServiceKeys} focusSurvey={surveyCase === caseId} onBack={() => { setCaseId(null); setSurveyCase(null); }} onDeleted={(number) => { setUndoCase({ id: caseId, number }); setCaseId(null); }} />;
+    page = <CaseDetail key={caseId} id={caseId} offeredServiceKeys={me.business!.offeredServiceKeys} license={me.business!.license}
+      onBuyAddon={can("settings.manage") ? () => { go("settings"); setMorePage("license"); } : undefined}
+      focusSurvey={surveyCase === caseId} onBack={() => { setCaseId(null); setSurveyCase(null); }} onDeleted={(number) => { setUndoCase({ id: caseId, number }); setCaseId(null); }} />;
   else if (tab === "cases")
     page = <CasesView key={JSON.stringify(caseFilter)} initialFilter={caseFilter} onOpen={setCaseId} onNewCase={startNewCase} canCreate={canIntake}
       draft={hasDraft(`${me.id}:${me.business!.tenantId}`)} onDraft={startNewCase} />;
   else if (tab === "customers" && caseId)
-    page = <CaseDetail key={caseId} id={caseId} offeredServiceKeys={me.business!.offeredServiceKeys} focusSurvey={false}
+    page = <CaseDetail key={caseId} id={caseId} offeredServiceKeys={me.business!.offeredServiceKeys} license={me.business!.license}
+      onBuyAddon={can("settings.manage") ? () => { go("settings"); setMorePage("license"); } : undefined} focusSurvey={false}
       onBack={() => setCaseId(null)}
       onDeleted={(number) => { setUndoCase({ id: caseId, number }); setCaseId(null); }} />;
   else if (tab === "customers")

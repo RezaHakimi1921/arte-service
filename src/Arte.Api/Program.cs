@@ -254,9 +254,19 @@ Arte.Api.Push.PushEndpoints.MapPush(app);
 Arte.Api.Cases.VideoTrashEndpoints.MapVideoTrash(app);
 Arte.Api.Surveys.SurveyEndpoints.MapSurveys(app);
 // Public, for the sign-in and tracking pages: how to reach Arte support.
-app.MapGet("/api/v1/public/info", (IConfiguration c) => Results.Ok(new { SupportPhone = c["Platform:SupportPhone"] })).AllowAnonymous();
+app.MapGet("/api/v1/public/info", async (ArteDbContext db, IConfiguration c, CancellationToken ct) =>
+{
+    var row = await Arte.Api.Platform.PlatformSettingsService.EnsureAsync(db, c, ct);
+    return Results.Ok(new
+    {
+        SupportPhone = Arte.Api.Platform.PlatformSettingsService.ShownPhone(row, c),
+        BankCardNumber = string.IsNullOrWhiteSpace(row.BankCardNumber) ? null : row.BankCardNumber,
+        BankCardHolderName = string.IsNullOrWhiteSpace(row.BankCardHolderName) ? null : row.BankCardHolderName,
+    });
+}).AllowAnonymous();
 Arte.Api.Licensing.PublicPricingEndpoints.MapPublicPricing(app);
 Arte.Api.Licensing.LicenseEndpoints.MapLicensing(app);
+Arte.Api.Licensing.LicenseOrderEndpoints.MapLicenseOrders(app);
 Arte.Api.Licensing.LicenseCatalogEndpoints.MapLicenseCatalog(app);
 Arte.Api.Sms.SmsEndpoints.MapSms(app);
 Arte.Api.Sms.SmsChargeEndpoints.MapSmsCharges(app);
@@ -358,6 +368,19 @@ if (config.GetValue("Database:MigrateOnStartup", false))
     await Arte.Api.Licensing.LicenseService.SeedLicenseCatalogAsync(db, now, CancellationToken.None);
     var backfilled = await Arte.Api.Licensing.LicenseService.BackfillAsync(db, now, CancellationToken.None);
     if (backfilled > 0) app.Logger.LogInformation("Granted a starting trial to {Count} existing businesses", backfilled);
+    await Arte.Api.Platform.PlatformSettingsService.EnsureAsync(db, config, CancellationToken.None);
+}
+
+// Existing survey customers keep media + survey for 12 months. Once only; new sign-ups stay on the free case quota.
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+    if (await db.Database.ExecuteSqlRawAsync("INSERT INTO \"DataFixes\" (\"Key\") VALUES ('license-survey-gift-12m') ON CONFLICT DO NOTHING") > 0)
+    {
+        var now = scope.ServiceProvider.GetRequiredService<Arte.Core.Common.IClock>().UtcNow;
+        var gifted = await Arte.Api.Licensing.LicenseService.BackfillSurveyGiftsAsync(db, now, CancellationToken.None);
+        app.Logger.LogInformation("Granted a 12-month survey gift to {Count} branches", gifted);
+    }
 }
 
 if (!config.GetValue("Auth:OpenMode", false))

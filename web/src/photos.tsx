@@ -3,6 +3,7 @@ import { ApiError, api, apiBlob } from "./api";
 import { useFeedback } from "./feedback";
 import { BottomSheet, SheetOption } from "./sheet";
 import { formatNumber } from "./ui";
+import { MediaLockNote } from "./license";
 
 export type CasePhoto = { id: string; stageKey: string; caption: string | null; createdAt: string; visibleToCustomer: boolean; isVideo?: boolean };
 
@@ -65,8 +66,9 @@ function Thumb({ photo, onOpen }: { photo: CasePhoto; onOpen: (url: string) => v
  * Photo evidence on a case without extra workflow steps: anyone working on the case can add a photo at any
  * stage; pick camera or gallery (capture alone blocks the gallery on many phones).
  */
-export function PhotoSection({ caseId, photos, stageKey, canAdd, onChange, visibleByDefault, bare = false }: {
+export function PhotoSection({ caseId, photos, stageKey, canAdd, onChange, visibleByDefault, bare = false, mediaLocked = false, onBuyAddon }: {
   caseId: string; photos: CasePhoto[]; stageKey: string; canAdd: boolean; onChange: () => void; visibleByDefault: boolean; bare?: boolean;
+  mediaLocked?: boolean; onBuyAddon?: () => void;
 }) {
   // Whether the next photos are shown on the customer's tracking page; starts from the business setting.
   const [share, setShare] = useState(visibleByDefault);
@@ -78,6 +80,7 @@ export function PhotoSection({ caseId, photos, stageKey, canAdd, onChange, visib
   const [busy, setBusy] = useState(false);
 
   const [videoFailed, setVideoFailed] = useState(false);
+  const [lockText, setLockText] = useState<string | null>(null);
   useEffect(() => setVideoFailed(false), [viewing]);
 
   async function upload(files: FileList | null) {
@@ -97,7 +100,10 @@ export function PhotoSection({ caseId, photos, stageKey, canAdd, onChange, visib
       notify(files.length > 1 ? `${formatNumber(files.length)} فایل اضافه شد` : "اضافه شد");
       onChange();
     } catch (err) {
-      notify(err instanceof ApiError ? err.message : "بارگذاری عکس انجام نشد", "error");
+      const code = err instanceof ApiError ? String(err.body?.code ?? "") : "";
+      if (code === "feature_not_in_plan" || code === "media_quota_exhausted")
+        setLockText(err instanceof ApiError ? err.message : "این امکان در پلن فعلی نیست.");
+      else notify(err instanceof ApiError ? err.message : "بارگذاری عکس انجام نشد", "error");
     } finally {
       setUploading(false);
       for (const ref of [cameraInput, galleryInput]) {
@@ -138,7 +144,8 @@ export function PhotoSection({ caseId, photos, stageKey, canAdd, onChange, visib
     : stageKey === "ready" ? "هنگام تحویل از وضعیت وسیله عکس بگیرید." : null;
   const photoCount = photos.filter((p) => !p.isVideo).length;
   const videoCount = photos.filter((p) => !!p.isVideo).length;
-  const addButtons = canAdd && (
+  const locked = mediaLocked || lockText;
+  const addButtons = canAdd && !locked && (
     <div className={`photo-add-row${bare ? " stacked" : ""}`}>
       <button type="button" className={bare ? "secondary block case-step-cta" : undefined}
         onClick={() => cameraInput.current?.click()} disabled={uploading} aria-busy={uploading}>
@@ -170,15 +177,21 @@ export function PhotoSection({ caseId, photos, stageKey, canAdd, onChange, visib
         </div>
       )}
       {bare && addButtons}
+      {canAdd && locked && (
+        <MediaLockNote
+          text={lockText ?? "عکس و فیلم در پلن فعلی نیست. پرونده‌های قبلی همین‌جا می‌مانند."}
+          onBuy={onBuyAddon}
+        />
+      )}
       <input ref={cameraInput} type="file" accept="image/*,video/*" capture="environment" multiple hidden onChange={(e) => { void upload(e.target.files); }} />
       <input ref={galleryInput} type="file" accept="image/*,video/*" multiple hidden onChange={(e) => { void upload(e.target.files); }} />
-      {canAdd && (
+      {canAdd && !locked && (
         <label className="photo-share">
           <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} />
           <span>نمایش تصویر برای مشتری در لینک پیگیری</span>
         </label>
       )}
-      {hint && canAdd && <p className="hint">{hint}</p>}
+      {hint && canAdd && !locked && <p className="hint">{hint}</p>}
       {photos.length > 0 ? (
         <div className="photo-grid">
           {photos.map((p) => <Thumb key={p.id} photo={p} onOpen={(url) => setViewing({ photo: p, url })} />)}
