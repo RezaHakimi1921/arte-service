@@ -8,6 +8,7 @@ import { progressOf, useWorkflow } from "./workflow";
 import { PlateView } from "./plate";
 import { BottomSheet, SelectSheet, SheetOption } from "./sheet";
 import { PhotoSection, type CasePhoto } from "./photos";
+import { mediaAddonLocked, type LicenseStatus } from "./license";
 import { CustomerDamageSection, ReturnBanner } from "./damage";
 import { CaseChecklistBlock, CaseFindingsBlock, type CaseChecklistRow, type CaseFinding } from "./workshop";
 import { SurveySection, type CaseSurvey } from "./survey";
@@ -394,9 +395,9 @@ export function EmptyCases({ canCreate }: { canCreate: boolean }) {
 
 type Sheet = null | "actions" | "assign" | "note" | "wait" | "parts" | "promise" | "credit" | "link";
 
-export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offeredServiceKeys }: {
+export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offeredServiceKeys, license, onBuyAddon }: {
   id: string; onBack: () => void; onDeleted: (number: number) => void; focusSurvey?: boolean;
-  offeredServiceKeys?: string[] | null;
+  offeredServiceKeys?: string[] | null; license?: LicenseStatus | null; onBuyAddon?: () => void;
 }) {
   const { notify } = useFeedback();
   const [c, setC] = useState<CaseDetailView | null>(null);
@@ -772,6 +773,8 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
                 canAdd={c.canEdit && c.stage.key !== "cancelled"}
                 onChange={load}
                 visibleByDefault={c.photosVisibleByDefault}
+                mediaLocked={!!license && mediaAddonLocked(license)}
+                onBuyAddon={onBuyAddon}
                 bare
               />
             </ProcessStep>
@@ -823,7 +826,8 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
                 services={(c.services ?? []).filter((s) => !s.summaryOnly && s.status !== "cancelled").map((s) => ({ id: s.id, title: s.title }))}
                 onChange={(b) => { setC({ ...c, billing: b }); load(); }}
                 onReceiptsChange={load} />
-              <CustomerDamageSection caseId={c.id} canManage={c.canManage} caseAssigneeId={c.assignee?.id} onChanged={load} />
+              <CustomerDamageSection caseId={c.id} canManage={c.canManage} caseAssigneeId={c.assignee?.id} onChanged={load}
+                mediaLocked={!!license && mediaAddonLocked(license)} onBuyAddon={onBuyAddon} />
             </>
           )}
         </div>

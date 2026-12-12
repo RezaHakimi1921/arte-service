@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, api } from "./api";
 import { SubPage } from "./settings";
 import { formatNumber } from "./ui";
@@ -14,7 +14,29 @@ export type LicenseStatus = {
   freeCasesLimit?: number;
   freeCasesLeft?: number;
   onCaseTrial?: boolean;
+  features?: string[];
+  mediaUnlimited?: boolean;
+  photoCasesUsed?: number;
+  photoCasesLimit?: number;
+  videoCasesUsed?: number;
+  videoCasesLimit?: number;
 };
+
+/** Paid/gift without the media add-on: uploads stay visible, new ones ask to buy the add-on. */
+export function mediaAddonLocked(s: LicenseStatus) {
+  if (s.state === "expired" || s.mediaUnlimited || s.onCaseTrial || s.kind === "trial") return false;
+  if ((s.features ?? []).includes("media_survey")) return false;
+  return s.kind === "paid" || s.kind === "gift";
+}
+
+export function MediaLockNote({ text, onBuy }: { text: string; onBuy?: () => void }) {
+  return (
+    <div className="card" role="status">
+      <p>{text}</p>
+      {onBuy && <button type="button" className="secondary" onClick={onBuy}>خرید افزونه</button>}
+    </div>
+  );
+}
 type LicenseView = {
   status: LicenseStatus;
   packages: PricingPackage[];
@@ -57,12 +79,32 @@ function remainingLine(s: LicenseStatus) {
   );
 }
 
-/** Settings → اشتراک: status, public-style pricing board, history. */
+type PaymentInfo = { supportPhone: string | null; cardNumber: string; cardHolderName: string };
+type LicenseOrderRow = {
+  id: string; kind: string; packageName: string; finalPriceRials: number; status: string;
+  createdAt: string; rejectReason: string | null;
+};
+const ORDER_STATUS: Record<string, string> = {
+  pending: "در انتظار بررسی", approved: "تأیید شد", rejected: "رد شد", cancelled: "لغو شد",
+};
+
+/** Settings → اشتراک: status, public-style pricing board, receipt purchase, history. */
 export function LicensePage({ onBack }: { onBack: () => void }) {
   const [data, setData] = useState<LicenseView | null>(null);
+  const [pay, setPay] = useState<PaymentInfo | null>(null);
+  const [orders, setOrders] = useState<LicenseOrderRow[]>([]);
+  const [addon, setAddon] = useState<{ available: boolean; finalPriceRials: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [months, setMonths] = useState(12);
   const [picked, setPicked] = useState<PricingPackage | null>(null);
+  const [buyingAddon, setBuyingAddon] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+
+  function reloadOrders() {
+    api<LicenseOrderRow[]>("/api/v1/license/orders").then(setOrders).catch(() => setOrders([]));
+  }
 
   useEffect(() => {
     api<LicenseView>("/api/v1/license").then((d) => {
@@ -75,7 +117,42 @@ export function LicensePage({ onBack }: { onBack: () => void }) {
         if (pkg) { setMonths(pkg.months); setPicked(pkg); }
       }
     }).catch((e) => setError(e instanceof ApiError ? e.message : "خطا"));
+    api<PaymentInfo>("/api/v1/license/payment-info").then(setPay).catch(() => setPay(null));
+    api<{ available: boolean; finalPriceRials: number }>("/api/v1/license/addon-quote").then(setAddon).catch(() => setAddon(null));
+    reloadOrders();
   }, []);
+
+  async function submitOrder(e: FormEvent) {
+    e.preventDefault();
+    if (!file) { setError("عکس رسید را انتخاب کنید."); return; }
+    const form = new FormData();
+    form.append("file", file, file.name || "receipt.jpg");
+    if (buyingAddon) form.append("kind", "addon_upgrade");
+    else if (picked) {
+      form.append("kind", "purchase");
+      form.append("packageId", picked.id);
+    } else {
+      setError("یک پلن را انتخاب کنید.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await api("/api/v1/license/orders", { body: form });
+      setDone(buyingAddon ? "درخواست افزونه ثبت شد و پس از بررسی فعال می‌شود." : "درخواست خرید ثبت شد و پس از بررسی فعال می‌شود.");
+      setFile(null);
+      setPicked(null);
+      setBuyingAddon(false);
+      reloadOrders();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "ثبت سفارش انجام نشد");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const amount = buyingAddon ? addon?.finalPriceRials : picked?.finalPriceRials;
+  const phone = pay?.supportPhone || data?.supportPhone;
 
   return (
     <SubPage title="اشتراک" onBack={onBack}>
@@ -116,23 +193,61 @@ export function LicensePage({ onBack }: { onBack: () => void }) {
             }}
           />
 
-          <div className="card renew-how">
-            {picked ? (
-              <p>
-                پلن «{picked.name}» انتخاب شد. پرداخت فعلاً دستی است؛ با پشتیبانی تماس بگیرید تا بعد از واریز،
-                اشتراک از پایان دورهٔ فعلی تمدید شود.
-              </p>
+          {addon?.available && (
+            <div className="card">
+              <p>افزونهٔ رسانه و نظرسنجی برای روزهای ماندهٔ اشتراک فعلی: <strong className="font-num">{formatNumber(Math.round(addon.finalPriceRials / 10))}</strong> تومان.</p>
+              <button type="button" className="secondary" onClick={() => { setBuyingAddon(true); setPicked(null); setDone(null); }}>خرید افزونه</button>
+            </div>
+          )}
+
+          <form className="card renew-how stack" onSubmit={(e) => { void submitOrder(e); }}>
+            {done && <p role="status">{done}</p>}
+            {buyingAddon ? (
+              <p>رسید افزونهٔ رسانه و نظرسنجی را بفرستید. مبلغ همان لحظهٔ ثبت است و تاریخ پایان اشتراک عوض نمی‌شود.</p>
+            ) : picked ? (
+              <p>پلن «{picked.name}» — <strong className="font-num">{formatNumber(Math.round(picked.finalPriceRials / 10))}</strong> تومان. بعد از تأیید، از پایان اشتراک فعلی تمدید می‌شود.</p>
             ) : (
+              <p>مدت و پلن را بالا انتخاب کنید، مبلغ را کارت‌به‌کارت کنید و عکس رسید را بفرستید.</p>
+            )}
+            {pay && (pay.cardNumber || pay.cardHolderName) && (
               <p>
-                مدت و پلن را بالا انتخاب کنید؛ پرداخت فعلاً دستی است و بعد از تأیید پشتیبانی فعال می‌شود.
+                کارت: <span dir="ltr" className="font-num">{pay.cardNumber}</span>
+                {pay.cardHolderName && <> به نام {pay.cardHolderName}</>}
               </p>
             )}
-            {data.supportPhone && (
-              <a className="button primary block" href={`tel:${data.supportPhone}`}>
-                تماس با پشتیبانی · <span dir="ltr" className="font-num">{data.supportPhone}</span>
+            {amount != null && amount > 0 && (
+              <p>مبلغ قابل پرداخت: <strong className="font-num">{formatNumber(Math.round(amount / 10))}</strong> تومان</p>
+            )}
+            <label>
+              <span>عکس رسید</span>
+              <input type="file" accept="image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+            </label>
+            <button type="submit" className="primary block" disabled={busy || (!picked && !buyingAddon)} aria-busy={busy}>
+              {busy ? "در حال ثبت سفارش…" : "ثبت رسید"}
+            </button>
+            {phone && (
+              <a className="button secondary block" href={`tel:${phone}`}>
+                تماس با پشتیبانی · <span dir="ltr" className="font-num">{phone}</span>
               </a>
             )}
-          </div>
+          </form>
+
+          {orders.length > 0 && (
+            <>
+              <h3>سفارش‌های اشتراک</h3>
+              <div className="settings-list">
+                {orders.map((o) => (
+                  <div key={o.id} className="settings-row static">
+                    <span className="settings-row-text">
+                      <span>{o.packageName}</span>
+                      <span className="muted small">{ORDER_STATUS[o.status] ?? o.status} · {formatNumber(Math.round(o.finalPriceRials / 10))} تومان</span>
+                      {o.rejectReason && <span className="muted small">{o.rejectReason}</span>}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
 
           {data.history.length > 0 && (
             <>

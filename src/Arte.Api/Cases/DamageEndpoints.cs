@@ -218,9 +218,8 @@ public static class DamageEndpoints
         if (report is null) return Results.NotFound();
 
         var access = await LicenseService.AccessAsync(db, m.TenantId, clock.UtcNow, ct);
-        if (!access.CanGrow)
-            return Results.Problem(statusCode: 402, title: access.LockMessage,
-                extensions: new Dictionary<string, object?> { ["code"] = access.LockCode });
+        if (!c.IsSample && !access.OnCaseTrial && LicenseService.MediaBlocked(access, false, true, 0, 0) is { } early)
+            return early;
 
         var existing = await db.CaseAttachments.AsNoTracking().Where(a => a.DamageReportId == reportId && a.DeletedAt == null).ToListAsync(ct);
         var imageCount = existing.Count(a => !a.ContentType.StartsWith("video/"));
@@ -250,6 +249,24 @@ public static class DamageEndpoints
             return Results.Problem(statusCode: 400, title: "حداکثر ۱ فیلم برای هر گزارش خسارت.");
 
         var kind = image ?? video!.Value;
+        if (!c.IsSample)
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await LicenseService.LockMediaQuotaAsync(db, m.TenantId, ct);
+            var (photos, videos) = await LicenseService.MediaCaseCountsAsync(db, m.TenantId, ct);
+            var already = await LicenseService.CaseHasMediaAsync(db, m.TenantId, c.Id, video is not null, ct);
+            if (LicenseService.MediaBlocked(access, video is not null, already, photos, videos) is { } blocked)
+                return blocked;
+            var created = await WriteDamagePhotoAsync(c, report, me, db, clock, config, env, bytes, kind, video is not null, ct);
+            await tx.CommitAsync(ct);
+            return created;
+        }
+        return await WriteDamagePhotoAsync(c, report, me, db, clock, config, env, bytes, kind, video is not null, ct);
+    }
+
+    private static async Task<IResult> WriteDamagePhotoAsync(Case c, CustomerDamageReport report, RequestUser me, ArteDbContext db,
+        IClock clock, IConfiguration config, IHostEnvironment env, byte[] bytes, (string Type, string Ext) kind, bool isVideo, CancellationToken ct)
+    {
         var stageKey = await db.Stages.Where(s => s.Id == c.StageId).Select(s => s.Key).SingleAsync(ct);
         var id = Guid.CreateVersion7();
         var relative = Path.Combine(c.TenantId.ToString("N"), c.Id.ToString("N"), $"{id:N}.{kind.Ext}");
@@ -262,12 +279,12 @@ public static class DamageEndpoints
         {
             Id = id, CaseId = c.Id, StageKey = stageKey, ContentType = kind.Type, SizeBytes = bytes.Length,
             StoragePath = relative.Replace('\\', '/'), Purpose = AttachmentPurposes.Photo,
-            DamageReportId = reportId, VisibleToCustomer = visible,
+            DamageReportId = report.Id, VisibleToCustomer = visible,
             CreatedBy = me.RequiredUserId, CreatedAt = clock.UtcNow,
         };
         db.CaseAttachments.Add(attachment);
         await db.SaveChangesAsync(ct);
-        return Results.Created($"/api/v1/attachments/{id}", new { attachment.Id, attachment.VisibleToCustomer, IsVideo = video is not null });
+        return Results.Created($"/api/v1/attachments/{id}", new { attachment.Id, attachment.VisibleToCustomer, IsVideo = isVideo });
     }
 
     private static async Task<IResult> MarkReturnedAsync(Guid caseId, ReturnInput req, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct)

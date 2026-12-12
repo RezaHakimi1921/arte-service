@@ -1,3 +1,4 @@
+using Arte.Api.Platform;
 using Arte.Api.Security;
 using Arte.Core.Common;
 using Arte.Core.Data;
@@ -26,7 +27,7 @@ public static class PublicPricingEndpoints
                 .ToListAsync(ct);
             return Results.Ok(new
             {
-                SupportPhone = config["Platform:SupportPhone"],
+                SupportPhone = PlatformSettingsService.ShownPhone(await PlatformSettingsService.EnsureAsync(db, config, ct), config),
                 Packages = packages.Select(PackagePublic),
                 Comparison = comparison,
             });

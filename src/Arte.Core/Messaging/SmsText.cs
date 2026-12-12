@@ -70,10 +70,14 @@ public static class SmsTemplates
 
     public const string OtpDefault = "آرته سرویس\nکد ورود: {{Code}}\nدر اختیار کسی نگذارید.";
 
+    public const string SignupAlertDefault = "آرته سرویس\nثبت‌نام جدید: {{WorkshopName}}\nمالک: {{CustomerName}}";
+
     public static Definition? Find(string key) => Branch.FirstOrDefault(d => d.Key == key);
 
     public static string DefaultFor(string key) =>
-        key == MessageKeys.AuthOtp ? OtpDefault : Find(key)?.Default ?? "";
+        key == MessageKeys.AuthOtp ? OtpDefault
+        : key == MessageKeys.SignupAlert ? SignupAlertDefault
+        : Find(key)?.Default ?? "";
 
     /// <summary>Persian error for a text the admin cannot save, or null when it is fine.</summary>
     public static string? Validate(string key, string text)

@@ -5,6 +5,7 @@ public static class LicenseFeatureCodes
 {
     public const string Core = "core";
     public const string MediaSurvey = "media_survey";
+    // Later paid modules (booking, customer_club) are added here only. Gates check the code, never a package name.
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal) { Core, MediaSurvey };
 }
 
