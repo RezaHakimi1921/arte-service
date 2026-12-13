@@ -18,6 +18,9 @@ public class ArteApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     public const string InviteCode = "test-invite-code";
     public const string MonitoringToken = "test-monitoring-token-artegroups";
+    public const string BackupToken = "test-backup-token-arte";
+
+    public string BackupDir { get; } = Path.Combine(Path.GetTempPath(), "arte-test-backups-" + Guid.NewGuid().ToString("N"));
 
     private PostgreSqlContainer? _pg;
     private string _connectionString = Environment.GetEnvironmentVariable("ARTE_TEST_DB") ?? "";
@@ -30,12 +33,14 @@ public class ArteApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             await _pg.StartAsync();
             _connectionString = _pg.GetConnectionString();
         }
+        Directory.CreateDirectory(BackupDir);
     }
 
     public new async Task DisposeAsync()
     {
         await base.DisposeAsync();
         if (_pg is not null) await _pg.DisposeAsync();
+        try { if (Directory.Exists(BackupDir)) Directory.Delete(BackupDir, true); } catch { /* test temp */ }
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -66,6 +71,12 @@ public class ArteApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Monitoring:Token", MonitoringToken);
         builder.UseSetting("Monitoring:Environment", "testing");
         builder.UseSetting("Monitoring:RateLimitPerMinute", "100000");
+        builder.UseSetting("Usage:WriterEnabled", "false");
+        builder.UseSetting("Usage:RateLimitPerMinute", "100000");
+        builder.UseSetting("Analytics:JobEnabled", "false");
+        builder.UseSetting("Backup:Token", BackupToken);
+        builder.UseSetting("Backup:Dir", BackupDir);
+        builder.UseSetting("Backup:RateLimitPerMinute", "100000");
         Configure(builder);
     }
 

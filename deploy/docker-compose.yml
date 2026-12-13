@@ -72,6 +72,11 @@ services:
       Monitoring__Environment: ${MONITORING_ENVIRONMENT:-production}
       Monitoring__AllowedIps: ${MONITORING_ALLOWED_IPS:-}
       Monitoring__RateLimitPerMinute: ${MONITORING_RATE_LIMIT_PER_MINUTE:-60}
+      # Backup download (docs/55). Empty token disables the routes. The directory is read-only;
+      # backup.sh writes it on the host. See deploy/backup.sh for the container user's read access.
+      Backup__Token: ${BACKUP_TOKEN:-}
+      Backup__Dir: /var/backups/arte
+      Backup__RateLimitPerMinute: ${BACKUP_RATE_LIMIT_PER_MINUTE:-30}
     # "egress" is the only route out (to the SMS provider); the database stays on the internal-only network.
     # Unique alias: the web container also sits on the edge network, where plain "api"
     # resolves to the PersonalWallet API.
@@ -83,6 +88,8 @@ services:
     tmpfs: ["/tmp"]
     volumes:
       - uploads:/app/uploads
+      # Host folder written by deploy/backup.sh. Read-only: the API lists and downloads, it never creates dumps.
+      - ${BACKUP_DIR:-/var/backups/arte}:/var/backups/arte:ro
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
