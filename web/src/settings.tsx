@@ -14,6 +14,7 @@ import { PushToggle } from "./push";
 import { OfferedServicesPicker } from "./services";
 import { CATALOG_SERVICES, profileSummary } from "./serviceCatalog";
 import { Skeleton } from "./design";
+import { SmsQueueSections } from "./smsQueue";
 
 const APP_VERSION = "۰٫۵";
 
@@ -100,6 +101,11 @@ export function SettingsHome({ name, mobile, role, can, onOpen, onSignOut, openM
           <Row icon="credit" title="شارژ پیامک" sub={smsCreditSub} onClick={() => onOpen("smsCredit")} />
           <Row icon="sms" title="پیامک و پیگیری مشتری" sub="لینک وضعیت پرونده و پیامک به مشتری" onClick={() => onOpen("customer")} />
           <Row icon="rules" title="قوانین پذیرش و روند کار" sub="مسئول الزامی، بررسی استاد، تأیید مشتری" onClick={() => onOpen("intake")} />
+        </Group>
+      )}
+      {!can("settings.manage") && (role === "owner" || role === "supervisor") && (
+        <Group title="پیامک">
+          <Row icon="credit" title="صف و شارژ پیامک" sub={smsCreditSub} onClick={() => onOpen("smsCredit")} />
         </Group>
       )}
       {(can("cases.create") || can("payments.record") || can("reports.view")) && (
@@ -561,7 +567,11 @@ function orderAmounts(pkg: SmsCatalogPackage, quantity: number, taxRateBp: numbe
 }
 
 /** موجودی و درخواست شارژ با بسته — جدا از تنظیمات پیامک به مشتری. */
-export function SmsCreditPage({ onBack }: { onBack: () => void }) {
+export function SmsCreditPage({ onBack, canCharge = true, canManageQueue = true }: {
+  onBack: () => void;
+  canCharge?: boolean;
+  canManageQueue?: boolean;
+}) {
   const { notify } = useFeedback();
   const [wallet, setWallet] = useState<SmsWalletInfo | null>(null);
   const [catalog, setCatalog] = useState<ShopSmsCatalog | null>(null);
@@ -579,12 +589,17 @@ export function SmsCreditPage({ onBack }: { onBack: () => void }) {
 
   const reload = useCallback(() => {
     api<SmsWalletInfo>("/api/v1/sms/wallet").then(setWallet).catch(() => setWallet(null));
+    if (!canCharge) {
+      setCatalog(null);
+      setOrders([]);
+      return;
+    }
     api<ShopSmsCatalog>("/api/v1/sms/catalog").then((c) => {
       setCatalog(c);
       setPackageCode((prev) => prev ?? c.packages[0]?.code ?? null);
     }).catch(() => setCatalog(null));
     api<SmsOrderRow[]>("/api/v1/sms/orders").then(setOrders).catch(() => setOrders([]));
-  }, []);
+  }, [canCharge]);
 
   useEffect(() => { reload(); }, [reload]);
   useEffect(() => () => {
@@ -654,79 +669,87 @@ export function SmsCreditPage({ onBack }: { onBack: () => void }) {
 
   return (
     <SubPage title="شارژ پیامک" onBack={onBack}>
-      {!wallet && orders === null ? <Skeleton /> : (
+      {!wallet ? <Skeleton /> : (
         <>
           <div className="card">
-            <p className="muted small">اعتبار پیامک همین کسب‌وکار برای پیامک مشتری و استاد مصرف می‌شود. بستهٔ شارژ را انتخاب کنید، رسید واریز را بفرستید تا آرته بررسی کند.</p>
-            {wallet && (
-              <p>
-                <span className="muted">موجودی فعلی:</span>{" "}
-                <strong className="font-num">{formatNumber(wallet.parts)}</strong> پارت
-                <span className="muted small"> · حدود {formatNumber(Math.round(wallet.valueRial / 10))} تومان</span>
-              </p>
-            )}
+            <p className="muted small">
+              {canCharge
+                ? "اعتبار پیامک همین کسب‌وکار برای پیامک مشتری و استاد مصرف می‌شود. بستهٔ شارژ را انتخاب کنید، رسید واریز را بفرستید تا آرته بررسی کند."
+                : "موجودی و صف ارسال پیامک همین کسب‌وکار. برای ثبت سفارش شارژ از مالک بخواهید."}
+            </p>
+            <p>
+              <span className="muted">موجودی فعلی:</span>{" "}
+              <strong className="font-num">{formatNumber(wallet.parts)}</strong> پارت
+              <span className="muted small"> · حدود {formatNumber(Math.round(wallet.valueRial / 10))} تومان</span>
+            </p>
           </div>
 
-          <h3>سفارش شارژ</h3>
-          <div className="card plain-form">
-            {!catalog ? <Skeleton /> : catalog.packages.length === 0 ? (
-              <p className="muted">بستهٔ شارژ فعالی تعریف نشده؛ با پشتیبانی آرته تماس بگیرید.</p>
-            ) : (
-              <>
-                <Field label="بستهٔ شارژ">
-                  <SelectField label={selectedPkg?.title} placeholder="انتخاب بسته" onOpen={() => setPkgSheet(true)} />
-                </Field>
-                <Field label="تعداد بسته">
-                  <NumberInput value={quantity} onChange={setQuantity} max={2} suffix="عدد" />
-                </Field>
-                {amounts && amounts.parts > 0 && (
-                  <div className="card admin-facts" style={{ margin: 0 }}>
-                    <p><span className="muted">مبلغ بسته:</span> <strong className="font-num">{formatNumber(Math.round(amounts.base / 10))}</strong> تومان</p>
-                    <p><span className="muted">مالیات {formatNumber(taxPercent)}٪:</span> <strong className="font-num">{formatNumber(Math.round(amounts.tax / 10))}</strong> تومان</p>
-                    <p><span className="muted">جمع کل واریز:</span> <strong className="font-num">{formatNumber(Math.round(amounts.total / 10))}</strong> تومان</p>
-                    <p><span className="muted">معادل اعتبار:</span> <strong className="font-num">{formatNumber(amounts.parts)}</strong> پارت</p>
-                  </div>
-                )}
-                <Field label="یادداشت (اختیاری)">
-                  <input value={orderNote} onChange={(e) => setOrderNote(e.target.value)} maxLength={300} />
-                </Field>
-                <Field label="عکس رسید واریز">
-                  <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" hidden disabled={busyOrder || !!draft}
-                    onChange={(e) => { pickReceipt(e.target.files); e.target.value = ""; }} />
-                  <button type="button" className="secondary block" disabled={busyOrder || !!draft}
-                    onClick={() => fileRef.current?.click()}>
-                    {orderFile ? "تغییر عکس رسید" : "انتخاب عکس رسید"}
-                  </button>
-                </Field>
-                {orderFile && !draft && <p className="muted small">عکس انتخاب‌شده: {orderFile.name}</p>}
-                <button type="button" className="primary block" disabled={busyOrder || !orderFile || !amounts || amounts.parts < 1} aria-busy={busyOrder}
-                  onClick={() => void submitOrder()}>
-                  {busyOrder ? "در حال ثبت سفارش…" : "ثبت سفارش شارژ"}
-                </button>
-              </>
-            )}
-          </div>
+          <SmsQueueSections canManageQueue={canManageQueue} />
 
-          {orders && orders.length > 0 && (
+          {canCharge && (
             <>
-              <h3>سفارش‌های قبلی</h3>
-              <div className="settings-list">
-                {orders.map((o) => {
-                  const title = catalog?.packages.find((p) => p.code === o.packageCode)?.title ?? o.packageCode;
-                  return (
-                    <div key={o.id} className="settings-row static">
-                      <span className="settings-row-text">
-                        <strong>{ORDER_STATUS[o.status] ?? o.status}</strong>
-                        <span className="muted small">{title} × <span className="font-num">{formatNumber(o.quantity)}</span></span>
-                        <span className="muted small font-num">جمع {formatNumber(Math.round(o.totalRial / 10))} تومان · {formatNumber(o.parts)} پارت</span>
-                        {o.reviewNote && <span className="muted small">{o.reviewNote}</span>}
-                      </span>
-                      <button type="button" className="link" disabled={openingReceipt} aria-busy={openingReceipt}
-                        onClick={() => void openOrderReceipt(o.id)}>رسید</button>
-                    </div>
-                  );
-                })}
+              <h3>سفارش شارژ</h3>
+              <div className="card plain-form">
+                {!catalog ? <Skeleton /> : catalog.packages.length === 0 ? (
+                  <p className="muted">بستهٔ شارژ فعالی تعریف نشده؛ با پشتیبانی آرته تماس بگیرید.</p>
+                ) : (
+                  <>
+                    <Field label="بستهٔ شارژ">
+                      <SelectField label={selectedPkg?.title} placeholder="انتخاب بسته" onOpen={() => setPkgSheet(true)} />
+                    </Field>
+                    <Field label="تعداد بسته">
+                      <NumberInput value={quantity} onChange={setQuantity} max={2} suffix="عدد" />
+                    </Field>
+                    {amounts && amounts.parts > 0 && (
+                      <div className="card admin-facts" style={{ margin: 0 }}>
+                        <p><span className="muted">مبلغ بسته:</span> <strong className="font-num">{formatNumber(Math.round(amounts.base / 10))}</strong> تومان</p>
+                        <p><span className="muted">مالیات {formatNumber(taxPercent)}٪:</span> <strong className="font-num">{formatNumber(Math.round(amounts.tax / 10))}</strong> تومان</p>
+                        <p><span className="muted">جمع کل واریز:</span> <strong className="font-num">{formatNumber(Math.round(amounts.total / 10))}</strong> تومان</p>
+                        <p><span className="muted">معادل اعتبار:</span> <strong className="font-num">{formatNumber(amounts.parts)}</strong> پارت</p>
+                      </div>
+                    )}
+                    <Field label="یادداشت (اختیاری)">
+                      <input value={orderNote} onChange={(e) => setOrderNote(e.target.value)} maxLength={300} />
+                    </Field>
+                    <Field label="عکس رسید واریز">
+                      <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" hidden disabled={busyOrder || !!draft}
+                        onChange={(e) => { pickReceipt(e.target.files); e.target.value = ""; }} />
+                      <button type="button" className="secondary block" disabled={busyOrder || !!draft}
+                        onClick={() => fileRef.current?.click()}>
+                        {orderFile ? "تغییر عکس رسید" : "انتخاب عکس رسید"}
+                      </button>
+                    </Field>
+                    {orderFile && !draft && <p className="muted small">عکس انتخاب‌شده: {orderFile.name}</p>}
+                    <button type="button" className="primary block" disabled={busyOrder || !orderFile || !amounts || amounts.parts < 1} aria-busy={busyOrder}
+                      onClick={() => void submitOrder()}>
+                      {busyOrder ? "در حال ثبت سفارش…" : "ثبت سفارش شارژ"}
+                    </button>
+                  </>
+                )}
               </div>
+
+              {orders && orders.length > 0 && (
+                <>
+                  <h3>سفارش‌های قبلی</h3>
+                  <div className="settings-list">
+                    {orders.map((o) => {
+                      const title = catalog?.packages.find((p) => p.code === o.packageCode)?.title ?? o.packageCode;
+                      return (
+                        <div key={o.id} className="settings-row static">
+                          <span className="settings-row-text">
+                            <strong>{ORDER_STATUS[o.status] ?? o.status}</strong>
+                            <span className="muted small">{title} × <span className="font-num">{formatNumber(o.quantity)}</span></span>
+                            <span className="muted small font-num">جمع {formatNumber(Math.round(o.totalRial / 10))} تومان · {formatNumber(o.parts)} پارت</span>
+                            {o.reviewNote && <span className="muted small">{o.reviewNote}</span>}
+                          </span>
+                          <button type="button" className="link" disabled={openingReceipt} aria-busy={openingReceipt}
+                            onClick={() => void openOrderReceipt(o.id)}>رسید</button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
             </>
           )}
         </>

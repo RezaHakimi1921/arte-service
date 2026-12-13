@@ -3376,10 +3376,31 @@ button.report-stat { width: 100%; min-height: 48px; }
   border-inline-start: 3px solid var(--success);
 }
 .sms-log li.bad { border-inline-start-color: var(--danger); }
+.sms-log li.pending { border-inline-start-color: var(--stage-orange); }
 .sms-log-copy { display: flex; flex-direction: column; gap: var(--sp-0-5); min-width: 0; }
 .sms-log-main { display: flex; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; }
 .sms-log-state { font-size: var(--t-xs); font-weight: 700; color: var(--success); white-space: nowrap; }
 .sms-log li.bad .sms-log-state { color: var(--danger); }
+.sms-log li.pending .sms-log-state { color: var(--stage-orange); }
+.sms-alarm { position: relative; }
+.sms-alarm-low { color: var(--stage-orange); }
+.sms-alarm-empty { color: var(--danger); }
+.sms-alarm-badge {
+  position: absolute; top: 2px; inset-inline-end: 2px;
+  min-width: 1.1rem; height: 1.1rem; padding: 0 4px;
+  border-radius: 999px; font-size: 10px; font-weight: 700; line-height: 1.1rem;
+  background: var(--danger); color: #fff; text-align: center;
+}
+.sms-alarm-low .sms-alarm-badge { background: var(--stage-orange); }
+.sms-alarm-hint-low { color: var(--stage-orange); }
+.sms-alarm-hint-empty { color: var(--danger); }
+.sms-queue-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+.sms-queue-list li {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: var(--sp-2);
+  padding-block: var(--sp-2); border-block-end: 1px solid var(--border);
+}
+.sms-queue-list li:last-child { border-block-end: 0; }
+.sms-queue-copy { display: flex; flex-direction: column; gap: var(--sp-0-5); min-width: 0; }
 
 input[readonly] { opacity: 0.75; cursor: default; }
 

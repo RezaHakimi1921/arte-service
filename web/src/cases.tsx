@@ -20,6 +20,7 @@ import {
   IconCamera, IconCheck, IconClipboard, IconClock, IconGear, IconGrid, IconPencil, IconPlus,
   IconReceipt, IconUser, IconWrench,
 } from "./caseIcons";
+import { smsSendState } from "./smsQueue";
 
 /* ───────── types ───────── */
 
@@ -871,14 +872,14 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
               </header>
               <ul className="sms-log">
                 {staffSmsLog.map((e) => {
-                  const sent = !!e.data?.sent;
+                  const state = smsSendState(!!e.data?.sent, e.data?.error);
                   const who = typeof e.data?.toName === "string" && e.data.toName
                     ? String(e.data.toName)
                     : typeof e.data?.toLast4 === "string" && e.data.toLast4
                       ? `…${e.data.toLast4}`
                       : null;
                   return (
-                    <li key={e.id} className={sent ? "ok" : "bad"}>
+                    <li key={e.id} className={state.className}>
                       <div className="sms-log-copy">
                         <strong>{STAFF_SMS_KIND[String(e.data?.kind)] ?? "پیامک کارکنان"}</strong>
                         <span className="muted small">
@@ -886,7 +887,7 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
                           {who ? ` · به ${who}` : ""}
                         </span>
                       </div>
-                      <span className="sms-log-state">{sent ? "✓ به سرویس‌دهنده سپرده شد" : "! ارسال نشد"}</span>
+                      <span className="sms-log-state">{state.label}</span>
                     </li>
                   );
                 })}
@@ -900,23 +901,18 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
                 <h2 className="inv-section-title">پیامک‌های مشتری ({formatNumber(smsLog.length)})</h2>
               </header>
               <ul className="sms-log">
-                {smsLog.map((e) => (
-                  <li key={e.id} className={e.data?.sent ? "ok" : "bad"}>
-                    <div className="sms-log-copy">
-                      <strong>{SMS_KIND[String(e.data?.kind)] ?? "پیامک"}</strong>
-                      <span className="muted small">{faDateTime.format(new Date(e.occurredAt))}</span>
-                    </div>
-                    <span className="sms-log-state">
-                      {e.data?.sent ? "✓ به سرویس‌دهنده سپرده شد" : "! ارسال نشد"}
-                      {!e.data?.sent && ` · ${({
-                        template_not_configured: "الگوی این پیامک روی سرور تنظیم نشده",
-                        skipped_no_credit: "شارژ پیامک کافی نبود",
-                        skipped_license: "پرونده‌های رایگان تمام شده",
-                        outside_sending_hours: "خارج از ساعت ارسال",
-                      } as Record<string, string>)[String(e.data?.error)] ?? "سرویس‌دهنده نپذیرفت"}`}
-                    </span>
-                  </li>
-                ))}
+                {smsLog.map((e) => {
+                  const state = smsSendState(!!e.data?.sent, e.data?.error);
+                  return (
+                    <li key={e.id} className={state.className}>
+                      <div className="sms-log-copy">
+                        <strong>{SMS_KIND[String(e.data?.kind)] ?? "پیامک"}</strong>
+                        <span className="muted small">{faDateTime.format(new Date(e.occurredAt))}</span>
+                      </div>
+                      <span className="sms-log-state">{state.label}</span>
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           )}
