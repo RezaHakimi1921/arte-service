@@ -146,9 +146,9 @@ public sealed class AnalyticsNightlyJob(IServiceScopeFactory scopes, IClock cloc
               count(*)::int,
               count(DISTINCT user_id)::int,
               count(DISTINCT session_id)::int,
-              avg(duration_ms) FILTER (WHERE duration_ms IS NOT NULL)::int,
+              (avg(duration_ms) FILTER (WHERE duration_ms IS NOT NULL))::int,
               (percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) FILTER (WHERE duration_ms IS NOT NULL))::int,
-              count(*) FILTER (WHERE name IN ('form_error', 'api_error') OR ok IS FALSE)::int
+              (count(*) FILTER (WHERE name IN ('form_error', 'api_error') OR ok IS FALSE))::int
             FROM usage.events
             WHERE occurred_at >= {start} AND occurred_at < {end}
             GROUP BY tenant_id, role, name, coalesce(screen, '')
@@ -275,8 +275,9 @@ public sealed class AnalyticsNightlyJob(IServiceScopeFactory scopes, IClock cloc
             where p.PaidAt >= start && p.PaidAt < end && c.DeletedAt == null && !c.IsSample
             group p by c.TenantId
             into g
-            select new { TenantId = g.Key, Rials = g.Sum(x => x.AmountRials) }
-        ).ToDictionaryAsync(x => x.TenantId, x => x.Rials, ct);
+            select new { TenantId = g.Key, Rials = g.Sum(x => (long?)x.AmountRials) }
+        ).ToListAsync(ct);
+        var receivedMap = received.ToDictionary(x => x.TenantId, x => x.Rials ?? 0);
 
         var invites = await db.SurveyInvites.IgnoreQueryFilters([ArteDbContext.TenantFilter]).AsNoTracking()
             .Where(i => i.SentAt >= start && i.SentAt < end)
@@ -295,7 +296,7 @@ public sealed class AnalyticsNightlyJob(IServiceScopeFactory scopes, IClock cloc
         var ids = tenants.Where(t => t.IsActive).Select(t => t.Id).ToHashSet();
         foreach (var id in intake.Keys) ids.Add(id);
         foreach (var id in delivery.Keys) ids.Add(id);
-        foreach (var id in received.Keys) ids.Add(id);
+        foreach (var id in receivedMap.Keys) ids.Add(id);
         foreach (var id in surveySent.Keys) ids.Add(id);
 
         var rows = new List<BusinessDayRow>();
@@ -309,7 +310,7 @@ public sealed class AnalyticsNightlyJob(IServiceScopeFactory scopes, IClock cloc
                 Cut(tenant?.Name, 160),
                 intake.GetValueOrDefault(id),
                 delivery.GetValueOrDefault(id),
-                received.GetValueOrDefault(id),
+                receivedMap.GetValueOrDefault(id),
                 surveySent.GetValueOrDefault(id),
                 surveyAnswers.GetValueOrDefault(id)));
         }
