@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { compress } from "./photos";
 import { useFeedback } from "./feedback";
 import { api, ApiError } from "./api";
+import { trackFlow } from "./usage";
 import { MotoPlateInput, PlateInput, PlateView, emptyMotoPlate, emptyPlate } from "./plate";
 import { ServicePicker } from "./services";
 import { useIntakeOptions } from "./workshop";
@@ -126,6 +127,22 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
   const [parent, setParent] = useState<ParentSuggestion>(null);
   const [linkParent, setLinkParent] = useState(false);
   const [step, setStep] = useState<1 | 2 | 3>(1);
+  const intakeDone = useRef(false);
+  const intakeStarted = useRef(false);
+  const intakeStep = useRef("essentials");
+  useEffect(() => {
+    const stepName = step === 1 ? "essentials" : step === 2 ? "details" : "review";
+    intakeStep.current = stepName;
+    if (!intakeStarted.current) {
+      intakeStarted.current = true;
+      trackFlow("flow_start", "intake", stepName);
+    } else {
+      trackFlow("flow_step", "intake", stepName);
+    }
+  }, [step]);
+  useEffect(() => () => {
+    if (!intakeDone.current) trackFlow("flow_abandon", "intake", intakeStep.current);
+  }, []);
   const [acceptanceSub, setAcceptanceSub] = useState<AcceptanceSub>("cards");
   const [requestTypes, setRequestTypes] = useState<string[]>([]);
   const [typeCatalog, setTypeCatalog] = useState<RequestTypeOpt[]>([]);
@@ -426,6 +443,8 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
       }
       if (failed > 0) notify(`${formatNumber(failed)} عکس بارگذاری نشد؛ از صفحه‌ی پرونده دوباره اضافه کنید`, "error");
       else if (created.smsNotice) notify(created.smsNotice, "error");
+      intakeDone.current = true;
+      trackFlow("flow_done", "intake", "review");
       onCreated(created.id);
     } catch (err) {
       if (err instanceof ApiError) {

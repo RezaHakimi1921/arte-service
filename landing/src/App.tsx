@@ -353,11 +353,21 @@ function App() {
         </section>
       </main>
 
+      <section className="section" id="privacy">
+        <div className="container">
+          <div className="section-heading">
+            <span>حریم خصوصی</span>
+            <h2>رفتار کار با برنامه ثبت می‌شود</h2>
+            <p>برای بهتر شدن آرته، می‌بینیم کدام صفحه باز شده و یک کار مثل پذیرش تا کجا پیش رفته است. نام، شماره موبایل، پلاک، مبلغ و متنی که می‌نویسید در این ثبت نمی‌آید. این داده فقط برای مدیریت پلتفرم است.</p>
+          </div>
+        </div>
+      </section>
+
       <footer>
         <div className="container footer-grid">
           <div><Logo /><p>تعمیرگاه منظم</p></div>
           <nav aria-label="پیوندهای پاورقی"><a href="#features">قابلیت‌ها</a><a href="#pricing">قیمت</a><a href="#faq">سؤال‌های پرتکرار</a></nav>
-          <nav aria-label="قوانین"><a href="#">قوانین استفاده</a><a href="#">حریم خصوصی</a>{supportPhone && <a href={`tel:${supportPhone}`}>تماس با ما</a>}</nav>
+          <nav aria-label="قوانین"><a href="#">قوانین استفاده</a><a href="#privacy">حریم خصوصی</a>{supportPhone && <a href={`tel:${supportPhone}`}>تماس با ما</a>}</nav>
         </div>
         <div className="container copyright"><span>© ۱۴۰۵ آرته پرشیا؛ همه حقوق محفوظ است.</span><span>ساخته‌شده با دقت در ایران</span></div>
       </footer>

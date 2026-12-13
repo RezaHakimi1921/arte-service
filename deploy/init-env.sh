@@ -40,7 +40,14 @@ MONITORING_TOKEN=$(openssl rand -hex 32)
 MONITORING_ENVIRONMENT=production
 MONITORING_ALLOWED_IPS=
 MONITORING_RATE_LIMIT_PER_MINUTE=60
+# Backup download API (docs/55). Empty token disables the routes. Not printed.
+BACKUP_TOKEN=$(openssl rand -hex 32)
+BACKUP_DIR=/var/backups/arte
+BACKUP_RATE_LIMIT_PER_MINUTE=30
+# Optional age recipient (public key). The private key stays with the owner, never on the server.
+AGE_PUBLIC_KEY=
 ENV
 echo "Wrote $(pwd)/.env (mode 600)."
 echo "Signup invite code: $(grep SIGNUP_INVITE_CODE .env | cut -d= -f2)"
 echo "MONITORING_TOKEN was generated (not shown). Copy it into ArteGroups deploy/.env when wiring the panel."
+echo "BACKUP_TOKEN was generated (not shown). ArteGroups will use it later to download backups."

@@ -23,6 +23,7 @@ import { AccountPage, AppearancePage, BusinessPage, ChecklistBindingsPage, Custo
 import { CatalogView, ReceivablesView } from "./billing";
 import { Customers, type CustomerProfileState } from "./customers";
 import { Skeleton } from "./design";
+import { startUsage, trackScreen } from "./usage";
 
 type Me = {
   id: string;
@@ -359,6 +360,13 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
 
   // A new page starts at the top, not at the previous page's scroll position.
   useEffect(() => { window.scrollTo(0, 0); }, [tab, caseId, newCase, morePage]);
+
+  const screen = tab === "cases" && newCase ? "intake"
+    : (tab === "cases" || tab === "customers") && caseId ? "case"
+    : tab === "settings" && morePage ? `settings_${morePage.toLowerCase()}`
+    : tab;
+  useEffect(() => { startUsage(); }, []);
+  useEffect(() => { trackScreen(screen); }, [screen]);
 
   function go(next: Tab) {
     setTab(next);
