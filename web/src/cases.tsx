@@ -416,6 +416,7 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
   const [paySignal, setPaySignal] = useState(0);
   /** Make/CaseDetail: نمای کلی · صورتحساب · تاریخچه (تصمیم مالک: عین Make، با تب). */
   const [tab, setTab] = useState<"overview" | "invoice" | "timeline">("overview");
+  const [busySmsResend, setBusySmsResend] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -450,6 +451,23 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
       if (err instanceof ApiError && err.status === 409) await load();
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function resendQueuedSms(messageKey: string) {
+    if (busySmsResend || !c) return;
+    setBusySmsResend(messageKey);
+    try {
+      const res = await api<{ accepted: boolean; error?: string | null }>("/api/v1/sms/queue/resend", {
+        body: { caseId: c.id, messageKey },
+      });
+      await load();
+      if (res.accepted) notify("پیامک دوباره ارسال شد");
+      else notify(res.error === "queued_no_credit" ? "اعتبار کافی نیست؛ در صف ماند" : "ارسال انجام نشد", "error");
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : "ارسال مجدد انجام نشد", "error");
+    } finally {
+      setBusySmsResend(null);
     }
   }
 
@@ -872,7 +890,9 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
               </header>
               <ul className="sms-log">
                 {staffSmsLog.map((e) => {
+                  const kind = String(e.data?.kind ?? "");
                   const state = smsSendState(!!e.data?.sent, e.data?.error);
+                  const showResend = c.canManage && e.data?.error === "queue_cancelled" && kind;
                   const who = typeof e.data?.toName === "string" && e.data.toName
                     ? String(e.data.toName)
                     : typeof e.data?.toLast4 === "string" && e.data.toLast4
@@ -887,7 +907,21 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
                           {who ? ` · به ${who}` : ""}
                         </span>
                       </div>
-                      <span className="sms-log-state">{state.label}</span>
+                      <span className="sms-log-state">
+                        {state.label}
+                        {showResend && (
+                          <button
+                            type="button"
+                            className="link"
+                            style={{ marginInlineStart: "var(--sp-2)" }}
+                            disabled={busySmsResend === kind}
+                            aria-busy={busySmsResend === kind}
+                            onClick={() => void resendQueuedSms(kind)}
+                          >
+                            {busySmsResend === kind ? "در حال ارسال…" : "ارسال مجدد"}
+                          </button>
+                        )}
+                      </span>
                     </li>
                   );
                 })}
@@ -902,14 +936,30 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
               </header>
               <ul className="sms-log">
                 {smsLog.map((e) => {
+                  const kind = String(e.data?.kind ?? "");
                   const state = smsSendState(!!e.data?.sent, e.data?.error);
+                  const showResend = c.canManage && e.data?.error === "queue_cancelled" && kind;
                   return (
                     <li key={e.id} className={state.className}>
                       <div className="sms-log-copy">
-                        <strong>{SMS_KIND[String(e.data?.kind)] ?? "پیامک"}</strong>
+                        <strong>{SMS_KIND[kind] ?? "پیامک"}</strong>
                         <span className="muted small">{faDateTime.format(new Date(e.occurredAt))}</span>
                       </div>
-                      <span className="sms-log-state">{state.label}</span>
+                      <span className="sms-log-state">
+                        {state.label}
+                        {showResend && (
+                          <button
+                            type="button"
+                            className="link"
+                            style={{ marginInlineStart: "var(--sp-2)" }}
+                            disabled={busySmsResend === kind}
+                            aria-busy={busySmsResend === kind}
+                            onClick={() => void resendQueuedSms(kind)}
+                          >
+                            {busySmsResend === kind ? "در حال ارسال…" : "ارسال مجدد"}
+                          </button>
+                        )}
+                      </span>
                     </li>
                   );
                 })}

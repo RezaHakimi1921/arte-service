@@ -136,6 +136,7 @@ public static class SmsSendLogEndpoints
         SmsSendErrors.QueuedNoCredit => "اعتبار کافی نبود؛ پیام در صف ماند.",
         SmsSendErrors.SkippedLicense => "به‌خاطر اتمام پرونده‌های رایگان، پیامک فرستاده نشد.",
         SmsSendErrors.SendFailed => "سرویس‌دهنده پیام را نپذیرفت.",
+        SmsSendErrors.QueueCancelled => "از صف پیامک حذف شد.",
         "unknown_message_key" => "نوع پیامک ناشناخته است.",
         "otp_not_via_smartx" => "کد ورود از مسیر اسمارت ارسال نمی‌شود.",
         _ => code,

@@ -205,6 +205,7 @@ button:active { transform: scale(0.97); }
 button:disabled { opacity: 0.6; }
 button.primary { background: var(--accent); color: var(--accent-text); border-color: transparent; font-weight: 700; }
 button.link { background: none; border: none; color: var(--accent); padding-inline: 0; }
+button.link.danger { color: var(--danger); }
 button.danger { color: var(--danger); }
 @media (hover: hover) and (pointer: fine) {
   button:hover { filter: brightness(1.08); }
@@ -2076,6 +2077,7 @@ button[aria-busy="true"]::before {
 }
 @media (min-width: 720px) {
   .pricing-columns { grid-template-columns: repeat(3, 1fr); }
+  .pricing-columns.no-free { grid-template-columns: repeat(2, 1fr); }
 }
 
 a.button {
@@ -3401,6 +3403,11 @@ button.report-stat { width: 100%; min-height: 48px; }
 }
 .sms-queue-list li:last-child { border-block-end: 0; }
 .sms-queue-copy { display: flex; flex-direction: column; gap: var(--sp-0-5); min-width: 0; }
+.sms-queue-table-wrap { overflow-x: auto; margin-inline: calc(-1 * var(--sp-2)); padding-inline: var(--sp-2); }
+.sms-queue-table { width: 100%; border-collapse: collapse; font-size: var(--t-sm); }
+.sms-queue-table th, .sms-queue-table td { padding: var(--sp-2) var(--sp-1-5); text-align: start; border-block-end: 1px solid var(--border); vertical-align: top; }
+.sms-queue-table th { font-weight: 700; color: var(--muted); white-space: nowrap; }
+.sms-queue-table tr.cancelled td { opacity: 0.85; }
 
 input[readonly] { opacity: 0.75; cursor: default; }
 

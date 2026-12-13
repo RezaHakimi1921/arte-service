@@ -181,8 +181,8 @@ public sealed class SmsOutboundQueueTests(ArteApiFactory api)
         var id = await scope.ServiceProvider.GetRequiredService<ArteDbContext>().SmsOutboundMessages
             .IgnoreQueryFilters().Where(x => x.TenantId == tenantId).Select(x => x.Id).SingleAsync();
 
-        var (cancelled, _) = await queue.CancelAsync([id], Guid.CreateVersion7(), default);
-        Assert.Equal(1, cancelled);
+        var (cancelledIds, _) = await queue.CancelAsync([id], Guid.CreateVersion7(), default);
+        Assert.Single(cancelledIds);
 
         var claimed = await queue.ClaimDueAsync(10, default);
         Assert.DoesNotContain(id, claimed);

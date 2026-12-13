@@ -134,6 +134,8 @@ function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSm
   const [rows, setRows] = useState<BusinessRow[] | null>(null);
   const [smsPending, setSmsPending] = useState<SmsAdminPending | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const pageSize = 20;
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -149,11 +151,16 @@ function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSm
       .catch(() => setSmsPending(null));
   }, []);
 
+  useEffect(() => { setPage(0); }, [q, filter]);
+
   const match = FILTERS.find((f) => f.key === filter)!.match;
   const shown = rows?.filter(match).sort((a, b) => {
     if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
     return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
   }) ?? [];
+  const pageCount = Math.max(1, Math.ceil(shown.length / pageSize));
+  const safePage = Math.min(page, pageCount - 1);
+  const pageRows = shown.slice(safePage * pageSize, safePage * pageSize + pageSize);
   const pendingCharges = smsPending?.pendingChargeRequests ?? 0;
   const pendingTemplates = smsPending?.pendingTemplateRequests ?? 0;
   const pendingSmsAll = pendingCharges + pendingTemplates;
@@ -192,8 +199,15 @@ function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSm
       {error && <p className="error" role="alert">{error}</p>}
       {!rows && !error && <Skeleton />}
       {rows && shown.length === 0 && <p className="muted">کسب‌وکاری با این شرایط نیست.</p>}
+      {shown.length > pageSize && (
+        <div className="pager row-between" aria-label="صفحه‌بندی کسب‌وکارها">
+          <button type="button" className="secondary" disabled={safePage <= 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>قبلی</button>
+          <span className="muted small font-num">{formatNumber(safePage + 1)} / {formatNumber(pageCount)}</span>
+          <button type="button" className="secondary" disabled={safePage >= pageCount - 1} onClick={() => setPage((p) => p + 1)}>بعدی</button>
+        </div>
+      )}
       <div className="settings-list">
-        {shown.map((b) => (
+        {pageRows.map((b) => (
           <div key={b.id} className="admin-row-wrap">
           <button type="button" className="settings-row admin-row" onClick={() => onOpen(b.id)}>
             <span className="settings-row-text admin-cells">

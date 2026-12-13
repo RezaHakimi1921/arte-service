@@ -178,6 +178,10 @@ export function LicensePage({ onBack }: { onBack: () => void }) {
             comparison={data.comparison}
             months={months}
             onMonths={setMonths}
+            hideFree={
+              !data.status.onCaseTrial
+              && (data.status.kind === "paid" || data.status.kind === "gift")
+            }
             cta={(pkg, column) => {
               if (column === "free") {
                 return { label: "شروع کنید", onClick: () => setPicked(null) };

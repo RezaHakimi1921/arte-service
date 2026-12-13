@@ -56,12 +56,14 @@ export function PricingBoard({
   months,
   onMonths,
   cta,
+  hideFree = false,
 }: {
   packages: PricingPackage[];
   comparison: ComparisonRow[];
   months: number;
   onMonths: (m: number) => void;
   cta: (pkg: PricingPackage | null, column: "free" | "core" | "full") => { href?: string; label: string; onClick?: () => void };
+  hideFree?: boolean;
 }) {
   const core = packageFor(packages, months, CORE_KEY);
   const full = packageFor(packages, months, FULL_KEY);
@@ -81,18 +83,20 @@ export function PricingBoard({
         })}
       </div>
 
-      <div className="pricing-columns">
-        <PriceColumn
-          title="رایگان"
-          desc={`برای شروع کار تعمیرگاه تا ${formatNumber(15)} پرونده.`}
-          body={
-            <div className="price-hero">
-              <strong className="font-num">۰</strong>
-              <span>تومان<br /><small>تا {formatNumber(15)} پرونده</small></span>
-            </div>
-          }
-          action={cta(null, "free")}
-        />
+      <div className={`pricing-columns${hideFree ? " no-free" : ""}`}>
+        {!hideFree && (
+          <PriceColumn
+            title="رایگان"
+            desc={`برای شروع کار تعمیرگاه تا ${formatNumber(15)} پرونده.`}
+            body={
+              <div className="price-hero">
+                <strong className="font-num">۰</strong>
+                <span>تومان<br /><small>تا {formatNumber(15)} پرونده</small></span>
+              </div>
+            }
+            action={cta(null, "free")}
+          />
+        )}
         <PriceColumn
           title="پایه"
           desc="پذیرش، پرونده، خسارت بدون رسانه، کارکنان و حقوق."
@@ -116,7 +120,7 @@ export function PricingBoard({
               <thead>
                 <tr>
                   <th scope="col">امکان</th>
-                  <th scope="col">رایگان</th>
+                  {!hideFree && <th scope="col">رایگان</th>}
                   <th scope="col">پایه</th>
                   <th scope="col">کامل</th>
                 </tr>
@@ -125,7 +129,7 @@ export function PricingBoard({
                 {comparison.map((r) => (
                   <tr key={r.id}>
                     <th scope="row">{r.title}</th>
-                    <td>{cell(r.freeValue)}</td>
+                    {!hideFree && <td>{cell(r.freeValue)}</td>}
                     <td>{cell(r.coreValue)}</td>
                     <td>{cell(r.fullValue)}</td>
                   </tr>
