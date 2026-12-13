@@ -1,12 +1,17 @@
 using Arte.Api.Security;
 using Arte.Core.Common;
 using Arte.Core.Data;
+using Arte.Core.Identity;
 using Arte.Core.Messaging;
 using Microsoft.EntityFrameworkCore;
 
 namespace Arte.Api.Sms;
 
-/// <summary>Platform-admin read API for <see cref="SmsSendLog"/> (doc 47 phase 2). Not tenant-filtered; every filter names TenantId.</summary>
+/// <summary>
+/// Send-log reads: platform admin sees every tenant (doc 47 phase 2);
+/// the branch sees only its own shop messages (doc 47 phase 6 — no OTP).
+/// <see cref="SmsSendLog"/> is not tenant-filtered; every query names TenantId.
+/// </summary>
 public static class SmsSendLogEndpoints
 {
     public const int DefaultTake = 50;
@@ -15,8 +20,36 @@ public static class SmsSendLogEndpoints
     public static void MapSmsSendLogs(this IEndpointRouteBuilder app)
     {
         var admin = app.MapGroup("/api/v1/admin/sms/send-logs").RequirePlatformAdmin();
-        admin.MapGet("", ListAsync);
+        admin.MapGet("", AdminListAsync);
+
+        app.MapGet("/api/v1/sms/send-logs", ShopListAsync).RequirePermission(Permissions.ReportsView);
     }
+
+    private static Task<IResult> AdminListAsync(
+        Guid? tenantId,
+        DateTimeOffset? from,
+        DateTimeOffset? to,
+        string? messageKey,
+        string? status,
+        string? mobile,
+        int? skip,
+        int? take,
+        ArteDbContext db,
+        CancellationToken ct) =>
+        ListAsync(tenantId, from, to, messageKey, status, mobile, skip, take, shopOnly: false, db, ct);
+
+    private static Task<IResult> ShopListAsync(
+        DateTimeOffset? from,
+        DateTimeOffset? to,
+        string? messageKey,
+        string? status,
+        string? mobile,
+        int? skip,
+        int? take,
+        RequestUser me,
+        ArteDbContext db,
+        CancellationToken ct) =>
+        ListAsync(me.RequiredMembership.TenantId, from, to, messageKey, status, mobile, skip, take, shopOnly: true, db, ct);
 
     private static async Task<IResult> ListAsync(
         Guid? tenantId,
@@ -27,6 +60,7 @@ public static class SmsSendLogEndpoints
         string? mobile,
         int? skip,
         int? take,
+        bool shopOnly,
         ArteDbContext db,
         CancellationToken ct)
     {
@@ -35,6 +69,14 @@ public static class SmsSendLogEndpoints
 
         var q = db.SmsSendLogs.AsNoTracking().AsQueryable();
         if (tenantId is { } tid) q = q.Where(x => x.TenantId == tid);
+        // Branch panel: never OTP (Arte-paid, may leak codes) and never other tenants.
+        if (shopOnly)
+        {
+            if (tenantId is null) return Results.Problem(statusCode: 403, title: "دسترسی لازم را ندارید.");
+            q = q.Where(x => x.MessageKey != MessageKeys.AuthOtp);
+            if (!string.IsNullOrWhiteSpace(messageKey) && messageKey.Trim() == MessageKeys.AuthOtp)
+                return Results.Ok(new { Skip = pageSkip, Take = pageTake, HasMore = false, Items = Array.Empty<object>() });
+        }
         if (from is { } f) q = q.Where(x => x.CreatedAt >= f);
         if (to is { } t) q = q.Where(x => x.CreatedAt <= t);
         if (!string.IsNullOrWhiteSpace(messageKey)) q = q.Where(x => x.MessageKey == messageKey.Trim());

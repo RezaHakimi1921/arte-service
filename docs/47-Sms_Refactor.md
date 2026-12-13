@@ -154,7 +154,7 @@ CustomerNotifier / SurveySender / SmsOutboundDispatcher / OtpService
 | **۳** | جداول `SmsOrder` و `SmsOrderPayment` + نوشتن همزمان از جریان فعلی (dual-write) + `SourceType/SourceId` روی ledger | متوسط — **در حال انجام روی `feature/sms-phase3-orders`** | — |
 | **۴** | سوئیچ UI و API به `SmsOrder`؛ مسیر `/charge-requests` به‌صورت alias باقی می‌ماند | متوسط — **در حال انجام روی `feature/sms-phase4-orders-ui`** | ۳ |
 | **۵** | افزودن ارائه‌دهنده‌ی درگاه روی همان جریان (`IPaymentGateway`) | متوسط/بزرگ | ۴ + انتخاب درگاه |
-| **۶** | لیست برای خود کسب‌وکار؛ حذف `SmsChargeRequests` بعد از مهاجرت کامل؛ ادغام صف با لاگ | بعداً | ۱ تا ۵ |
+| **۶** | لیست برای خود کسب‌وکار (`GET /api/v1/sms/send-logs` + تنظیمات ← گزارش پیام‌های ارسالی)؛ حذف `SmsChargeRequests` بعد از مهاجرت کامل؛ ادغام صف با لاگ | لیست شعبه انجام شد؛ بقیه بعداً | ۱ تا ۵ |
 
 فاز ۳ بعد از ۱ لازم نیست؛ مستقل‌اند و می‌توان به هر ترتیب رفت.
 
