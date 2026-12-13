@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using Arte.Api.Licensing;
 using Arte.Api.Sms;
 using Arte.Core.Cases;
 using Arte.Core.Common;
@@ -90,8 +91,12 @@ public sealed class CustomerNotifier(ArteDbContext db, ISmsProvider sms, IClock 
                 _ => false,
             };
             if (!t.CustomerSmsEnabled || !wanted) return null;
-            // Where the survey add-on sends its SMS after delivery, that one replaces the «delivered» SMS.
-            if (messageKey == MessageKeys.CaseDelivered && t.SurveyEnabled && t.SurveySendOn) return null;
+            // Where a fresh survey will actually go out, that SMS replaces the «delivered» one.
+            if (messageKey == MessageKeys.CaseDelivered && t.SurveyEnabled && t.SurveySendOn)
+            {
+                var access = await LicenseService.AccessAsync(db, c.TenantId, clock.UtcNow, ct);
+                if (LicenseService.AllowsFreshSurvey(access)) return null;
+            }
             return SoftFailNotice(await SendAsync(c, t, messageKey, ct));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

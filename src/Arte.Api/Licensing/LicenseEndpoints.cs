@@ -1,3 +1,4 @@
+using Arte.Api.Platform;
 using Arte.Api.Security;
 using Arte.Core.Common;
 using Arte.Core.Data;
@@ -51,7 +52,7 @@ public static class LicenseEndpoints
                 Plans = plans,
                 Packages = packages.Select(PublicPricingEndpoints.PackagePublic),
                 Comparison = comparison,
-                SupportPhone = config["Platform:SupportPhone"],
+                SupportPhone = PlatformSettingsService.ShownPhone(await PlatformSettingsService.EnsureAsync(db, config, ct), config),
             });
         }).RequirePermission(Permissions.SettingsManage);
 
@@ -88,7 +89,15 @@ public static class LicenseEndpoints
                 Cases = allCases.Count(c => c.TenantId == t.Id && !c.IsSample),
                 LastCaseAt = allCases.Where(c => c.TenantId == t.Id && !c.IsSample)
                     .Max(c => (DateTimeOffset?)c.OpenedAt),
-                License = db.Licenses.Where(l => l.TenantId == t.Id).OrderByDescending(l => l.EndsAt)
+                LiveLicense = db.Licenses.Where(l => l.TenantId == t.Id
+                        && (l.Kind == LicenseKinds.Paid || l.Kind == LicenseKinds.Gift)
+                        && l.StartsAt <= now && now < l.EndsAt)
+                    .OrderByDescending(l => l.EndsAt)
+                    .Select(l => new { l.Kind, l.EndsAt }).FirstOrDefault(),
+                HadPaid = db.Licenses.IgnoreQueryFilters(new[] { ArteDbContext.SoftDeleteFilter })
+                    .Any(l => l.TenantId == t.Id && (l.Kind == LicenseKinds.Paid || l.Kind == LicenseKinds.Gift)),
+                TrialLicense = db.Licenses.Where(l => l.TenantId == t.Id && l.Kind == LicenseKinds.Trial)
+                    .OrderByDescending(l => l.EndsAt)
                     .Select(l => new { l.Kind, l.EndsAt }).FirstOrDefault(),
             }).ToListAsync(ct);
 
@@ -99,8 +108,13 @@ public static class LicenseEndpoints
                 var used = r.Cases;
                 var limit = LicensePolicy.TrialCaseLimit;
                 var left = Math.Max(0, limit - used);
-                var onTrial = r.License?.Kind == LicenseKinds.Trial;
-                var (state, days) = LicensePolicy.StateOf(r.License?.EndsAt, now);
+                var show = r.LiveLicense ?? (r.HadPaid ? null : r.TrialLicense);
+                var onTrial = !r.HadPaid && r.LiveLicense is null && show?.Kind == LicenseKinds.Trial;
+                var (state, days) = r.LiveLicense is not null
+                    ? LicensePolicy.StateOf(r.LiveLicense.EndsAt, now)
+                    : r.HadPaid
+                        ? (LicenseStates.Expired, 0)
+                        : LicensePolicy.StateOf(show?.EndsAt, now);
                 if (onTrial && state != LicenseStates.Expired)
                 {
                     if (used >= limit) { state = LicenseStates.Expired; days = 0; }
@@ -111,7 +125,7 @@ public static class LicenseEndpoints
                 {
                     r.Id, r.Name, r.Phone, r.CreatedAt, r.IsActive, r.Brand, r.Mine, r.Owner, r.Staff, r.Cases, r.LastCaseAt,
                     r.SmsParts, SmsValueRial = smsValueRial, SalePricePerPartRial = salePricePerPartRial,
-                    License = new LicenseStatus(state, days, r.License?.EndsAt, r.License?.Kind, used, limit, left, onTrial),
+                    License = new LicenseStatus(state, days, show?.EndsAt, r.LiveLicense?.Kind ?? (r.HadPaid ? LicenseKinds.Paid : show?.Kind), used, limit, left, onTrial),
                 };
             }));
         });
@@ -249,10 +263,17 @@ public static class LicenseEndpoints
             if (kind is not (LicenseKinds.Paid or LicenseKinds.Gift)) errors["kind"] = ["نوع باید خرید یا هدیه باشد."];
             Plan? plan = null;
             LicensePackage? package = null;
+            string[]? packageCodes = null;
             if (req.PackageId is { } packageId)
             {
                 package = await db.LicensePackages.AsNoTracking().SingleOrDefaultAsync(p => p.Id == packageId, ct);
                 if (package is null) errors["packageId"] = ["پکیج پیدا نشد."];
+                else
+                    packageCodes = await (
+                        from link in db.LicensePackageProducts.AsNoTracking()
+                        join product in db.LicenseProducts.AsNoTracking() on link.ProductId equals product.Id
+                        where link.PackageId == package.Id
+                        select product.Code).ToArrayAsync(ct);
             }
             if (req.PlanId is { } planId)
             {
@@ -279,6 +300,7 @@ public static class LicenseEndpoints
             {
                 TenantId = id, Kind = kind, PlanId = plan?.Id, PackageId = package?.Id,
                 PlanName = label,
+                Features = LicenseService.FeaturesForGrant(packageCodes, package is not null),
                 StartsAt = start, EndsAt = start.AddMonths(months).AddDays(days),
                 PriceRials = price, Note = string.IsNullOrWhiteSpace(req.Note) ? null : req.Note.Trim(),
                 CreatedBy = me.RequiredUserId, CreatedAt = now,

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ApiError, api } from "./api";
+﻿import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { ApiError, api, apiBlob } from "./api";
 import { useFeedback } from "./feedback";
 import { VEHICLE_KINDS } from "./vehicles";
 import { KIND_NAMES, jalaliDate, licenseHeadline, type LicenseStatus } from "./license";
@@ -94,7 +94,7 @@ function AdminPage({ title, back, onBack, children }: { title: string; back: str
 
 /** Platform admin panel: every business (branch), its subscription and switch, and the price list. */
 export function AdminPanel({ onBack }: { onBack?: () => void }) {
-  const [view, setView] = useState<{ page: "list" } | { page: "business"; id: string } | { page: "plans" } | { page: "license-catalog" } | { page: "survey" } | { page: "catalog" } | { page: "brands" } | { page: "sms"; openCharges?: boolean } | { page: "sms-logs" }>({ page: "list" });
+  const [view, setView] = useState<{ page: "list" } | { page: "business"; id: string } | { page: "plans" } | { page: "license-catalog" } | { page: "survey" } | { page: "catalog" } | { page: "brands" } | { page: "sms"; openCharges?: boolean } | { page: "sms-logs" } | { page: "platform" } | { page: "license-orders" }>({ page: "list" });
   useEffect(() => { window.scrollTo(0, 0); }, [view]);
   if (view.page === "business") return <AdminBusiness id={view.id} onBack={() => setView({ page: "list" })} />;
   if (view.page === "license-catalog") return <AdminLicenseCatalog onBack={() => setView({ page: "list" })} onLegacyPlans={() => setView({ page: "plans" })} />;
@@ -104,6 +104,8 @@ export function AdminPanel({ onBack }: { onBack?: () => void }) {
     onOpenLogs={() => setView({ page: "sms-logs" })} openChargesOnMount={view.openCharges} />;
   if (view.page === "sms-logs") return <AdminSmsSendLogPage onBack={() => setView({ page: "sms" })} />;
   if (view.page === "catalog") return <AdminStandardCatalog onBack={() => setView({ page: "list" })} />;
+  if (view.page === "platform") return <AdminPlatformSettings onBack={() => setView({ page: "list" })} />;
+  if (view.page === "license-orders") return <AdminLicenseOrders onBack={() => setView({ page: "list" })} onOpen={(id) => setView({ page: "business", id })} />;
   if (view.page === "survey")
     return (
       <AdminPage title="سؤال‌های نظرسنجی" back="فهرست" onBack={() => setView({ page: "list" })}>
@@ -113,7 +115,8 @@ export function AdminPanel({ onBack }: { onBack?: () => void }) {
     );
   return <AdminList onBack={onBack} onOpen={(id) => setView({ page: "business", id })} onLicenseCatalog={() => setView({ page: "license-catalog" })} onSurvey={() => setView({ page: "survey" })}
     onCatalog={() => setView({ page: "catalog" })} onSms={() => setView({ page: "sms" })} onSmsCharges={() => setView({ page: "sms", openCharges: true })}
-    onSmsLogs={() => setView({ page: "sms-logs" })} onBrands={() => setView({ page: "brands" })} />;
+    onSmsLogs={() => setView({ page: "sms-logs" })} onBrands={() => setView({ page: "brands" })}
+    onPlatform={() => setView({ page: "platform" })} onLicenseOrders={() => setView({ page: "license-orders" })} />;
 }
 
 function AdminMenuBadge({ count }: { count: number }) {
@@ -121,9 +124,10 @@ function AdminMenuBadge({ count }: { count: number }) {
   return <span className="admin-menu-badge font-num" aria-label={`${count} در انتظار`}>{formatNumber(count)}</span>;
 }
 
-function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSms, onSmsCharges, onSmsLogs, onBrands }: {
+function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSms, onSmsCharges, onSmsLogs, onBrands, onPlatform, onLicenseOrders }: {
   onBack?: () => void; onOpen: (id: string) => void; onLicenseCatalog: () => void; onSurvey: () => void; onCatalog: () => void;
   onSms: () => void; onSmsCharges: () => void; onSmsLogs: () => void; onBrands: () => void;
+  onPlatform: () => void; onLicenseOrders: () => void;
 }) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -164,6 +168,8 @@ function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSm
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="نام تعمیرگاه، نام یا موبایل مالک" aria-label="جستجوی کسب‌وکار" />
         <button onClick={onBrands}>برندها و شعب</button>
         <button onClick={onLicenseCatalog}>محصولات و پکیج‌ها</button>
+        <button type="button" onClick={onLicenseOrders}>سفارش‌های اشتراک</button>
+        <button type="button" onClick={onPlatform}>تنظیمات پلتفرم</button>
         <button onClick={onSurvey}>سؤال‌های نظرسنجی</button>
         <button onClick={onCatalog}>کالا و خدمات پرمصرف</button>
         <button type="button" className="admin-menu-row" onClick={onSms}>
@@ -1274,6 +1280,139 @@ function AdminBrands({ onBack, onOpen }: { onBack: () => void; onOpen: (id: stri
       <SelectSheet open={picking === "copy"} title="کپی از شعبه" value={f.copyFrom || null} noneLabel="بدون کپی" onClose={() => setPicking(null)}
         items={all.map((b) => ({ value: b.id, label: b.name, hint: b.brand ?? undefined }))}
         onSelect={(v) => { setF({ ...f, copyFrom: v ?? "" }); setPicking(null); }} />
+    </AdminPage>
+  );
+}
+
+type LicenseOrderAdmin = {
+  id: string; tenantId: string; shop: string | null; kind: string; packageName: string;
+  finalPriceRials: number; status: string; createdAt: string; rejectReason: string | null;
+};
+const ORDER_STATUS: Record<string, string> = {
+  pending: "در انتظار", approved: "تأیید شد", rejected: "رد شد", cancelled: "لغو شد",
+};
+
+function AdminLicenseOrders({ onBack, onOpen }: { onBack: () => void; onOpen: (id: string) => void }) {
+  const { notify } = useFeedback();
+  const [rows, setRows] = useState<LicenseOrderAdmin[] | null>(null);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const load = useCallback(() => {
+    api<LicenseOrderAdmin[]>("/api/v1/admin/license-orders?status=pending").then(setRows).catch(() => setRows([]));
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  async function act(id: string, path: "approve" | "reject" | "cancel") {
+    if (path !== "approve" && reason.trim().length < 2) { notify("دلیل را بنویسید", "error"); return; }
+    setBusy(id);
+    try {
+      await api(`/api/v1/admin/license-orders/${id}/${path}`, { method: "POST", body: path === "approve" ? {} : { reason: reason.trim() } });
+      notify(path === "approve" ? "سفارش تأیید شد" : path === "reject" ? "سفارش رد شد" : "سفارش لغو شد");
+      setReason("");
+      load();
+    } catch (e) { notify(e instanceof ApiError ? e.message : "انجام نشد", "error"); }
+    finally { setBusy(null); }
+  }
+
+  async function openReceipt(id: string) {
+    try {
+      const blob = await apiBlob(`/api/v1/admin/license-orders/${id}/receipt`);
+      window.open(URL.createObjectURL(blob), "_blank", "noopener");
+    } catch (e) { notify(e instanceof ApiError ? e.message : "رسید باز نشد", "error"); }
+  }
+
+  return (
+    <AdminPage title="سفارش‌های اشتراک" back="فهرست" onBack={onBack}>
+      <Field label="دلیل رد یا لغو">
+        <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} />
+      </Field>
+      {!rows && <Skeleton />}
+      {rows && rows.length === 0 && <p className="muted">سفارش در انتظاری نیست.</p>}
+      <div className="settings-list">
+        {rows?.map((o) => (
+          <div key={o.id} className="card">
+            <p><strong>{o.shop ?? "شعبه"}</strong> · {o.packageName}</p>
+            <p className="muted small">{ORDER_STATUS[o.status] ?? o.status} · <span className="font-num">{formatNumber(Math.round(o.finalPriceRials / 10))}</span> تومان · {jalaliDate.format(new Date(o.createdAt))}</p>
+            <div className="sheet-actions">
+              <button type="button" className="secondary" onClick={() => openReceipt(o.id)}>رسید</button>
+              <button type="button" className="secondary" onClick={() => onOpen(o.tenantId)}>شعبه</button>
+              <button type="button" className="primary" disabled={busy === o.id} aria-busy={busy === o.id} onClick={() => act(o.id, "approve")}>{busy === o.id ? "در حال ثبت…" : "تأیید"}</button>
+              <button type="button" disabled={busy === o.id} onClick={() => act(o.id, "reject")}>رد</button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </AdminPage>
+  );
+}
+
+type BillingSettings = {
+  supportPhone: string; bankCardNumber: string; bankCardHolderName: string;
+  signupAlertEnabled: boolean; signupAlertMobiles: string[];
+};
+
+function AdminPlatformSettings({ onBack }: { onBack: () => void }) {
+  const { notify } = useFeedback();
+  const [row, setRow] = useState<BillingSettings | null>(null);
+  const [phone, setPhone] = useState("");
+  const [card, setCard] = useState("");
+  const [holder, setHolder] = useState("");
+  const [alertOn, setAlertOn] = useState(false);
+  const [mobiles, setMobiles] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api<BillingSettings>("/api/v1/admin/billing-settings").then((r) => {
+      setRow(r);
+      setPhone(r.supportPhone ?? "");
+      setCard(r.bankCardNumber ?? "");
+      setHolder(r.bankCardHolderName ?? "");
+      setAlertOn(r.signupAlertEnabled);
+      setMobiles((r.signupAlertMobiles ?? []).join("\n"));
+    }).catch(() => setRow(null));
+  }, []);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await api("/api/v1/admin/billing-settings", {
+        method: "PUT",
+        body: {
+          supportPhone: phone,
+          bankCardNumber: card,
+          bankCardHolderName: holder,
+          signupAlertEnabled: alertOn,
+          signupAlertMobiles: mobiles.split(/[\s,،]+/).map((s) => s.trim()).filter(Boolean),
+        },
+      });
+      notify("تنظیمات ذخیره شد");
+    } catch (err) { notify(err instanceof ApiError ? err.message : "ذخیره نشد", "error"); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <AdminPage title="تنظیمات پلتفرم" back="فهرست" onBack={onBack}>
+      {!row ? <Skeleton /> : (
+        <form className="plain-form" onSubmit={save}>
+          <Field label="شماره پشتیبانی">
+            <MobileInput value={phone} onChange={setPhone} />
+          </Field>
+          <Field label="شماره کارت">
+            <input dir="ltr" inputMode="numeric" value={card} maxLength={16} onChange={(e) => setCard(toLatinDigits(e.target.value).replace(/\D/g, "").slice(0, 16))} />
+          </Field>
+          <Field label="نام صاحب کارت">
+            <input value={holder} maxLength={80} onChange={(e) => setHolder(e.target.value)} />
+          </Field>
+          <label className="check">
+            <input type="checkbox" checked={alertOn} onChange={(e) => setAlertOn(e.target.checked)} />
+            <span>پیامک هشدار ثبت‌نام جدید (از پنل مرکزی، ساعت ۸ تا ۲۳)</span>
+          </label>
+          <Field label="گیرنده‌های هشدار">
+            <textarea value={mobiles} rows={3} onChange={(e) => setMobiles(e.target.value)} placeholder="هر شماره در یک خط" />
+          </Field>
+          <button className="primary block" disabled={busy} aria-busy={busy}>{busy ? "در حال ذخیره…" : "ذخیره"}</button>
+        </form>
+      )}
     </AdminPage>
   );
 }

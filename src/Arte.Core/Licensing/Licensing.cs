@@ -41,6 +41,11 @@ public sealed class License : ISoftDeletable
     public string? PlanName { get; set; }
     /// <summary>Optional link to a catalog package (new purchases); old grants keep only <see cref="PlanId"/>.</summary>
     public Guid? PackageId { get; set; }
+    /// <summary>
+    /// Snapshot of feature codes at grant time (doc 54). Access for a live paid/gift is the union of these;
+    /// a trial row does not unlock unlimited media — that stays on the free quota.
+    /// </summary>
+    public string[] Features { get; set; } = [];
     public DateTimeOffset StartsAt { get; set; }
     public DateTimeOffset EndsAt { get; set; }
     /// <summary>What was paid for it (0 for trial and gifts).</summary>
@@ -68,6 +73,10 @@ public static class LicensePolicy
     public const int TrialDays = 14;
     /// <summary>Free cases a new shop may open before buying a licence (sample cases do not count).</summary>
     public const int TrialCaseLimit = 15;
+    /// <summary>Distinct cases that may hold a photo on the free plan. Deleting a photo does not give the slot back.</summary>
+    public const int TrialPhotoCaseLimit = 10;
+    /// <summary>Distinct cases that may hold a video on the free plan.</summary>
+    public const int TrialVideoCaseLimit = 5;
     /// <summary>SMS parts granted at sign-up (fixed gift; not derived from toman).</summary>
     public const long SignupSmsCreditParts = 100;
     /// <summary>Legacy toman figure for docs; signup uses <see cref="SignupSmsCreditParts"/>.</summary>

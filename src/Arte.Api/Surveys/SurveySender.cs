@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Arte.Api.Licensing;
 using Arte.Core.Cases;
 using Arte.Core.Common;
 using Arte.Core.Data;
@@ -84,8 +85,10 @@ public sealed class SurveySender(IServiceScopeFactory scopes, IClock clock, ILog
         var t = await db.Tenants.AsNoTracking().SingleAsync(x => x.Id == tenantId, ct);
         var c = await db.Cases.AsNoTracking().SingleOrDefaultAsync(x => x.Id == invite.CaseId, ct);   // null when deleted
 
-        // Switched off, branch closed or case gone since delivery: do not send.
-        if (!t.SurveyEnabled || !t.SurveySendOn || !t.IsActive || c is null || c.TrackingCode is null)
+        // Switched off, branch closed, case gone, or the plan no longer includes a fresh survey: do not send.
+        var access = await LicenseService.AccessAsync(db, tenantId, now, ct);
+        if (!t.SurveyEnabled || !t.SurveySendOn || !t.IsActive || c is null || c.TrackingCode is null
+            || !LicenseService.AllowsFreshSurvey(access))
         {
             invite.CancelledAt = now;
             invite.ClaimedAt = null;

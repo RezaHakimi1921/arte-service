@@ -53,4 +53,6 @@ public static class MessageKeys
     public const string StaffWorkFinished = "staff.work_finished";
     /// <summary>Satisfaction survey after delivery (link to the tracking page, /s/{code}).</summary>
     public const string SurveyRequest = "survey.request";
+    /// <summary>Central-panel alert when a branch signs up. Not a branch template; Arte pays for it.</summary>
+    public const string SignupAlert = "signup.alert";
 }

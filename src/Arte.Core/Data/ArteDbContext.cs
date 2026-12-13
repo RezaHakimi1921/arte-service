@@ -10,6 +10,7 @@ using Arte.Core.Tenancy;
 using Arte.Core.Workflows;
 using Arte.Core.Workshop;
 using Arte.Core.Licensing;
+using Arte.Core.Platform;
 using Microsoft.EntityFrameworkCore;
 
 namespace Arte.Core.Data;
@@ -42,6 +43,8 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
     public DbSet<LicensePackage> LicensePackages => Set<LicensePackage>();
     public DbSet<LicensePackageProduct> LicensePackageProducts => Set<LicensePackageProduct>();
     public DbSet<LicenseComparisonRow> LicenseComparisonRows => Set<LicenseComparisonRow>();
+    public DbSet<LicenseOrder> LicenseOrders => Set<LicenseOrder>();
+    public DbSet<PlatformSettings> PlatformSettings => Set<PlatformSettings>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<Asset> Assets => Set<Asset>();
@@ -274,6 +277,7 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
             e.Property(x => x.Kind).HasMaxLength(16);
             e.Property(x => x.PlanName).HasMaxLength(80);
             e.Property(x => x.Note).HasMaxLength(500);
+            e.Property(x => x.Features).HasDefaultValueSql("'{core,media_survey}'::text[]");
             e.HasIndex(x => new { x.TenantId, x.EndsAt });
             e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId);
             e.HasOne<Plan>().WithMany().HasForeignKey(x => x.PlanId).OnDelete(DeleteBehavior.Restrict);
@@ -306,6 +310,33 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
             e.Property(x => x.CoreValue).HasMaxLength(40);
             e.Property(x => x.FullValue).HasMaxLength(40);
             e.HasIndex(x => x.SortOrder);
+        });
+        b.Entity<LicenseOrder>(e =>
+        {
+            e.Property(x => x.Kind).HasMaxLength(20);
+            e.Property(x => x.PackageName).HasMaxLength(80);
+            e.Property(x => x.Status).HasMaxLength(16);
+            e.Property(x => x.ReceiptPath).HasMaxLength(300);
+            e.Property(x => x.ContentType).HasMaxLength(40);
+            e.Property(x => x.ReceiptSha256).HasMaxLength(64);
+            e.Property(x => x.RejectReason).HasMaxLength(500);
+            e.Property(x => x.AffectedLicenseIds).HasMaxLength(2000);
+            e.HasIndex(x => x.TenantId).IsUnique().HasFilter("\"Status\" = 'pending'");
+            e.HasIndex(x => x.ReceiptSha256)
+                .IsUnique()
+                .HasFilter("\"ReceiptSha256\" IS NOT NULL AND \"Status\" IN ('pending', 'approved')");
+            e.HasIndex(x => x.CreatedAt);
+            e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<LicensePackage>().WithMany().HasForeignKey(x => x.PackageId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<License>().WithMany().HasForeignKey(x => x.LicenseId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<PlatformSettings>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.SupportPhone).HasMaxLength(20);
+            e.Property(x => x.BankCardNumber).HasMaxLength(24);
+            e.Property(x => x.BankCardHolderName).HasMaxLength(80);
         });
         b.Entity<Tenant>().Property(x => x.IsActive).HasDefaultValue(true);
         b.Entity<Organization>(e =>

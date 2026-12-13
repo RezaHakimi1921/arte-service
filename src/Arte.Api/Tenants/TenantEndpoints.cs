@@ -335,7 +335,8 @@ public static class TenantEndpoints
             // workflow seed default (MotorcycleRepair) without inventing car_repair for experimental-only.
             var derivedBt = ServiceCatalog.TryBusinessTypeFor(offered!);
             var tenant = await ProvisionAsync(scopes, me.RequiredUserId, name!, phone, ownerName, ct,
-                businessType ?? derivedBt ?? BusinessTypes.MotorcycleRepair, organizationId: null, offeredServiceKeys: offered!.ToArray());
+                businessType ?? derivedBt ?? BusinessTypes.MotorcycleRepair, organizationId: null, offeredServiceKeys: offered!.ToArray(),
+                signupAlert: true);
 
             return Results.Created($"/api/v1/tenants/{tenant.Id}", new
             {
@@ -358,7 +359,7 @@ public static class TenantEndpoints
     /// <summary>Creates a business with the motorcycle workflow and makes the user its owner.</summary>
     public static async Task<Tenant> ProvisionAsync(IServiceScopeFactory scopes, Guid ownerUserId, string name,
         string? phone, string? ownerName, CancellationToken ct, string businessType = BusinessTypes.MotorcycleRepair,
-        Guid? organizationId = null, string[]? offeredServiceKeys = null)
+        Guid? organizationId = null, string[]? offeredServiceKeys = null, bool signupAlert = false)
     {
         // A fresh scope so the new tenant becomes the tenant of this unit of work only.
         await using var scope = scopes.CreateAsyncScope();
@@ -426,6 +427,9 @@ public static class TenantEndpoints
         // Every new business starts with the sample case the intro tour walks through.
         if (sp.GetRequiredService<IConfiguration>().GetValue("Onboarding:SampleData", true))
             await Arte.Api.Onboarding.OnboardingEndpoints.EnsureSampleAsync(db, owner, clock, ct);
+
+        if (signupAlert)
+            await Arte.Api.Platform.SignupAlert.TrySendAsync(sp, tenant, ownerName, ct);
         return tenant;
     }
 
