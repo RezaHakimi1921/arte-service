@@ -2,9 +2,11 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Arte.Api.Sms;
+using Arte.Core.Cases;
 using Arte.Core.Common;
 using Arte.Core.Data;
 using Arte.Core.Messaging;
+using Arte.Core.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -137,6 +139,119 @@ public sealed class SmsBranchQueueTests(ArteApiFactory api)
         var removed = await purger.RunOnceAsync(default, DateTimeOffset.UtcNow);
         Assert.True(removed >= 1);
         Assert.False(await db.SmsOutboundMessages.IgnoreQueryFilters().AnyAsync(x => x.Id == id));
+    }
+
+    [Fact]
+    public async Task Cancel_sets_timeline_queue_cancelled_and_cancelled_by_name()
+    {
+        var (owner, tenantId) = await api.NewBusinessAsync();
+        await SetBranchPartsAsync(tenantId, 0);
+        var caseMobile = ArteApiFactory.NewMobile();
+        var created = await owner.PostAsJsonAsync("/api/v1/cases", new { mobile = caseMobile, request = "تست صف" });
+        Assert.True(created.IsSuccessStatusCode, await created.Content.ReadAsStringAsync());
+        var caseId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var messageKey = MessageKeys.CaseReady;
+        var idem = $"{caseId:N}:{messageKey}";
+
+        await using (var scope = api.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<TenantContext>().Set(tenantId);
+            var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+            var queue = scope.ServiceProvider.GetRequiredService<SmsOutboundQueueService>();
+            await queue.EnqueueAsync(
+                new SmsRequest(caseMobile, messageKey,
+                    new Dictionary<string, string> { ["name"] = "م", ["shop"] = "ش", ["vehicle"] = "م", ["code"] = "x" },
+                    tenantId, null, caseId, idem),
+                default);
+            db.CaseEvents.Add(new CaseEvent
+            {
+                TenantId = tenantId,
+                CaseId = caseId,
+                Type = "customer.sms",
+                OccurredAt = DateTimeOffset.UtcNow,
+                Data = JsonSerializer.SerializeToDocument(new { Kind = messageKey, Sent = false, Error = SmsSendErrors.QueuedNoCredit }, JsonSerializerOptions.Web),
+            });
+            await db.SaveChangesAsync(default);
+        }
+
+        Guid outboundId;
+        await using (var scope = api.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+            outboundId = await db.SmsOutboundMessages.IgnoreQueryFilters()
+                .Where(x => x.TenantId == tenantId && x.IdempotencyKey == idem)
+                .Select(x => x.Id).SingleAsync();
+        }
+
+        await Json(await owner.PostAsJsonAsync("/api/v1/sms/queue/cancel", new { ids = new[] { outboundId } }));
+
+        await using (var scope = api.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<TenantContext>().Set(tenantId);
+            var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+            var ev = await db.CaseEvents.AsNoTracking()
+                .Where(e => e.CaseId == caseId && e.Type == "customer.sms")
+                .OrderByDescending(e => e.OccurredAt)
+                .FirstAsync();
+            Assert.Equal(SmsSendErrors.QueueCancelled, ev.Data!.RootElement.GetProperty("error").GetString());
+            Assert.False(ev.Data.RootElement.GetProperty("sent").GetBoolean());
+        }
+
+        var cancelled = await Json(await owner.GetAsync("/api/v1/sms/queue/cancelled"));
+        var row = Assert.Single(cancelled.EnumerateArray(), r => r.GetProperty("id").GetGuid() == outboundId);
+        Assert.False(string.IsNullOrWhiteSpace(row.GetProperty("cancelledByName").GetString()));
+    }
+
+    [Fact]
+    public async Task Resend_cancelled_with_credit_marks_timeline_sent()
+    {
+        var (owner, tenantId) = await api.NewBusinessAsync();
+        await SetBranchPartsAsync(tenantId, 0);
+        var caseMobile = ArteApiFactory.NewMobile();
+        var created = await owner.PostAsJsonAsync("/api/v1/cases", new { mobile = caseMobile, request = "تست ارسال مجدد" });
+        var caseId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var messageKey = MessageKeys.CaseReady;
+        var idem = $"{caseId:N}:{messageKey}";
+
+        await using (var scope = api.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<TenantContext>().Set(tenantId);
+            var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+            var queue = scope.ServiceProvider.GetRequiredService<SmsOutboundQueueService>();
+            await queue.EnqueueAsync(
+                new SmsRequest(caseMobile, messageKey,
+                    new Dictionary<string, string> { ["name"] = "م", ["shop"] = "ش", ["vehicle"] = "م", ["code"] = "x" },
+                    tenantId, null, caseId, idem),
+                default);
+            db.CaseEvents.Add(new CaseEvent
+            {
+                TenantId = tenantId,
+                CaseId = caseId,
+                Type = "customer.sms",
+                OccurredAt = DateTimeOffset.UtcNow,
+                Data = JsonSerializer.SerializeToDocument(new { Kind = messageKey, Sent = false, Error = SmsSendErrors.QueueCancelled }, JsonSerializerOptions.Web),
+            });
+            await db.SaveChangesAsync(default);
+            var outboundId = await db.SmsOutboundMessages.IgnoreQueryFilters().Where(x => x.IdempotencyKey == idem).Select(x => x.Id).SingleAsync();
+            await queue.CancelAsync([outboundId], Guid.CreateVersion7(), default);
+            await queue.PatchCaseSmsTimelineAfterCancelAsync([outboundId], default);
+        }
+
+        await SetBranchPartsAsync(tenantId, 50);
+        var resend = await Json(await owner.PostAsJsonAsync("/api/v1/sms/queue/resend", new { caseId, messageKey }));
+        Assert.True(resend.GetProperty("accepted").GetBoolean(), resend.ToString());
+
+        await using (var scope = api.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<TenantContext>().Set(tenantId);
+            var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+            var ev = await db.CaseEvents.AsNoTracking()
+                .Where(e => e.CaseId == caseId && e.Type == "customer.sms")
+                .OrderByDescending(e => e.OccurredAt)
+                .FirstAsync();
+            Assert.True(ev.Data!.RootElement.GetProperty("sent").GetBoolean());
+            Assert.Equal(JsonValueKind.Null, ev.Data.RootElement.GetProperty("error").ValueKind);
+        }
     }
 
     [Fact]

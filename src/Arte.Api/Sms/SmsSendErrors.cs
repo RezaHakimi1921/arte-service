@@ -10,4 +10,6 @@ public static class SmsSendErrors
     /// <summary>Shop SMS stored in the durable outbound queue until the branch has credit again.</summary>
     public const string QueuedNoCredit = "queued_no_credit";
     public const string SkippedLicense = "skipped_license";
+    /// <summary>Shop removed the message from the outbound credit queue.</summary>
+    public const string QueueCancelled = "queue_cancelled";
 }

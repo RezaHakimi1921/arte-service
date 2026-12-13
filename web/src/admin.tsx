@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useState, type FormEvent } from "react";
+﻿import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, api, apiBlob } from "./api";
 import { useFeedback } from "./feedback";
 import { VEHICLE_KINDS } from "./vehicles";
@@ -134,6 +134,8 @@ function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSm
   const [rows, setRows] = useState<BusinessRow[] | null>(null);
   const [smsPending, setSmsPending] = useState<SmsAdminPending | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const pageSize = 20;
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -149,11 +151,16 @@ function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSm
       .catch(() => setSmsPending(null));
   }, []);
 
+  useEffect(() => { setPage(0); }, [q, filter]);
+
   const match = FILTERS.find((f) => f.key === filter)!.match;
   const shown = rows?.filter(match).sort((a, b) => {
     if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
     return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
   }) ?? [];
+  const pageCount = Math.max(1, Math.ceil(shown.length / pageSize));
+  const safePage = Math.min(page, pageCount - 1);
+  const pageRows = shown.slice(safePage * pageSize, safePage * pageSize + pageSize);
   const pendingCharges = smsPending?.pendingChargeRequests ?? 0;
   const pendingTemplates = smsPending?.pendingTemplateRequests ?? 0;
   const pendingSmsAll = pendingCharges + pendingTemplates;
@@ -192,8 +199,15 @@ function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSm
       {error && <p className="error" role="alert">{error}</p>}
       {!rows && !error && <Skeleton />}
       {rows && shown.length === 0 && <p className="muted">کسب‌وکاری با این شرایط نیست.</p>}
+      {shown.length > pageSize && (
+        <div className="pager row-between" aria-label="صفحه‌بندی کسب‌وکارها">
+          <button type="button" className="secondary" disabled={safePage <= 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>قبلی</button>
+          <span className="muted small font-num">{formatNumber(safePage + 1)} / {formatNumber(pageCount)}</span>
+          <button type="button" className="secondary" disabled={safePage >= pageCount - 1} onClick={() => setPage((p) => p + 1)}>بعدی</button>
+        </div>
+      )}
       <div className="settings-list">
-        {shown.map((b) => (
+        {pageRows.map((b) => (
           <div key={b.id} className="admin-row-wrap">
           <button type="button" className="settings-row admin-row" onClick={() => onOpen(b.id)}>
             <span className="settings-row-text admin-cells">
@@ -361,7 +375,7 @@ function AdminBusiness({ id, onBack }: { id: string; onBack: () => void }) {
 
       <GrantSheet open={sheet === "grant"} packages={packages} currentEnd={b.status.state === "expired" ? null : b.status.endsAt} busy={busy}
         onClose={() => setSheet(null)}
-        onGrant={(body) => run(() => api(`/api/v1/admin/businesses/${id}/licenses`, { body }), "اشتراک ثبت شد")} />
+        onGrant={(form) => run(() => api(`/api/v1/admin/businesses/${id}/licenses`, { body: form }), "اشتراک ثبت شد")} />
 
       <BottomSheet open={sheet === "deactivate"} title="غیرفعال کردن شعبه" onClose={() => setSheet(null)}>
         <p>هیچ‌کدام از کاربران {b.name} تا فعال‌سازی دوباره نمی‌توانند کار کنند. اطلاعات پاک نمی‌شود.</p>
@@ -426,31 +440,35 @@ function BusinessActivity({ id }: { id: string }) {
   );
 }
 
-/** Paid: pick a package (price prefilled, editable for a discount). Gift: a number of days. Both start where the current one ends. */
+/** خرید یا هدیه: هر دو با انتخاب پکیج. رسید اختیاری. */
 function GrantSheet({ open, packages, currentEnd, busy, onClose, onGrant }: {
-  open: boolean; packages: LicensePackageRow[]; currentEnd: string | null; busy: boolean; onClose: () => void; onGrant: (body: Record<string, unknown>) => void;
+  open: boolean; packages: LicensePackageRow[]; currentEnd: string | null; busy: boolean; onClose: () => void; onGrant: (form: FormData) => void;
 }) {
   const [kind, setKind] = useState<"paid" | "gift">("paid");
   const [packageId, setPackageId] = useState<string | null>(null);
   const [pickPackage, setPickPackage] = useState(false);
   const [price, setPrice] = useState("");
-  const [days, setDays] = useState("14");
   const [note, setNote] = useState("");
+  const [receipt, setReceipt] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
-    setKind("paid"); setPackageId(null); setPrice(""); setDays("14"); setNote(""); setError(null);
+    setKind("paid"); setPackageId(null); setPrice(""); setNote(""); setReceipt(null); setError(null);
   }, [open]);
 
   const pkg = packages.find((p) => p.id === packageId);
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (kind === "paid" && !pkg) { setError("پکیج را انتخاب کنید."); return; }
-    if (kind === "gift" && !(Number(days) > 0)) { setError("تعداد روز را بنویسید."); return; }
-    onGrant(kind === "paid"
-      ? { kind, packageId, priceRials: Number(price || 0) * 10, note: note.trim() || undefined }
-      : { kind, days: Number(days), note: note.trim() || undefined });
+    if (!pkg) { setError("پکیج را انتخاب کنید."); return; }
+    const form = new FormData();
+    form.append("kind", kind);
+    form.append("packageId", pkg.id);
+    if (kind === "paid") form.append("priceRials", String(Number(price || 0) * 10));
+    if (note.trim()) form.append("note", note.trim());
+    if (receipt) form.append("file", receipt);
+    onGrant(form);
   }
 
   return (
@@ -460,27 +478,27 @@ function GrantSheet({ open, packages, currentEnd, busy, onClose, onGrant }: {
           <button type="button" role="radio" aria-checked={kind === "paid"} className={kind === "paid" ? "on" : ""} onClick={() => setKind("paid")}>خرید</button>
           <button type="button" role="radio" aria-checked={kind === "gift"} className={kind === "gift" ? "on" : ""} onClick={() => setKind("gift")}>هدیه</button>
         </div>
-        {kind === "paid" ? (
-          <>
-            <Field label="پکیج" error={error}>
-              <SelectField label={pkg ? `${pkg.name} · ${toman(pkg.finalPriceRials)}` : undefined} placeholder="انتخاب پکیج" invalid={!!error} onOpen={() => setPickPackage(true)} />
-            </Field>
-            <Field label="مبلغ دریافتی (برای تخفیف تغییر دهید)">
-              <NumberInput value={price} onChange={setPrice} max={11} suffix="تومان" />
-            </Field>
-          </>
-        ) : (
-          <>
-            <div className="chips">
-              {["7", "14", "30"].map((d) => (
-                <button type="button" key={d} className={`chip-button${days === d ? " active" : ""}`} onClick={() => setDays(d)}>{formatNumber(Number(d))} روز</button>
-              ))}
-            </div>
-            <Field label="تعداد روز" error={error}>
-              <NumberInput value={days} onChange={setDays} max={3} suffix="روز" />
-            </Field>
-          </>
+        <Field label="پکیج" error={error}>
+          <SelectField
+            label={pkg ? `${pkg.name} · ${formatNumber(pkg.months)} ماه` + (kind === "paid" ? ` · ${toman(pkg.finalPriceRials)}` : "") : undefined}
+            placeholder="انتخاب پکیج"
+            invalid={!!error}
+            onOpen={() => setPickPackage(true)}
+          />
+        </Field>
+        {kind === "paid" && (
+          <Field label="مبلغ دریافتی (برای تخفیف تغییر دهید)">
+            <NumberInput value={price} onChange={setPrice} max={11} suffix="تومان" />
+          </Field>
         )}
+        <Field label="عکس رسید (اختیاری)">
+          <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" hidden
+            onChange={(e) => { setReceipt(e.target.files?.[0] ?? null); e.target.value = ""; }} />
+          <button type="button" className="secondary block" onClick={() => fileRef.current?.click()}>
+            {receipt ? "تغییر عکس رسید" : "انتخاب عکس رسید"}
+          </button>
+          {receipt && <p className="muted small">{receipt.name}</p>}
+        </Field>
         <Field label="یادداشت (مثلاً شماره‌ی پیگیری کارت به کارت)">
           <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
         </Field>
@@ -488,7 +506,7 @@ function GrantSheet({ open, packages, currentEnd, busy, onClose, onGrant }: {
         <button className="primary block" disabled={busy} aria-busy={busy}>{busy ? "در حال ثبت…" : "ثبت"}</button>
       </form>
       <SelectSheet open={pickPackage} title="پکیج" value={packageId}
-        items={packages.map((p) => ({ value: p.id, label: p.name, hint: toman(p.finalPriceRials) }))}
+        items={packages.map((p) => ({ value: p.id, label: p.name, hint: `${formatNumber(p.months)} ماه · ${toman(p.finalPriceRials)}` }))}
         onClose={() => setPickPackage(false)}
         onSelect={(v) => { setPackageId(v); setPickPackage(false); setError(null); const p = packages.find((x) => x.id === v); if (p) setPrice(String(Math.round(p.finalPriceRials / 10))); }} />
     </BottomSheet>

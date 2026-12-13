@@ -1,3 +1,4 @@
+using Arte.Api.Cases;
 using Arte.Api.Platform;
 using Arte.Api.Security;
 using Arte.Core.Common;
@@ -255,18 +256,54 @@ public static class LicenseEndpoints
             return Results.NoContent();
         });
 
-        admin.MapPost("/businesses/{id:guid}/licenses", async (Guid id, GrantLicense req, RequestUser me, ArteDbContext db, IClock clock, Audit audit, CancellationToken ct) =>
+        admin.MapPost("/businesses/{id:guid}/licenses", async (Guid id, HttpRequest http, RequestUser me, ArteDbContext db, IClock clock,
+            Audit audit, IConfiguration config, IHostEnvironment env, CancellationToken ct) =>
         {
             if (!await db.Tenants.AnyAsync(t => t.Id == id, ct)) return Results.NotFound();
+
+            string kind;
+            Guid? packageId = null;
+            Guid? planId = null;
+            int? monthsReq = null;
+            int? daysReq = null;
+            long? priceReq = null;
+            string? note;
+            IFormFile? file = null;
+
+            if (http.HasFormContentType)
+            {
+                var form = await http.ReadFormAsync(ct);
+                kind = form["kind"].ToString();
+                if (Guid.TryParse(form["packageId"].ToString(), out var pid)) packageId = pid;
+                if (Guid.TryParse(form["planId"].ToString(), out var plid)) planId = plid;
+                if (int.TryParse(form["months"].ToString(), out var m)) monthsReq = m;
+                if (int.TryParse(form["days"].ToString(), out var d)) daysReq = d;
+                if (long.TryParse(form["priceRials"].ToString(), out var pr)) priceReq = pr;
+                note = form["note"].ToString();
+                file = form.Files.GetFile("file");
+            }
+            else
+            {
+                var req = await http.ReadFromJsonAsync<GrantLicense>(ct);
+                if (req is null) return Results.Problem(statusCode: 400, title: "بدنهٔ درخواست نامعتبر است.");
+                kind = req.Kind ?? LicenseKinds.Paid;
+                packageId = req.PackageId;
+                planId = req.PlanId;
+                monthsReq = req.Months;
+                daysReq = req.Days;
+                priceReq = req.PriceRials;
+                note = req.Note;
+            }
+
             var errors = new Dictionary<string, string[]>();
-            var kind = req.Kind ?? LicenseKinds.Paid;
+            if (string.IsNullOrWhiteSpace(kind)) kind = LicenseKinds.Paid;
             if (kind is not (LicenseKinds.Paid or LicenseKinds.Gift)) errors["kind"] = ["نوع باید خرید یا هدیه باشد."];
             Plan? plan = null;
             LicensePackage? package = null;
             string[]? packageCodes = null;
-            if (req.PackageId is { } packageId)
+            if (packageId is { } pkgId)
             {
-                package = await db.LicensePackages.AsNoTracking().SingleOrDefaultAsync(p => p.Id == packageId, ct);
+                package = await db.LicensePackages.AsNoTracking().SingleOrDefaultAsync(p => p.Id == pkgId, ct);
                 if (package is null) errors["packageId"] = ["پکیج پیدا نشد."];
                 else
                     packageCodes = await (
@@ -275,24 +312,42 @@ public static class LicenseEndpoints
                         where link.PackageId == package.Id
                         select product.Code).ToArrayAsync(ct);
             }
-            if (req.PlanId is { } planId)
+            if (planId is { } pl)
             {
-                plan = await db.Plans.AsNoTracking().SingleOrDefaultAsync(p => p.Id == planId, ct);
+                plan = await db.Plans.AsNoTracking().SingleOrDefaultAsync(p => p.Id == pl, ct);
                 if (plan is null) errors["planId"] = ["پلن پیدا نشد."];
             }
             if (kind == LicenseKinds.Paid && package is null && plan is null)
                 errors["packageId"] = ["برای خرید، پکیج را انتخاب کنید."];
-            var months = package?.Months ?? plan?.Months ?? req.Months ?? 0;
-            var days = req.Days ?? 0;
+            var months = package?.Months ?? plan?.Months ?? monthsReq ?? 0;
+            var days = package is not null || plan is not null ? 0 : daysReq ?? 0;
             if (package is null && plan is null && (months is < 0 or > 36 || days is < 0 or > 366 || months + days == 0))
                 errors["months"] = ["مدت را مشخص کنید (تا ۳۶ ماه یا ۳۶۶ روز)."];
-            var price = req.PriceRials ?? (kind == LicenseKinds.Paid ? package?.FinalPriceRials ?? plan?.PriceRials ?? 0 : 0);
+            var price = priceReq ?? (kind == LicenseKinds.Paid ? package?.FinalPriceRials ?? plan?.PriceRials ?? 0 : 0);
             if (price is < 0 or > 100_000_000_000) errors["priceRials"] = ["مبلغ نامعتبر است."];
-            if (req.Note is { Length: > 500 }) errors["note"] = ["یادداشت حداکثر ۵۰۰ حرف."];
+            note = note?.Trim() ?? "";
+            if (note.Length > 500) errors["note"] = ["یادداشت حداکثر ۵۰۰ حرف."];
+
+            string? receiptRel = null;
+            if (file is { Length: > 0 })
+            {
+                if (file.Length > AttachmentEndpoints.MaxBytes)
+                    return Results.Problem(statusCode: 400, title: "حجم عکس حداکثر ۶ مگابایت است.");
+                await using var buffer = new MemoryStream();
+                await file.CopyToAsync(buffer, ct);
+                var bytes = buffer.ToArray();
+                if (AttachmentEndpoints.Sniff(bytes) is not { } media)
+                    return Results.Problem(statusCode: 400, title: "فقط عکس JPG، PNG یا WebP قابل بارگذاری است.");
+                var root = Path.GetFullPath(Path.Combine(AttachmentEndpoints.Root(config, env), "license-grants", id.ToString("N")));
+                Directory.CreateDirectory(root);
+                var name = $"{Guid.CreateVersion7():N}.{media.Ext}";
+                await File.WriteAllBytesAsync(Path.Combine(root, name), bytes, ct);
+                receiptRel = Path.Combine("license-grants", id.ToString("N"), name).Replace('\\', '/');
+            }
+
             if (errors.Count > 0) return Results.ValidationProblem(errors);
 
             var now = clock.UtcNow;
-            // Trial EndsAt is far away for the case quota; paid/gift stack only on real periods (doc 49 ب۱).
             var latest = await LicenseService.LatestPaidOrGiftAsync(db, id, ct);
             var start = LicensePolicy.NextStart(latest?.EndsAt, now);
             var label = package?.Name ?? plan?.Name ?? (kind == LicenseKinds.Gift ? $"هدیه {months}م{days}د" : null);
@@ -302,7 +357,8 @@ public static class LicenseEndpoints
                 PlanName = label,
                 Features = LicenseService.FeaturesForGrant(packageCodes, package is not null),
                 StartsAt = start, EndsAt = start.AddMonths(months).AddDays(days),
-                PriceRials = price, Note = string.IsNullOrWhiteSpace(req.Note) ? null : req.Note.Trim(),
+                PriceRials = price, Note = string.IsNullOrWhiteSpace(note) ? null : note,
+                ReceiptPath = receiptRel,
                 CreatedBy = me.RequiredUserId, CreatedAt = now,
             };
             db.Licenses.Add(license);

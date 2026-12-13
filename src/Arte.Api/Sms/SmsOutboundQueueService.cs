@@ -185,19 +185,25 @@ public sealed class SmsOutboundQueueService(
                 .SetProperty(x => x.NextAttemptAt, nextAt), ct);
     }
 
-    public async Task<(int Cancelled, int Skipped)> CancelAsync(IReadOnlyList<Guid> ids, Guid by, CancellationToken ct)
+    public async Task<(IReadOnlyList<Guid> CancelledIds, int Skipped)> CancelAsync(IReadOnlyList<Guid> ids, Guid by, CancellationToken ct)
     {
-        if (ids.Count == 0) return (0, 0);
+        if (ids.Count == 0) return ([], 0);
         if (ids.Count > MaxCancelBatch) throw new ArgumentOutOfRangeException(nameof(ids), "too many ids");
         var now = clock.UtcNow;
-        var cancelled = await db.SmsOutboundMessages.IgnoreQueryFilters([ArteDbContext.TenantFilter])
+        var eligible = await db.SmsOutboundMessages.IgnoreQueryFilters([ArteDbContext.TenantFilter]).AsNoTracking()
             .Where(x => ids.Contains(x.Id) && x.DeletedAt == null && x.CancelledAt == null
                         && (x.Status == SmsOutboundStatuses.Queued || x.Status == SmsOutboundStatuses.Failed))
+            .Select(x => x.Id)
+            .ToListAsync(ct);
+        if (eligible.Count == 0) return ([], ids.Count);
+
+        await db.SmsOutboundMessages.IgnoreQueryFilters([ArteDbContext.TenantFilter])
+            .Where(x => eligible.Contains(x.Id))
             .ExecuteUpdateAsync(u => u
                 .SetProperty(x => x.Status, SmsOutboundStatuses.Cancelled)
                 .SetProperty(x => x.CancelledAt, now)
                 .SetProperty(x => x.CancelledBy, by), ct);
-        return (cancelled, ids.Count - cancelled);
+        return (eligible, ids.Count - eligible.Count);
     }
 
     public async Task<int> PurgeCancelledOlderThanAsync(DateTimeOffset cutoff, CancellationToken ct)
@@ -220,7 +226,24 @@ public sealed class SmsOutboundQueueService(
     }
 
     /// <summary>After a queued SMS is sent, mark the matching case timeline row as delivered (R3).</summary>
-    public async Task PatchCaseSmsTimelineAfterSentAsync(Guid outboundMessageId, CancellationToken ct)
+    public Task PatchCaseSmsTimelineAfterSentAsync(Guid outboundMessageId, CancellationToken ct) =>
+        PatchCaseSmsTimelineFromOutboundAsync(outboundMessageId, sent: true, error: null, ct);
+
+    public async Task PatchCaseSmsTimelineAfterCancelAsync(IEnumerable<Guid> outboundIds, CancellationToken ct)
+    {
+        foreach (var id in outboundIds.Distinct())
+        {
+            await PatchCaseSmsTimelineFromOutboundAsync(id, sent: false, SmsSendErrors.QueueCancelled, ct);
+        }
+    }
+
+    public Task PatchCaseSmsTimelineForMessageAsync(Guid tenantId, Guid caseId, string messageKey, bool sent, string? error, CancellationToken ct)
+    {
+        if (tenant.TenantId != tenantId) tenant.Set(tenantId);
+        return PatchMatchingSmsEventAsync(tenantId, caseId, messageKey, sent, error, ct);
+    }
+
+    private async Task PatchCaseSmsTimelineFromOutboundAsync(Guid outboundMessageId, bool sent, string? error, CancellationToken ct)
     {
         var row = await db.SmsOutboundMessages.IgnoreQueryFilters([ArteDbContext.TenantFilter]).AsNoTracking()
             .Where(x => x.Id == outboundMessageId)
@@ -228,10 +251,14 @@ public sealed class SmsOutboundQueueService(
             .SingleOrDefaultAsync(ct);
         if (row?.CaseId is not { } caseId) return;
         if (tenant.TenantId != row.TenantId) tenant.Set(row.TenantId);
+        await PatchMatchingSmsEventAsync(row.TenantId, caseId, row.MessageKey, sent, error, ct);
+    }
 
-        var eventType = row.MessageKey.StartsWith("staff.", StringComparison.Ordinal) ? "staff.sms" : "customer.sms";
+    private async Task PatchMatchingSmsEventAsync(Guid tenantId, Guid caseId, string messageKey, bool sent, string? error, CancellationToken ct)
+    {
+        var eventType = messageKey.StartsWith("staff.", StringComparison.Ordinal) ? "staff.sms" : "customer.sms";
         var events = await db.CaseEvents.AsNoTracking()
-            .Where(e => e.TenantId == row.TenantId && e.CaseId == caseId && e.Type == eventType)
+            .Where(e => e.TenantId == tenantId && e.CaseId == caseId && e.Type == eventType)
             .OrderByDescending(e => e.OccurredAt)
             .Take(30)
             .ToListAsync(ct);
@@ -241,8 +268,8 @@ public sealed class SmsOutboundQueueService(
         {
             if (ev.Data is null) continue;
             var root = ev.Data.RootElement;
-            if (!root.TryGetProperty("kind", out var kind) || kind.GetString() != row.MessageKey) continue;
-            if (root.TryGetProperty("sent", out var sent) && sent.ValueKind == JsonValueKind.True) continue;
+            if (!root.TryGetProperty("kind", out var kind) || kind.GetString() != messageKey) continue;
+            if (sent && root.TryGetProperty("sent", out var already) && already.ValueKind == JsonValueKind.True) continue;
             target = ev;
             break;
         }
@@ -250,11 +277,11 @@ public sealed class SmsOutboundQueueService(
 
         var tracked = await db.CaseEvents.SingleAsync(e => e.Id == target.Id, ct);
         tracked.Data?.Dispose();
-        tracked.Data = PatchSmsEventData(target.Data!.RootElement);
+        tracked.Data = PatchSmsEventData(target.Data!.RootElement, sent, error);
         await db.SaveChangesAsync(ct);
     }
 
-    private static JsonDocument PatchSmsEventData(JsonElement root)
+    private static JsonDocument PatchSmsEventData(JsonElement root, bool sent, string? error)
     {
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
@@ -266,18 +293,23 @@ public sealed class SmsOutboundQueueService(
             {
                 if (prop.NameEquals("sent"))
                 {
-                    writer.WriteBoolean("sent", true);
+                    writer.WriteBoolean("sent", sent);
                     wroteSent = true;
                 }
                 else if (prop.NameEquals("error"))
                 {
-                    writer.WriteNull("error");
+                    if (error is null) writer.WriteNull("error");
+                    else writer.WriteString("error", error);
                     wroteError = true;
                 }
                 else prop.WriteTo(writer);
             }
-            if (!wroteSent) writer.WriteBoolean("sent", true);
-            if (!wroteError) writer.WriteNull("error");
+            if (!wroteSent) writer.WriteBoolean("sent", sent);
+            if (!wroteError)
+            {
+                if (error is null) writer.WriteNull("error");
+                else writer.WriteString("error", error);
+            }
             writer.WriteEndObject();
         }
         return JsonDocument.Parse(stream.ToArray());

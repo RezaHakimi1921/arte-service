@@ -3401,6 +3401,10 @@ namespace Arte.Core.Data.Migrations
                     b.Property<long>("PriceRials")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("ReceiptPath")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)");
+
                     b.Property<DateTimeOffset>("StartsAt")
                         .HasColumnType("timestamp with time zone");
 

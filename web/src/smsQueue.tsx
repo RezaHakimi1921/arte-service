@@ -49,29 +49,93 @@ export function smsMessageTitle(key: string) {
   return KEY_TITLE[key] ?? key;
 }
 
+function caseLabel(row: { caseNumber: number | null }) {
+  return row.caseNumber != null ? `CASE-${row.caseNumber}` : "—";
+}
+
 /** Case timeline / SMS card: queued credit vs hard failure. */
 export function smsSendState(sent: boolean, error: unknown): {
   className: "ok" | "pending" | "bad";
   label: string;
 } {
-  if (sent) return { className: "ok", label: "✓ به سرویس‌دهنده سپرده شد" };
+  if (sent) return { className: "ok", label: "✓ ارسال شد" };
   const code = String(error ?? "");
+  if (code === "queue_cancelled") {
+    return { className: "bad", label: "از صف پاک شد" };
+  }
   if (code === "queued_no_credit" || code === "insufficient_credit") {
-    return { className: "pending", label: "در صف ارسال پیامک · بعد از شارژ فرستاده می‌شود" };
+    return { className: "pending", label: "در صف" };
   }
   const reason = ({
-    template_not_configured: "الگوی این پیامک روی سرور تنظیم نشده",
-    skipped_no_credit: "شارژ پیامک کافی نبود",
-    skipped_license: "پرونده‌های رایگان تمام شده",
+    template_not_configured: "الگو تنظیم نشده",
+    skipped_no_credit: "شارژ کافی نبود",
+    skipped_license: "پرونده رایگان تمام شد",
     outside_sending_hours: "خارج از ساعت ارسال",
     smartx_not_accepted: "سرویس‌دهنده نپذیرفت",
     provider_not_accepted: "سرویس‌دهنده نپذیرفت",
-  } as Record<string, string>)[code] ?? "سرویس‌دهنده نپذیرفت";
-  return { className: "bad", label: `! ارسال نشد · ${reason}` };
+  } as Record<string, string>)[code] ?? "ارسال نشد";
+  return { className: "bad", label: reason };
 }
 
 export function isSmsAlarmRole(role: string) {
   return role === "owner" || role === "supervisor";
+}
+
+function SmsQueueTable({
+  rows,
+  mode,
+  busyCancel,
+  onCancel,
+}: {
+  rows: SmsQueueRow[] | SmsCancelledRow[];
+  mode: "queue" | "cancelled";
+  busyCancel?: string | null;
+  onCancel?: (id: string) => void;
+}) {
+  return (
+    <div className="sms-queue-table-wrap">
+      <table className="sms-queue-table">
+        <thead>
+          <tr>
+            <th scope="col">نوع</th>
+            <th scope="col">پرونده</th>
+            <th scope="col">موبایل</th>
+            <th scope="col">زمان</th>
+            {mode === "queue" ? <th scope="col">عمل</th> : <th scope="col">پاک‌کننده</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.id} className={mode === "cancelled" ? "cancelled" : undefined}>
+              <td>{smsMessageTitle(row.messageKey)}</td>
+              <td className="font-num">{caseLabel(row)}</td>
+              <td dir="ltr" className="font-num">{row.mobileMasked}</td>
+              <td className="muted small">
+                {faDateTime.format(new Date(
+                  mode === "queue" ? (row as SmsQueueRow).createdAt : (row as SmsCancelledRow).cancelledAt,
+                ))}
+              </td>
+              {mode === "queue" ? (
+                <td>
+                  <button
+                    type="button"
+                    className="link danger"
+                    disabled={busyCancel === row.id}
+                    aria-busy={busyCancel === row.id}
+                    onClick={() => onCancel?.(row.id)}
+                  >
+                    {busyCancel === row.id ? "…" : "حذف"}
+                  </button>
+                </td>
+              ) : (
+                <td className="muted small">{(row as SmsCancelledRow).cancelledByName ?? "—"}</td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
 /** Header alarm: yellow under 10k toman, red at zero. Hidden when balance is fine. */
@@ -89,6 +153,7 @@ export function SmsCreditAlarm({
   const [open, setOpen] = useState(false);
   const [queue, setQueue] = useState<SmsQueueRow[] | null>(null);
   const [busyCancel, setBusyCancel] = useState<string | null>(null);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
 
   const loadSummary = useCallback(() => {
     if (!isSmsAlarmRole(role)) return;
@@ -139,31 +204,33 @@ export function SmsCreditAlarm({
       notify(e instanceof ApiError ? e.message : "حذف از صف انجام نشد", "error");
     } finally {
       setBusyCancel(null);
+      setConfirmId(null);
     }
   }
 
-  if (!isSmsAlarmRole(role) || !summary || summary.alert === "none") return null;
+  const waiting = summary ? summary.queued + summary.sending : 0;
+  if (!isSmsAlarmRole(role) || !summary) return null;
+  if (summary.alert === "none" && waiting === 0) return null;
 
-  const alert = summary.alert;
+  const alert = summary.alert === "none" ? "low" : summary.alert;
   const toman = Math.round(summary.wallet.valueRial / 10);
-  const waiting = summary.queued + summary.sending;
 
   return (
     <>
       <button
         type="button"
-        className={`icon-button tb-button sms-alarm sms-alarm-${alert}`}
-        aria-label={alert === "empty" ? "شارژ پیامک تمام شده" : "شارژ پیامک کم است"}
+        className="icon-button tb-button sms-alarm sms-alarm-mail"
+        aria-label={waiting > 0 ? `${waiting} پیامک در صف` : (alert === "empty" ? "شارژ پیامک تمام شده" : "شارژ پیامک کم است")}
         onClick={() => void openSheet()}
       >
-        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-          <path d="M12 3 2.5 20h19L12 3Zm0 5.5 5.8 10H6.2L12 8.5Z" fill="currentColor" opacity=".35" />
-          <path d="M11 10h2v5h-2zm0 6h2v2h-2z" fill="currentColor" />
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="5" width="18" height="14" rx="2" />
+          <path d="m3 7 9 7 9-7" />
         </svg>
         {waiting > 0 && <span className="sms-alarm-badge">{formatNumber(waiting)}</span>}
       </button>
 
-      <BottomSheet open={open} title="شارژ و صف پیامک" onClose={() => setOpen(false)}>
+      <BottomSheet open={open} title="شارژ و صف پیامک" onClose={() => { setOpen(false); setConfirmId(null); }}>
         <div className="card" style={{ marginBottom: "var(--sp-3)" }}>
           <p>
             <span className="muted">موجودی:</span>{" "}
@@ -187,31 +254,7 @@ export function SmsCreditAlarm({
         ) : queue.length === 0 ? (
           <p className="muted small empty-hint">پیامکی در صف نیست.</p>
         ) : (
-          <ul className="sms-queue-list">
-            {queue.map((row) => (
-              <li key={row.id}>
-                <div className="sms-queue-copy">
-                  <strong>{smsMessageTitle(row.messageKey)}</strong>
-                  <span className="muted small">
-                    {row.caseNumber != null ? `CASE-${row.caseNumber}` : "بدون پرونده"}
-                    {" · "}
-                    <span dir="ltr">{row.mobileMasked}</span>
-                    {" · "}
-                    {faDateTime.format(new Date(row.createdAt))}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="link"
-                  disabled={busyCancel === row.id}
-                  aria-busy={busyCancel === row.id}
-                  onClick={() => void cancelOne(row.id)}
-                >
-                  {busyCancel === row.id ? "در حال حذف…" : "حذف از صف"}
-                </button>
-              </li>
-            ))}
-          </ul>
+          <SmsQueueTable rows={queue} mode="queue" busyCancel={busyCancel} onCancel={(id) => setConfirmId(id)} />
         )}
 
         {canCharge ? (
@@ -227,6 +270,17 @@ export function SmsCreditAlarm({
           <p className="hint">برای ثبت سفارش شارژ از مالک بخواهید.</p>
         )}
       </BottomSheet>
+
+      <BottomSheet open={confirmId != null} title="حذف از صف" onClose={() => !busyCancel && setConfirmId(null)}>
+        <p className="muted small">این پیامک از صف حذف شود؟</p>
+        <SheetOption
+          label={busyCancel ? "در حال حذف…" : "بله، حذف شود"}
+          tone="danger"
+          disabled={!!busyCancel}
+          onClick={() => confirmId && void cancelOne(confirmId)}
+        />
+        <SheetOption label="انصراف" disabled={!!busyCancel} onClick={() => setConfirmId(null)} />
+      </BottomSheet>
     </>
   );
 }
@@ -237,6 +291,7 @@ export function SmsQueueSections({ canManageQueue }: { canManageQueue: boolean }
   const [queue, setQueue] = useState<SmsQueueRow[] | null>(null);
   const [cancelled, setCancelled] = useState<SmsCancelledRow[] | null>(null);
   const [busyCancel, setBusyCancel] = useState<string | null>(null);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
 
   const reload = useCallback(() => {
     if (!canManageQueue) {
@@ -260,6 +315,7 @@ export function SmsQueueSections({ canManageQueue }: { canManageQueue: boolean }
       notify(e instanceof ApiError ? e.message : "حذف از صف انجام نشد", "error");
     } finally {
       setBusyCancel(null);
+      setConfirmId(null);
     }
   }
 
@@ -272,33 +328,9 @@ export function SmsQueueSections({ canManageQueue }: { canManageQueue: boolean }
         {!queue ? (
           <Skeleton />
         ) : queue.length === 0 ? (
-          <p className="muted small">پیامکی منتظر شارژ نیست. بعد از اتمام اعتبار، پیامک‌ها اینجا می‌مانند تا شارژ شود.</p>
+          <p className="muted small">پیامکی منتظر شارژ نیست.</p>
         ) : (
-          <ul className="sms-queue-list">
-            {queue.map((row) => (
-              <li key={row.id}>
-                <div className="sms-queue-copy">
-                  <strong>{smsMessageTitle(row.messageKey)}</strong>
-                  <span className="muted small">
-                    {row.caseNumber != null ? `CASE-${row.caseNumber}` : "بدون پرونده"}
-                    {" · "}
-                    <span dir="ltr">{row.mobileMasked}</span>
-                    {" · "}
-                    {faDateTime.format(new Date(row.createdAt))}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="link"
-                  disabled={busyCancel === row.id}
-                  aria-busy={busyCancel === row.id}
-                  onClick={() => void cancelOne(row.id)}
-                >
-                  {busyCancel === row.id ? "در حال حذف…" : "حذف از صف"}
-                </button>
-              </li>
-            ))}
-          </ul>
+          <SmsQueueTable rows={queue} mode="queue" busyCancel={busyCancel} onCancel={(id) => setConfirmId(id)} />
         )}
       </div>
 
@@ -309,27 +341,20 @@ export function SmsQueueSections({ canManageQueue }: { canManageQueue: boolean }
         ) : cancelled.length === 0 ? (
           <p className="muted small">پیامکی از صف پاک نشده است.</p>
         ) : (
-          <ul className="sms-queue-list">
-            {cancelled.map((row) => (
-              <li key={row.id} className="cancelled">
-                <div className="sms-queue-copy">
-                  <strong>{smsMessageTitle(row.messageKey)}</strong>
-                  <span className="muted small">
-                    {row.caseNumber != null ? `CASE-${row.caseNumber}` : "بدون پرونده"}
-                    {" · "}
-                    <span dir="ltr">{row.mobileMasked}</span>
-                  </span>
-                  <span className="muted small">
-                    پاک‌کننده: {row.cancelledByName ?? "—"}
-                    {" · "}
-                    {faDateTime.format(new Date(row.cancelledAt))}
-                  </span>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <SmsQueueTable rows={cancelled} mode="cancelled" />
         )}
       </div>
+
+      <BottomSheet open={confirmId != null} title="حذف از صف" onClose={() => !busyCancel && setConfirmId(null)}>
+        <p className="muted small">این پیامک از صف حذف شود؟</p>
+        <SheetOption
+          label={busyCancel ? "در حال حذف…" : "بله، حذف شود"}
+          tone="danger"
+          disabled={!!busyCancel}
+          onClick={() => confirmId && void cancelOne(confirmId)}
+        />
+        <SheetOption label="انصراف" disabled={!!busyCancel} onClick={() => setConfirmId(null)} />
+      </BottomSheet>
     </>
   );
 }
