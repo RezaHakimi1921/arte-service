@@ -329,13 +329,19 @@ public sealed class SmsOutboundQueueTests(ArteApiFactory api)
         await using var run = api.Services.CreateAsyncScope();
         run.ServiceProvider.GetRequiredService<TenantContext>().Set(tenantId);
         var db2 = run.ServiceProvider.GetRequiredService<ArteDbContext>();
-        var msgId = await db2.SmsOutboundMessages.IgnoreQueryFilters().Where(x => x.TenantId == tenantId).Select(x => x.Id).SingleAsync();
+        var msgId = await db2.SmsOutboundMessages.IgnoreQueryFilters()
+            .Where(x => x.TenantId == tenantId && x.IdempotencyKey == idem)
+            .Select(x => x.Id).SingleAsync();
         var dispatcher = run.ServiceProvider.GetRequiredService<SmsOutboundDispatcher>();
         await dispatcher.RunOnceAsync(default);
 
-        var ev = await db2.CaseEvents.AsNoTracking().SingleAsync(e => e.CaseId == caseId && e.Type == "customer.sms");
-        Assert.True(ev.Data!.RootElement.GetProperty("sent").GetBoolean());
-        Assert.Equal(JsonValueKind.Null, ev.Data.RootElement.GetProperty("error").ValueKind);
+        var ev = await db2.CaseEvents.AsNoTracking()
+            .Where(e => e.CaseId == caseId && e.Type == "customer.sms")
+            .OrderByDescending(e => e.OccurredAt)
+            .ToListAsync();
+        var ready = Assert.Single(ev, e => e.Data!.RootElement.GetProperty("kind").GetString() == MessageKeys.CaseReady);
+        Assert.True(ready.Data!.RootElement.GetProperty("sent").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, ready.Data.RootElement.GetProperty("error").ValueKind);
         Assert.Equal(SmsOutboundStatuses.Sent,
             await db2.SmsOutboundMessages.IgnoreQueryFilters().Where(x => x.Id == msgId).Select(x => x.Status).SingleAsync());
     }

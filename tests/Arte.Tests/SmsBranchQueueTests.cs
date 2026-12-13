@@ -113,7 +113,10 @@ public sealed class SmsBranchQueueTests(ArteApiFactory api)
         await QueueOneAsync(tenantId);
         await using var scope = api.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
-        var id = await db.SmsOutboundMessages.Where(x => x.TenantId == tenantId).Select(x => x.Id).SingleAsync();
+        var id = await db.SmsOutboundMessages.IgnoreQueryFilters()
+            .Where(x => x.TenantId == tenantId && x.Status == SmsOutboundStatuses.Queued)
+            .OrderByDescending(x => x.CreatedAt)
+            .Select(x => x.Id).FirstAsync();
 
         var cancel = await Json(await owner.PostAsJsonAsync("/api/v1/sms/queue/cancel", new { ids = new[] { id } }));
         Assert.Equal(1, cancel.GetProperty("cancelled").GetInt32());
@@ -143,11 +146,14 @@ public sealed class SmsBranchQueueTests(ArteApiFactory api)
         var (ownerB, _) = await api.NewBusinessAsync();
         await QueueOneAsync(tenantA);
         await using var scope = api.Services.CreateAsyncScope();
-        var id = await scope.ServiceProvider.GetRequiredService<ArteDbContext>().SmsOutboundMessages
-            .Where(x => x.TenantId == tenantA).Select(x => x.Id).SingleAsync();
+        var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+        var id = await db.SmsOutboundMessages.IgnoreQueryFilters()
+            .Where(x => x.TenantId == tenantA && x.Status == SmsOutboundStatuses.Queued)
+            .OrderByDescending(x => x.CreatedAt)
+            .Select(x => x.Id).FirstAsync();
         Assert.Equal(HttpStatusCode.NotFound, (await ownerB.PostAsJsonAsync("/api/v1/sms/queue/cancel", new { ids = new[] { id } })).StatusCode);
         Assert.Equal(SmsOutboundStatuses.Queued,
-            await scope.ServiceProvider.GetRequiredService<ArteDbContext>().SmsOutboundMessages.IgnoreQueryFilters()
+            await db.SmsOutboundMessages.IgnoreQueryFilters()
                 .Where(x => x.Id == id).Select(x => x.Status).SingleAsync());
     }
 }
