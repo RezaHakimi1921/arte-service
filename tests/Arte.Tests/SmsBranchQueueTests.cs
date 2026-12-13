@@ -22,15 +22,11 @@ public sealed class SmsBranchQueueTests(ArteApiFactory api)
     private async Task QueueOneAsync(Guid tenantId)
     {
         await using var scope = api.Services.CreateAsyncScope();
-        var wallet = scope.ServiceProvider.GetRequiredService<SmsWalletService>();
-        var st = await wallet.StatusAsync(default);
-        await wallet.SyncCentralAsync(st.CommittedParts + 100, "test", null, default);
-        await wallet.CreditBranchAsync(tenantId, 0, null, "test", null, default);
         var queue = scope.ServiceProvider.GetRequiredService<SmsOutboundQueueService>();
         await queue.EnqueueAsync(
             new SmsRequest(ArteApiFactory.NewMobile(), MessageKeys.CaseReady,
                 new Dictionary<string, string> { ["name"] = "م", ["shop"] = "ش", ["vehicle"] = "م", ["code"] = "x" },
-                tenantId, null, CaseId: Guid.CreateVersion7(), IdempotencyKey: Guid.CreateVersion7().ToString("N")),
+                tenantId, null, CaseId: null, IdempotencyKey: Guid.CreateVersion7().ToString("N")),
             default);
     }
 
@@ -53,6 +49,7 @@ public sealed class SmsBranchQueueTests(ArteApiFactory api)
     public async Task Owner_sees_summary_queue_and_supervisor_too_technician_forbidden()
     {
         var (owner, tenantId) = await api.NewBusinessAsync();
+        await SetBranchPartsAsync(tenantId, 0);
         await QueueOneAsync(tenantId);
 
         var summary = await Json(await owner.GetAsync("/api/v1/sms/queue/summary"));

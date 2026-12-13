@@ -300,9 +300,11 @@ public sealed class SmsOutboundQueueTests(ArteApiFactory api)
     [Fact]
     public async Task After_dispatch_timeline_sms_event_marks_sent()
     {
-        var (_, tenantId) = await api.NewBusinessAsync();
+        var (owner, tenantId) = await api.NewBusinessAsync();
         await FundAsync(tenantId, 0);
-        var caseId = Guid.CreateVersion7();
+        var created = await owner.PostAsJsonAsync("/api/v1/cases", new { mobile = ArteApiFactory.NewMobile(), request = "تست صف" });
+        Assert.True(created.IsSuccessStatusCode, await created.Content.ReadAsStringAsync());
+        var caseId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var mobile = ArteApiFactory.NewMobile();
         var idem = $"{caseId:N}:{MessageKeys.CaseReady}";
 
