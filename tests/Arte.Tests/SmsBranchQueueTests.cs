@@ -237,8 +237,9 @@ public sealed class SmsBranchQueueTests(ArteApiFactory api)
             await queue.PatchCaseSmsTimelineAfterCancelAsync([outboundId], default);
         }
 
+        await SetBranchPartsAsync(tenantId, 50);
         var resend = await Json(await owner.PostAsJsonAsync("/api/v1/sms/queue/resend", new { caseId, messageKey }));
-        Assert.True(resend.GetProperty("accepted").GetBoolean());
+        Assert.True(resend.GetProperty("accepted").GetBoolean(), resend.ToString());
 
         await using (var scope = api.Services.CreateAsyncScope())
         {

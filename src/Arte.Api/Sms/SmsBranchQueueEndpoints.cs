@@ -201,7 +201,8 @@ public static class SmsBranchQueueEndpoints
         IReadOnlyDictionary<string, string>? extra = string.IsNullOrWhiteSpace(row.ExtraJson)
             ? null
             : JsonSerializer.Deserialize<Dictionary<string, string>>(row.ExtraJson, Json);
-        var idem = $"{row.IdempotencyKey}:r:{Guid.NewGuid():N}"[..120];
+        var idemRaw = $"{row.IdempotencyKey}:r:{Guid.NewGuid():N}";
+        var idem = idemRaw.Length <= 120 ? idemRaw : idemRaw[..120];
         var request = new SmsRequest(row.Mobile, row.MessageKey, tokens, tid, extra, row.CaseId, idem, EnqueueIfNoCredit: true);
         var result = await sms.SendAsync(request, ct);
 

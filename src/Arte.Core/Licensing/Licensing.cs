@@ -51,6 +51,8 @@ public sealed class License : ISoftDeletable
     /// <summary>What was paid for it (0 for trial and gifts).</summary>
     public long PriceRials { get; set; }
     public string? Note { get; set; }
+    /// <summary>Optional receipt image path under storage root (admin grant).</summary>
+    public string? ReceiptPath { get; set; }
     /// <summary>Null when the system granted it (sign-up trial, backfill).</summary>
     public Guid? CreatedBy { get; set; }
     public DateTimeOffset CreatedAt { get; set; }

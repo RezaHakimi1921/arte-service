@@ -277,6 +277,7 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
             e.Property(x => x.Kind).HasMaxLength(16);
             e.Property(x => x.PlanName).HasMaxLength(80);
             e.Property(x => x.Note).HasMaxLength(500);
+            e.Property(x => x.ReceiptPath).HasMaxLength(400);
             e.Property(x => x.Features).HasDefaultValueSql("'{core,media_survey}'::text[]");
             e.HasIndex(x => new { x.TenantId, x.EndsAt });
             e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId);

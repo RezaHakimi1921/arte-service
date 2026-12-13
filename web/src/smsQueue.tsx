@@ -208,23 +208,24 @@ export function SmsCreditAlarm({
     }
   }
 
-  if (!isSmsAlarmRole(role) || !summary || summary.alert === "none") return null;
+  const waiting = summary ? summary.queued + summary.sending : 0;
+  if (!isSmsAlarmRole(role) || !summary) return null;
+  if (summary.alert === "none" && waiting === 0) return null;
 
-  const alert = summary.alert;
+  const alert = summary.alert === "none" ? "low" : summary.alert;
   const toman = Math.round(summary.wallet.valueRial / 10);
-  const waiting = summary.queued + summary.sending;
 
   return (
     <>
       <button
         type="button"
-        className={`icon-button tb-button sms-alarm sms-alarm-${alert}`}
-        aria-label={alert === "empty" ? "شارژ پیامک تمام شده" : "شارژ پیامک کم است"}
+        className="icon-button tb-button sms-alarm sms-alarm-mail"
+        aria-label={waiting > 0 ? `${waiting} پیامک در صف` : (alert === "empty" ? "شارژ پیامک تمام شده" : "شارژ پیامک کم است")}
         onClick={() => void openSheet()}
       >
-        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-          <path d="M12 3 2.5 20h19L12 3Zm0 5.5 5.8 10H6.2L12 8.5Z" fill="currentColor" opacity=".35" />
-          <path d="M11 10h2v5h-2zm0 6h2v2h-2z" fill="currentColor" />
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="5" width="18" height="14" rx="2" />
+          <path d="m3 7 9 7 9-7" />
         </svg>
         {waiting > 0 && <span className="sms-alarm-badge">{formatNumber(waiting)}</span>}
       </button>
