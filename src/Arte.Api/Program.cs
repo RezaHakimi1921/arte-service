@@ -88,6 +88,9 @@ builder.Services.AddScoped<SmartXSmsProvider>();
 builder.Services.AddSingleton<SmsOutboundDispatcher>();
 if (config.GetValue("Sms:OutboundDispatcherEnabled", true))
     builder.Services.AddHostedService(sp => sp.GetRequiredService<SmsOutboundDispatcher>());
+builder.Services.AddSingleton<SmsOutboundCancelledPurge>();
+if (config.GetValue("Sms:CancelledPurgeEnabled", true))
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<SmsOutboundCancelledPurge>());
 builder.Services.AddSingleton<Arte.Api.Usage.UsageEventQueue>();
 builder.Services.AddSingleton<Arte.Api.Usage.UsageEventWriter>();
 if (config.GetValue("Usage:WriterEnabled", true))
@@ -293,6 +296,7 @@ Arte.Api.Sms.SmsEndpoints.MapSms(app);
 Arte.Api.Sms.SmsChargeEndpoints.MapSmsCharges(app);
 Arte.Api.Sms.SmsOrderEndpoints.MapSmsOrders(app);
 Arte.Api.Sms.SmsQueueEndpoints.MapSmsQueue(app);
+Arte.Api.Sms.SmsBranchQueueEndpoints.MapSmsBranchQueue(app);
 Arte.Api.Sms.SmsSendLogEndpoints.MapSmsSendLogs(app);
 app.MapReports();
 app.MapReportV2();

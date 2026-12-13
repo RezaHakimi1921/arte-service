@@ -109,7 +109,9 @@ public sealed class CustomerNotifier(ArteDbContext db, ISmsProvider sms, IClock 
     public static string? SoftFailNotice(SmsSendResult result) => result switch
     {
         { Accepted: true } => null,
-        { Error: SmsSendErrors.SkippedNoCredit or SmsSendErrors.QueuedNoCredit or SmsWalletService.InsufficientCredit } =>
+        { Error: SmsSendErrors.QueuedNoCredit or SmsWalletService.InsufficientCredit } =>
+            "پیامک در صف ماند تا شارژ انجام شود.",
+        { Error: SmsSendErrors.SkippedNoCredit } =>
             "این عملیات بدون پیامک انجام شد. لطفاً پنل پیامک خود را شارژ کنید.",
         { Error: SmsSendErrors.SkippedLicense } =>
             "به‌خاطر اتمام پرونده‌های رایگان، پیامک ارسال نشد. برای فعال‌سازی اشتراک با پشتیبانی آرته تماس بگیرید.",

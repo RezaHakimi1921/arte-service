@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Arte.Core.Cases;
 using Arte.Core.Common;
 using Arte.Core.Data;
 using Arte.Core.Messaging;
@@ -195,10 +196,91 @@ public sealed class SmsOutboundQueueService(
             .ExecuteUpdateAsync(u => u
                 .SetProperty(x => x.Status, SmsOutboundStatuses.Cancelled)
                 .SetProperty(x => x.CancelledAt, now)
-                .SetProperty(x => x.CancelledBy, by)
-                .SetProperty(x => x.DeletedAt, now)
-                .SetProperty(x => x.DeletedBy, by), ct);
+                .SetProperty(x => x.CancelledBy, by), ct);
         return (cancelled, ids.Count - cancelled);
+    }
+
+    public async Task<int> PurgeCancelledOlderThanAsync(DateTimeOffset cutoff, CancellationToken ct)
+    {
+        var removed = 0;
+        while (true)
+        {
+            var ids = await db.SmsOutboundMessages.IgnoreQueryFilters([ArteDbContext.TenantFilter]).AsNoTracking()
+                .Where(x => x.Status == SmsOutboundStatuses.Cancelled && x.CancelledAt != null && x.CancelledAt < cutoff)
+                .OrderBy(x => x.CancelledAt)
+                .Take(50)
+                .Select(x => x.Id)
+                .ToListAsync(ct);
+            if (ids.Count == 0) break;
+            removed += await db.SmsOutboundMessages.IgnoreQueryFilters([ArteDbContext.TenantFilter])
+                .Where(x => ids.Contains(x.Id))
+                .ExecuteDeleteAsync(ct);
+        }
+        return removed;
+    }
+
+    /// <summary>After a queued SMS is sent, mark the matching case timeline row as delivered (R3).</summary>
+    public async Task PatchCaseSmsTimelineAfterSentAsync(Guid outboundMessageId, CancellationToken ct)
+    {
+        var row = await db.SmsOutboundMessages.IgnoreQueryFilters([ArteDbContext.TenantFilter]).AsNoTracking()
+            .Where(x => x.Id == outboundMessageId)
+            .Select(x => new { x.TenantId, x.CaseId, x.MessageKey })
+            .SingleOrDefaultAsync(ct);
+        if (row?.CaseId is not { } caseId) return;
+        if (tenant.TenantId != row.TenantId) tenant.Set(row.TenantId);
+
+        var eventType = row.MessageKey.StartsWith("staff.", StringComparison.Ordinal) ? "staff.sms" : "customer.sms";
+        var events = await db.CaseEvents.AsNoTracking()
+            .Where(e => e.TenantId == row.TenantId && e.CaseId == caseId && e.Type == eventType)
+            .OrderByDescending(e => e.OccurredAt)
+            .Take(30)
+            .ToListAsync(ct);
+
+        CaseEvent? target = null;
+        foreach (var ev in events)
+        {
+            if (ev.Data is null) continue;
+            var root = ev.Data.RootElement;
+            if (!root.TryGetProperty("kind", out var kind) || kind.GetString() != row.MessageKey) continue;
+            if (root.TryGetProperty("sent", out var sent) && sent.ValueKind == JsonValueKind.True) continue;
+            target = ev;
+            break;
+        }
+        if (target is null) return;
+
+        var tracked = await db.CaseEvents.SingleAsync(e => e.Id == target.Id, ct);
+        tracked.Data?.Dispose();
+        tracked.Data = PatchSmsEventData(target.Data!.RootElement);
+        await db.SaveChangesAsync(ct);
+    }
+
+    private static JsonDocument PatchSmsEventData(JsonElement root)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            var wroteSent = false;
+            var wroteError = false;
+            foreach (var prop in root.EnumerateObject())
+            {
+                if (prop.NameEquals("sent"))
+                {
+                    writer.WriteBoolean("sent", true);
+                    wroteSent = true;
+                }
+                else if (prop.NameEquals("error"))
+                {
+                    writer.WriteNull("error");
+                    wroteError = true;
+                }
+                else prop.WriteTo(writer);
+            }
+            if (!wroteSent) writer.WriteBoolean("sent", true);
+            if (!wroteError) writer.WriteNull("error");
+            writer.WriteEndObject();
+        }
+        return JsonDocument.Parse(stream.ToArray());
     }
 
     private static string? CutError(string? error) =>

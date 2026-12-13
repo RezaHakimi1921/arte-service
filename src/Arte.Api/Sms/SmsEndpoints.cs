@@ -25,7 +25,10 @@ public static class SmsEndpoints
         // ───────── the branch's own balance + template preview / change request ─────────
         app.MapGet("/api/v1/sms/wallet", async (RequestUser me, SmsWalletService wallet, CancellationToken ct) =>
         {
-            var tid = me.RequiredMembership.TenantId;
+            var m = me.RequiredMembership;
+            if (!SmsBranchQueueEndpoints.IsOwnerOrSupervisor(m) && !m.Has(Permissions.SettingsManage))
+                return Results.Problem(statusCode: 403, title: "دسترسی لازم را ندارید.");
+            var tid = m.TenantId;
             var parts = await wallet.BranchBalanceAsync(tid, ct);
             var status = await wallet.StatusAsync(ct);
             return Results.Ok(new
@@ -34,7 +37,7 @@ public static class SmsEndpoints
                 SalePricePerPartRial = status.SalePricePerPartRial,
                 ValueRial = parts * status.SalePricePerPartRial,
             });
-        }).RequirePermission(Permissions.SettingsManage);
+        }).RequireTenant();
 
         app.MapGet("/api/v1/sms/templates", async (RequestUser me, SmsTemplateService svc, CancellationToken ct) =>
         {

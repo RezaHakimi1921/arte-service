@@ -1,6 +1,7 @@
 # ۵۶ — صف پیامک بی‌اعتبار، متن درست در پرونده، آلارم شارژ در هدر
 
-**وضعیت:** برنامه‌ریزی — تصمیم‌های مالک ثبت شد؛ منتظر «شروع کن» برای کد  
+**وضعیت:** پیاده‌سازی در PR — شاخه `feature/sms-queue-credit-alarm`  
+
 **تاریخ:** ۱۴۰۵/۰۹/۲۲ (به‌روز پس از جواب مالک همان روز)  
 **مبنا:** گزارش مالک (شعبه حکیمی ۲، CASE-3) + کد فعلی روی ریپو  
 **مرتبط:** [`47-Sms_Refactor.md`](47-Sms_Refactor.md) (R3)، [`17-plan-sms-wallet-license-pr.md`](17-plan-sms-wallet-license-pr.md)، [`15-smartx-sms-client.md`](15-smartx-sms-client.md)، الگوی نگه‌داری [`VideoTrash`](../src/Arte.Api/Cases/VideoTrash.cs)

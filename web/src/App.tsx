@@ -10,6 +10,7 @@ import { hasDraft } from "./draft";
 import { BranchesHome } from "./branches";
 import { Intro } from "./mechanic";
 import { NotificationBell } from "./survey";
+import { SmsCreditAlarm } from "./smsQueue";
 import { Tour, type TourStep } from "./tour";
 import { AuthLayout, Login, SignupView, TrialWelcome } from "./login";
 import { TrackPage } from "./track";
@@ -441,7 +442,13 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
     else if (morePage === "workshop") page = <WorkshopListsPage onBack={back} onOpenCatalog={() => setMorePage("catalog")} />;
     else if (morePage === "checklistBindings") page = <ChecklistBindingsPage onBack={back} />;
     else if (morePage === "videotrash") page = <VideoTrashPage onBack={back} />;
-    else if (morePage === "smsCredit") page = <SmsCreditPage onBack={back} />;
+    else if (morePage === "smsCredit") page = (
+      <SmsCreditPage
+        onBack={back}
+        canCharge={can("settings.manage")}
+        canManageQueue={me.business!.role === "owner" || me.business!.role === "supervisor"}
+      />
+    );
     else if (morePage === "customer") page = <CustomerPage onBack={back} onSaved={onSettingsChanged} />;
     else if (morePage === "staff") page = <StaffPage onBack={back} surveyEnabled={me.business!.surveyEnabled} offeredServiceKeys={me.business!.offeredServiceKeys} />;
     else if (morePage === "reports") page = <ReportsPage onBack={back} onReceivables={() => setMorePage("receivables")}
@@ -503,7 +510,11 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
             <span><strong>{me.business!.name}</strong><span>{me.displayName ?? me.mobile}</span></span>
           </div>
           <div className="topbar-actions">
-            <ThemeToggle />
+            <SmsCreditAlarm
+              role={me.business!.role}
+              canCharge={can("settings.manage")}
+              onOpenCharge={() => { go("settings"); setMorePage("smsCredit"); }}
+            />
             {me.business!.surveyEnabled && (
               <NotificationBell onOpenCase={(id) => { setTab("cases"); setNewCase(false); setMorePage(null); setCaseId(id); setSurveyCase(id); }} />
             )}
@@ -542,20 +553,6 @@ function ArteMark() {
     <span className="arte-mark" aria-hidden="true">
       <svg viewBox="102 121 26 30"><path d="M115 124 106 147h4.6l2-5.2h5.6l2 5.2h4.6L115 124Zm-1.3 13.5 1.3-3.6 1.3 3.6Z" fill="currentColor" /><path d="M104.5 148.5c4-3.5 10-5.5 21-6.5" fill="none" stroke="#e07b2c" strokeWidth="1.9" strokeLinecap="round" /></svg>
     </span>
-  );
-}
-
-/** Light / dark, saved as the person's choice (same as Settings → ظاهر). */
-function ThemeToggle() {
-  const [theme, setTheme] = useState(() => (document.documentElement.dataset.theme === "dark" ? "dark" : "light"));
-  const next = theme === "light" ? "dark" : "light";
-  return (
-    <button type="button" className="icon-button tb-button" aria-label={next === "dark" ? "حالت تاریک" : "حالت روشن"} onClick={() => { applyTheme(next); setTheme(next); }}>
-      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-        {theme === "light" ? <path d="M20.5 15.5A8.5 8.5 0 0 1 8.5 3.5a8.5 8.5 0 1 0 12 12Z" />
-          : <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>}
-      </svg>
-    </button>
   );
 }
 
