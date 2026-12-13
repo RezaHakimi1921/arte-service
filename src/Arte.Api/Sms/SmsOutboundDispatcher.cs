@@ -78,6 +78,7 @@ public sealed class SmsOutboundDispatcher(
         if (result.Accepted)
         {
             await queue.MarkSentAsync(id, result.ProviderMessageId, ct);
+            await queue.PatchCaseSmsTimelineAfterSentAsync(id, ct);
             return true;
         }
 

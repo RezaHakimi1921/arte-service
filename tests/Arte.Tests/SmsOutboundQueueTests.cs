@@ -4,9 +4,11 @@ using System.Text;
 using System.Text.Json;
 using Arte.Api.Sms;
 using Arte.Api.Sms.SmartX;
+using Arte.Core.Cases;
 using Arte.Core.Common;
 using Arte.Core.Data;
 using Arte.Core.Messaging;
+using Arte.Core.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -159,6 +161,12 @@ public sealed class SmsOutboundQueueTests(ArteApiFactory api)
         var againBody = await again.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(0, againBody.GetProperty("cancelled").GetInt32());
         Assert.Equal(1, againBody.GetProperty("skipped").GetInt32());
+
+        await using var verify = api.Services.CreateAsyncScope();
+        var cancelled = await verify.ServiceProvider.GetRequiredService<ArteDbContext>().SmsOutboundMessages.IgnoreQueryFilters()
+            .AsNoTracking().SingleAsync(x => x.Id == id);
+        Assert.Equal(SmsOutboundStatuses.Cancelled, cancelled.Status);
+        Assert.Null(cancelled.DeletedAt);
     }
 
     [Fact]
@@ -287,6 +295,68 @@ public sealed class SmsOutboundQueueTests(ArteApiFactory api)
         await queue.MarkSentAsync(leftover.Id, second.ProviderMessageId, default);
         Assert.Equal(SmsOutboundStatuses.Sent,
             await db.SmsOutboundMessages.IgnoreQueryFilters().Where(x => x.Id == leftover.Id).Select(x => x.Status).SingleAsync());
+    }
+
+    [Fact]
+    public async Task After_dispatch_timeline_sms_event_marks_sent()
+    {
+        var (_, tenantId) = await api.NewBusinessAsync();
+        await FundAsync(tenantId, 0);
+        var caseId = Guid.CreateVersion7();
+        var mobile = ArteApiFactory.NewMobile();
+        var idem = $"{caseId:N}:{MessageKeys.CaseReady}";
+
+        await using (var scope = api.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<TenantContext>().Set(tenantId);
+            var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+            db.CaseEvents.Add(new CaseEvent
+            {
+                TenantId = tenantId,
+                CaseId = caseId,
+                Type = "customer.sms",
+                OccurredAt = Daytime,
+                Data = JsonSerializer.SerializeToDocument(new { Kind = MessageKeys.CaseReady, Sent = false, Error = SmsSendErrors.QueuedNoCredit }, JsonSerializerOptions.Web),
+            });
+            await db.SaveChangesAsync(default);
+            var res = await NewSmartX(scope).SendAsync(ShopMsg(tenantId, idem, mobile) with { CaseId = caseId }, default);
+            Assert.Equal(SmsSendErrors.QueuedNoCredit, res.Error);
+        }
+
+        await FundAsync(tenantId, 50);
+        await using var run = api.Services.CreateAsyncScope();
+        run.ServiceProvider.GetRequiredService<TenantContext>().Set(tenantId);
+        var db2 = run.ServiceProvider.GetRequiredService<ArteDbContext>();
+        var msgId = await db2.SmsOutboundMessages.IgnoreQueryFilters().Where(x => x.TenantId == tenantId).Select(x => x.Id).SingleAsync();
+        var dispatcher = run.ServiceProvider.GetRequiredService<SmsOutboundDispatcher>();
+        await dispatcher.RunOnceAsync(default);
+
+        var ev = await db2.CaseEvents.AsNoTracking().SingleAsync(e => e.CaseId == caseId && e.Type == "customer.sms");
+        Assert.True(ev.Data!.RootElement.GetProperty("sent").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, ev.Data.RootElement.GetProperty("error").ValueKind);
+        Assert.Equal(SmsOutboundStatuses.Sent,
+            await db2.SmsOutboundMessages.IgnoreQueryFilters().Where(x => x.Id == msgId).Select(x => x.Status).SingleAsync());
+    }
+
+    [Fact]
+    public async Task PurgeCancelledOlderThan_hard_deletes_stale_rows()
+    {
+        var (_, tenantId) = await api.NewBusinessAsync();
+        await FundAsync(tenantId, 0);
+        await using var scope = api.Services.CreateAsyncScope();
+        var queue = scope.ServiceProvider.GetRequiredService<SmsOutboundQueueService>();
+        await NewSmartX(scope).SendAsync(ShopMsg(tenantId), default);
+        var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+        var id = await db.SmsOutboundMessages.IgnoreQueryFilters().Where(x => x.TenantId == tenantId).Select(x => x.Id).SingleAsync();
+        var by = Guid.CreateVersion7();
+        await queue.CancelAsync([id], by, default);
+        var old = DateTimeOffset.UtcNow.AddDays(-10);
+        await db.SmsOutboundMessages.IgnoreQueryFilters().Where(x => x.Id == id)
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.CancelledAt, old));
+
+        var removed = await queue.PurgeCancelledOlderThanAsync(DateTimeOffset.UtcNow.AddDays(-7), default);
+        Assert.Equal(1, removed);
+        Assert.False(await db.SmsOutboundMessages.IgnoreQueryFilters().AnyAsync(x => x.Id == id));
     }
 
     [Fact]

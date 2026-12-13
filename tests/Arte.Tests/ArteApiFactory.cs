@@ -61,6 +61,7 @@ public class ArteApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         // The survey sender runs on a timer in production; tests run it by hand with a chosen time.
         builder.UseSetting("Surveys:SenderEnabled", "false");
         builder.UseSetting("Sms:OutboundDispatcherEnabled", "false");
+        builder.UseSetting("Sms:CancelledPurgeEnabled", "false");
         builder.UseSetting("Storage:VideoTrashEnabled", "false");
         // ArteGroups monitoring API (docs/52–53); production token comes from env, not this value.
         builder.UseSetting("Monitoring:Token", MonitoringToken);

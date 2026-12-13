@@ -88,6 +88,9 @@ builder.Services.AddScoped<SmartXSmsProvider>();
 builder.Services.AddSingleton<SmsOutboundDispatcher>();
 if (config.GetValue("Sms:OutboundDispatcherEnabled", true))
     builder.Services.AddHostedService(sp => sp.GetRequiredService<SmsOutboundDispatcher>());
+builder.Services.AddSingleton<SmsOutboundCancelledPurge>();
+if (config.GetValue("Sms:CancelledPurgeEnabled", true))
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<SmsOutboundCancelledPurge>());
 var smartxKeys = smsOptions.SmartXKeyList().ToHashSet();
 var smartxEnabled = smsOptions.SmartXAll || smartxKeys.Count > 0;
 if (smsOptions.Provider == "iranpayamak")
@@ -272,6 +275,7 @@ Arte.Api.Sms.SmsEndpoints.MapSms(app);
 Arte.Api.Sms.SmsChargeEndpoints.MapSmsCharges(app);
 Arte.Api.Sms.SmsOrderEndpoints.MapSmsOrders(app);
 Arte.Api.Sms.SmsQueueEndpoints.MapSmsQueue(app);
+Arte.Api.Sms.SmsBranchQueueEndpoints.MapSmsBranchQueue(app);
 Arte.Api.Sms.SmsSendLogEndpoints.MapSmsSendLogs(app);
 app.MapReports();
 app.MapReportV2();
