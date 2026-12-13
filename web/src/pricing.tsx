@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { formatNumber } from "./ui";
 
 export type PricingPackage = {
@@ -57,6 +57,7 @@ export function PricingBoard({
   onMonths,
   cta,
   hideFree = false,
+  comparisonCollapsed = false,
 }: {
   packages: PricingPackage[];
   comparison: ComparisonRow[];
@@ -64,9 +65,12 @@ export function PricingBoard({
   onMonths: (m: number) => void;
   cta: (pkg: PricingPackage | null, column: "free" | "core" | "full") => { href?: string; label: string; onClick?: () => void };
   hideFree?: boolean;
+  /** When true, «مقایسه کامل» starts closed so the page stays short on phone. */
+  comparisonCollapsed?: boolean;
 }) {
   const core = packageFor(packages, months, CORE_KEY);
   const full = packageFor(packages, months, FULL_KEY);
+  const [compareOpen, setCompareOpen] = useState(!comparisonCollapsed);
 
   return (
     <div className="pricing-board">
@@ -114,30 +118,42 @@ export function PricingBoard({
 
       {comparison.length > 0 && (
         <div className="pricing-compare-block">
-          <h3 className="pricing-compare-title">مقایسه کامل</h3>
-          <div className="pricing-compare-wrap">
-            <table className="pricing-compare">
-              <thead>
-                <tr>
-                  <th scope="col">امکان</th>
-                  {!hideFree && <th scope="col">رایگان</th>}
-                  <th scope="col">پایه</th>
-                  <th scope="col">کامل</th>
-                </tr>
-              </thead>
-              <tbody>
-                {comparison.map((r) => (
-                  <tr key={r.id}>
-                    <th scope="row">{r.title}</th>
-                    {!hideFree && <td>{cell(r.freeValue)}</td>}
-                    <td>{cell(r.coreValue)}</td>
-                    <td>{cell(r.fullValue)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="muted small pricing-sms-note">شارژ پیامک جداگانه است.</p>
+          <button
+            type="button"
+            className="pricing-compare-toggle"
+            aria-expanded={compareOpen}
+            onClick={() => setCompareOpen((v) => !v)}
+          >
+            <span className="pricing-compare-title">مقایسه کامل</span>
+            <span className="muted small">{compareOpen ? "بستن" : "باز کردن"}</span>
+          </button>
+          {compareOpen && (
+            <>
+              <div className="pricing-compare-wrap">
+                <table className="pricing-compare">
+                  <thead>
+                    <tr>
+                      <th scope="col">امکان</th>
+                      {!hideFree && <th scope="col">رایگان</th>}
+                      <th scope="col">پایه</th>
+                      <th scope="col">کامل</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {comparison.map((r) => (
+                      <tr key={r.id}>
+                        <th scope="row">{r.title}</th>
+                        {!hideFree && <td>{cell(r.freeValue)}</td>}
+                        <td>{cell(r.coreValue)}</td>
+                        <td>{cell(r.fullValue)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="muted small pricing-sms-note">شارژ پیامک جداگانه است.</p>
+            </>
+          )}
         </div>
       )}
     </div>

@@ -255,6 +255,51 @@ public sealed class SmsBranchQueueTests(ArteApiFactory api)
     }
 
     [Fact]
+    public async Task Case_detail_repairs_timeline_when_queue_row_already_cancelled()
+    {
+        var (owner, tenantId) = await api.NewBusinessAsync();
+        await SetBranchPartsAsync(tenantId, 0);
+        var caseMobile = ArteApiFactory.NewMobile();
+        var created = await owner.PostAsJsonAsync("/api/v1/cases", new { mobile = caseMobile, request = "تست ترمیم" });
+        Assert.True(created.IsSuccessStatusCode, await created.Content.ReadAsStringAsync());
+        var caseId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var messageKey = MessageKeys.CaseReady;
+        var idem = $"{caseId:N}:{messageKey}:repair";
+
+        await using (var scope = api.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<TenantContext>().Set(tenantId);
+            var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+            var queue = scope.ServiceProvider.GetRequiredService<SmsOutboundQueueService>();
+            await queue.EnqueueAsync(
+                new SmsRequest(caseMobile, messageKey,
+                    new Dictionary<string, string> { ["name"] = "م", ["shop"] = "ش", ["vehicle"] = "م", ["code"] = "x" },
+                    tenantId, null, caseId, idem),
+                default);
+            db.CaseEvents.Add(new CaseEvent
+            {
+                TenantId = tenantId,
+                CaseId = caseId,
+                Type = "customer.sms",
+                OccurredAt = DateTimeOffset.UtcNow,
+                Data = JsonSerializer.SerializeToDocument(new { Kind = messageKey, Sent = false, Error = SmsSendErrors.QueuedNoCredit }, JsonSerializerOptions.Web),
+            });
+            await db.SaveChangesAsync(default);
+            var outboundId = await db.SmsOutboundMessages.IgnoreQueryFilters()
+                .Where(x => x.IdempotencyKey == idem).Select(x => x.Id).SingleAsync();
+            // Cancel without timeline patch — simulates older / raced cancel.
+            await queue.CancelAsync([outboundId], Guid.CreateVersion7(), default);
+        }
+
+        var detail = await Json(await owner.GetAsync($"/api/v1/cases/{caseId}"));
+        var sms = detail.GetProperty("timeline").EnumerateArray()
+            .First(e => e.GetProperty("type").GetString() == "customer.sms"
+                        && e.GetProperty("data").GetProperty("kind").GetString() == messageKey);
+        Assert.Equal(SmsSendErrors.QueueCancelled, sms.GetProperty("data").GetProperty("error").GetString());
+        Assert.False(sms.GetProperty("data").GetProperty("sent").GetBoolean());
+    }
+
+    [Fact]
     public async Task Other_tenant_cannot_cancel_foreign_ids()
     {
         var (ownerA, tenantA) = await api.NewBusinessAsync();

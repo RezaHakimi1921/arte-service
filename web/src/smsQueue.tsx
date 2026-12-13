@@ -208,19 +208,27 @@ export function SmsCreditAlarm({
     }
   }
 
-  const waiting = summary ? summary.queued + summary.sending : 0;
+  // Always show for owner/supervisor so they can open charge + queue even when balance is fine.
   if (!isSmsAlarmRole(role) || !summary) return null;
-  if (summary.alert === "none" && waiting === 0) return null;
 
-  const alert = summary.alert === "none" ? "low" : summary.alert;
+  const waiting = summary.queued + summary.sending;
+  const alert = summary.alert;
+  const tone = alert === "empty" ? "empty" : alert === "low" ? "low" : "ok";
   const toman = Math.round(summary.wallet.valueRial / 10);
+  const aria = waiting > 0
+    ? `${waiting} پیامک در صف`
+    : alert === "empty"
+      ? "شارژ پیامک تمام شده"
+      : alert === "low"
+        ? "شارژ پیامک کم است"
+        : "شارژ و صف پیامک";
 
   return (
     <>
       <button
         type="button"
-        className="icon-button tb-button sms-alarm sms-alarm-mail"
-        aria-label={waiting > 0 ? `${waiting} پیامک در صف` : (alert === "empty" ? "شارژ پیامک تمام شده" : "شارژ پیامک کم است")}
+        className={`icon-button tb-button sms-alarm sms-alarm-mail sms-alarm-${tone}`}
+        aria-label={aria}
         onClick={() => void openSheet()}
       >
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -237,11 +245,16 @@ export function SmsCreditAlarm({
             <strong className="font-num">{formatNumber(summary.wallet.parts)}</strong> پارت
             <span className="muted small"> · حدود {formatNumber(toman)} تومان</span>
           </p>
-          <p className={`muted small sms-alarm-hint-${alert}`}>
-            {alert === "empty"
-              ? "اعتبار پیامک صفر است؛ پیامک‌های جدید در صف می‌مانند."
-              : "اعتبار کمتر از ۱۰٬۰۰۰ تومان است؛ به‌زودی شارژ کنید."}
-          </p>
+          {alert === "empty" && (
+            <p className="muted small sms-alarm-hint-empty">
+              اعتبار پیامک صفر است؛ پیامک‌های جدید در صف می‌مانند.
+            </p>
+          )}
+          {alert === "low" && (
+            <p className="muted small sms-alarm-hint-low">
+              اعتبار کمتر از ۱۰٬۰۰۰ تومان است؛ به‌زودی شارژ کنید.
+            </p>
+          )}
           {waiting > 0 && (
             <p className="muted small">
               <span className="font-num">{formatNumber(waiting)}</span> پیامک در صف ارسال

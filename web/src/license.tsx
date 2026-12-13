@@ -1,9 +1,11 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, api } from "./api";
 import { SubPage } from "./settings";
 import { formatNumber } from "./ui";
 import { Skeleton } from "./design";
 import { PricingBoard, type ComparisonRow, type PricingPackage } from "./pricing";
+import { BottomSheet, SheetOption } from "./sheet";
+import { compress } from "./photos";
 
 export type LicenseStatus = {
   state: "active" | "expiring" | "expired";
@@ -99,8 +101,10 @@ export function LicensePage({ onBack }: { onBack: () => void }) {
   const [picked, setPicked] = useState<PricingPackage | null>(null);
   const [buyingAddon, setBuyingAddon] = useState(false);
   const [file, setFile] = useState<File | null>(null);
+  const [draft, setDraft] = useState<{ file: File; url: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   function reloadOrders() {
     api<LicenseOrderRow[]>("/api/v1/license/orders").then(setOrders).catch(() => setOrders([]));
@@ -122,11 +126,50 @@ export function LicensePage({ onBack }: { onBack: () => void }) {
     reloadOrders();
   }, []);
 
+  useEffect(() => () => {
+    if (draft?.url) URL.revokeObjectURL(draft.url);
+  }, [draft?.url]);
+
+  const buyOpen = !!picked || buyingAddon;
+
+  function closeBuy() {
+    if (busy) return;
+    setPicked(null);
+    setBuyingAddon(false);
+    setFile(null);
+    setError(null);
+    if (draft?.url) URL.revokeObjectURL(draft.url);
+    setDraft(null);
+  }
+
+  function pickReceipt(files: FileList | null) {
+    const next = files?.[0];
+    if (!next) return;
+    if (draft?.url) URL.revokeObjectURL(draft.url);
+    setDraft({ file: next, url: URL.createObjectURL(next) });
+  }
+
+  function cancelDraft() {
+    if (draft?.url) URL.revokeObjectURL(draft.url);
+    setDraft(null);
+  }
+
+  function confirmDraft() {
+    if (!draft) return;
+    setFile(draft.file);
+    cancelDraft();
+  }
+
   async function submitOrder(e: FormEvent) {
     e.preventDefault();
     if (!file) { setError("عکس رسید را انتخاب کنید."); return; }
     const form = new FormData();
-    form.append("file", file, file.name || "receipt.jpg");
+    try {
+      const blob = await compress(file);
+      form.append("file", blob, file.name || "receipt.jpg");
+    } catch {
+      form.append("file", file, file.name || "receipt.jpg");
+    }
     if (buyingAddon) form.append("kind", "addon_upgrade");
     else if (picked) {
       form.append("kind", "purchase");
@@ -156,7 +199,7 @@ export function LicensePage({ onBack }: { onBack: () => void }) {
 
   return (
     <SubPage title="اشتراک" onBack={onBack}>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && !buyOpen && <p className="error" role="alert">{error}</p>}
       {!data && !error && <Skeleton />}
       {data && (
         <>
@@ -182,9 +225,10 @@ export function LicensePage({ onBack }: { onBack: () => void }) {
               !data.status.onCaseTrial
               && (data.status.kind === "paid" || data.status.kind === "gift")
             }
+            comparisonCollapsed
             cta={(pkg, column) => {
               if (column === "free") {
-                return { label: "شروع کنید", onClick: () => setPicked(null) };
+                return { label: "شروع کنید", onClick: () => { setPicked(null); setBuyingAddon(false); } };
               }
               if (!pkg) {
                 return {
@@ -193,48 +237,29 @@ export function LicensePage({ onBack }: { onBack: () => void }) {
                   onClick: data.supportPhone ? undefined : () => {},
                 };
               }
-              return { label: "خرید اشتراک", onClick: () => setPicked(pkg) };
+              return {
+                label: "خرید اشتراک",
+                onClick: () => {
+                  setDone(null);
+                  setError(null);
+                  setFile(null);
+                  setBuyingAddon(false);
+                  setPicked(pkg);
+                },
+              };
             }}
           />
 
           {addon?.available && (
             <div className="card">
               <p>افزونهٔ رسانه و نظرسنجی برای روزهای ماندهٔ اشتراک فعلی: <strong className="font-num">{formatNumber(Math.round(addon.finalPriceRials / 10))}</strong> تومان.</p>
-              <button type="button" className="secondary" onClick={() => { setBuyingAddon(true); setPicked(null); setDone(null); }}>خرید افزونه</button>
+              <button type="button" className="secondary" onClick={() => {
+                setDone(null); setError(null); setFile(null); setPicked(null); setBuyingAddon(true);
+              }}>خرید افزونه</button>
             </div>
           )}
 
-          <form className="card renew-how stack" onSubmit={(e) => { void submitOrder(e); }}>
-            {done && <p role="status">{done}</p>}
-            {buyingAddon ? (
-              <p>رسید افزونهٔ رسانه و نظرسنجی را بفرستید. مبلغ همان لحظهٔ ثبت است و تاریخ پایان اشتراک عوض نمی‌شود.</p>
-            ) : picked ? (
-              <p>پلن «{picked.name}» — <strong className="font-num">{formatNumber(Math.round(picked.finalPriceRials / 10))}</strong> تومان. بعد از تأیید، از پایان اشتراک فعلی تمدید می‌شود.</p>
-            ) : (
-              <p>مدت و پلن را بالا انتخاب کنید، مبلغ را کارت‌به‌کارت کنید و عکس رسید را بفرستید.</p>
-            )}
-            {pay && (pay.cardNumber || pay.cardHolderName) && (
-              <p>
-                کارت: <span dir="ltr" className="font-num">{pay.cardNumber}</span>
-                {pay.cardHolderName && <> به نام {pay.cardHolderName}</>}
-              </p>
-            )}
-            {amount != null && amount > 0 && (
-              <p>مبلغ قابل پرداخت: <strong className="font-num">{formatNumber(Math.round(amount / 10))}</strong> تومان</p>
-            )}
-            <label>
-              <span>عکس رسید</span>
-              <input type="file" accept="image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-            </label>
-            <button type="submit" className="primary block" disabled={busy || (!picked && !buyingAddon)} aria-busy={busy}>
-              {busy ? "در حال ثبت سفارش…" : "ثبت رسید"}
-            </button>
-            {phone && (
-              <a className="button secondary block" href={`tel:${phone}`}>
-                تماس با پشتیبانی · <span dir="ltr" className="font-num">{phone}</span>
-              </a>
-            )}
-          </form>
+          {done && <p className="card" role="status">{done}</p>}
 
           {orders.length > 0 && (
             <>
@@ -270,6 +295,56 @@ export function LicensePage({ onBack }: { onBack: () => void }) {
           )}
         </>
       )}
+
+      <BottomSheet open={buyOpen} title={buyingAddon ? "خرید افزونه" : "خرید اشتراک"} onClose={closeBuy}>
+        <form className="renew-how stack" onSubmit={(e) => { void submitOrder(e); }} noValidate>
+          {error && <p className="error" role="alert">{error}</p>}
+          {buyingAddon ? (
+            <p>رسید افزونهٔ رسانه و نظرسنجی را بفرستید. مبلغ همان لحظهٔ ثبت است و تاریخ پایان اشتراک عوض نمی‌شود.</p>
+          ) : picked ? (
+            <p>
+              پکیج «{picked.name}» — <strong className="font-num">{formatNumber(Math.round(picked.finalPriceRials / 10))}</strong> تومان.
+              {data?.status.endsAt
+                ? ` بعد از تأیید، از پایان اشتراک فعلی (${jalaliDate.format(new Date(data.status.endsAt))}) اضافه می‌شود.`
+                : " بعد از تأیید از امروز فعال می‌شود."}
+            </p>
+          ) : null}
+          {pay && (pay.cardNumber || pay.cardHolderName) && (
+            <p>
+              کارت: <span dir="ltr" className="font-num">{pay.cardNumber}</span>
+              {pay.cardHolderName && <> به نام {pay.cardHolderName}</>}
+            </p>
+          )}
+          {amount != null && amount > 0 && (
+            <p>مبلغ قابل پرداخت: <strong className="font-num">{formatNumber(Math.round(amount / 10))}</strong> تومان</p>
+          )}
+          <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/*" hidden
+            onChange={(e) => { pickReceipt(e.target.files); e.target.value = ""; }} />
+          <button type="button" className="secondary block" onClick={() => fileRef.current?.click()}>
+            {file ? "تغییر عکس رسید" : "انتخاب عکس رسید"}
+          </button>
+          {file && <p className="muted small">{file.name}</p>}
+          <button type="submit" className="primary block" disabled={busy || !file} aria-busy={busy}>
+            {busy ? "در حال ثبت سفارش…" : "ثبت رسید"}
+          </button>
+          {phone && (
+            <a className="button secondary block" href={`tel:${phone}`}>
+              تماس با پشتیبانی · <span dir="ltr" className="font-num">{phone}</span>
+            </a>
+          )}
+        </form>
+      </BottomSheet>
+
+      <BottomSheet open={!!draft} title="تأیید عکس رسید" onClose={cancelDraft}>
+        {draft && (
+          <>
+            <img className="receipt-image" src={draft.url} alt="پیش‌نمایش رسید" />
+            <p className="hint">اگر درست است تأیید کنید؛ در غیر این صورت لغو کنید و دوباره انتخاب کنید.</p>
+            <SheetOption label="تأیید این عکس" tone="primary" onClick={confirmDraft} />
+            <SheetOption label="لغو" onClick={cancelDraft} />
+          </>
+        )}
+      </BottomSheet>
     </SubPage>
   );
 }

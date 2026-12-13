@@ -237,6 +237,23 @@ public sealed class SmsOutboundQueueService(
         }
     }
 
+    /// <summary>
+    /// If the queue row was cancelled but the case SMS card still says «در صف», rewrite those timeline rows.
+    /// Safe to call on every case detail load (no-op when nothing is out of sync).
+    /// </summary>
+    public async Task RepairCancelledTimelineForCaseAsync(Guid tenantId, Guid caseId, CancellationToken ct)
+    {
+        if (tenant.TenantId != tenantId) tenant.Set(tenantId);
+        var keys = await db.SmsOutboundMessages.IgnoreQueryFilters([ArteDbContext.TenantFilter]).AsNoTracking()
+            .Where(x => x.TenantId == tenantId && x.CaseId == caseId && x.DeletedAt == null
+                        && x.Status == SmsOutboundStatuses.Cancelled)
+            .Select(x => x.MessageKey)
+            .Distinct()
+            .ToListAsync(ct);
+        foreach (var key in keys)
+            await PatchMatchingSmsEventAsync(tenantId, caseId, key, sent: false, SmsSendErrors.QueueCancelled, ct);
+    }
+
     public Task PatchCaseSmsTimelineForMessageAsync(Guid tenantId, Guid caseId, string messageKey, bool sent, string? error, CancellationToken ct)
     {
         if (tenant.TenantId != tenantId) tenant.Set(tenantId);
@@ -268,8 +285,15 @@ public sealed class SmsOutboundQueueService(
         {
             if (ev.Data is null) continue;
             var root = ev.Data.RootElement;
-            if (!root.TryGetProperty("kind", out var kind) || kind.GetString() != messageKey) continue;
-            if (sent && root.TryGetProperty("sent", out var already) && already.ValueKind == JsonValueKind.True) continue;
+            if (!TrySmsKind(root, out var kind) || kind != messageKey) continue;
+            if (root.TryGetProperty("sent", out var alreadySent) || root.TryGetProperty("Sent", out alreadySent))
+            {
+                if (alreadySent.ValueKind == JsonValueKind.True) continue;
+            }
+            // Already marked cancelled — nothing to rewrite for a cancel patch.
+            if (!sent && error == SmsSendErrors.QueueCancelled
+                && TrySmsError(root, out var existing) && existing == SmsSendErrors.QueueCancelled)
+                continue;
             target = ev;
             break;
         }
@@ -279,6 +303,28 @@ public sealed class SmsOutboundQueueService(
         tracked.Data?.Dispose();
         tracked.Data = PatchSmsEventData(target.Data!.RootElement, sent, error);
         await db.SaveChangesAsync(ct);
+    }
+
+    private static bool TrySmsKind(JsonElement root, out string? kind)
+    {
+        if (root.TryGetProperty("kind", out var k) || root.TryGetProperty("Kind", out k))
+        {
+            kind = k.GetString();
+            return !string.IsNullOrEmpty(kind);
+        }
+        kind = null;
+        return false;
+    }
+
+    private static bool TrySmsError(JsonElement root, out string? error)
+    {
+        if (root.TryGetProperty("error", out var e) || root.TryGetProperty("Error", out e))
+        {
+            error = e.ValueKind == JsonValueKind.Null ? null : e.GetString();
+            return true;
+        }
+        error = null;
+        return false;
     }
 
     private static JsonDocument PatchSmsEventData(JsonElement root, bool sent, string? error)
@@ -291,13 +337,16 @@ public sealed class SmsOutboundQueueService(
             var wroteError = false;
             foreach (var prop in root.EnumerateObject())
             {
-                if (prop.NameEquals("sent"))
+                // Normalize to camelCase so the case SMS card always reads the patched fields.
+                if (prop.NameEquals("sent") || prop.NameEquals("Sent"))
                 {
+                    if (wroteSent) continue;
                     writer.WriteBoolean("sent", sent);
                     wroteSent = true;
                 }
-                else if (prop.NameEquals("error"))
+                else if (prop.NameEquals("error") || prop.NameEquals("Error"))
                 {
+                    if (wroteError) continue;
                     if (error is null) writer.WriteNull("error");
                     else writer.WriteString("error", error);
                     wroteError = true;

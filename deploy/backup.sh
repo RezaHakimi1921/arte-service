@@ -107,8 +107,9 @@ encrypt_file "$BACKUP_ROOT/uploads-$stamp.tgz"
 
 # Current UTC month is refreshed; the previous six closed months are dumped once.
 y=$(date -u +%Y)
+# dash (Ubuntu's /bin/sh) rejects 10# for base-10; strip a leading zero instead (doc 57 B1).
 m=$(date -u +%m)
-m=$((10#$m))
+m=${m#0}
 i=0
 while [ "$i" -le 6 ]; do
   tag=$(printf '%04d%02d' "$y" "$m")
@@ -128,4 +129,11 @@ find "$BACKUP_ROOT" -name 'arte-*.dump' -mtime +14 -delete
 find "$BACKUP_ROOT" -name 'arte-*.dump.age' -mtime +14 -delete
 find "$BACKUP_ROOT" -name 'uploads-*.tgz' -mtime +14 -delete
 find "$BACKUP_ROOT" -name 'uploads-*.tgz.age' -mtime +14 -delete
+
+# Doc 57 B2: umask 077 + chmod 700 block the api container (uid 1654) from reading downloads.
+# Re-open the folder and finished files so Backup__Token downloads work without sudo.
+chmod 755 "$BACKUP_ROOT" 2>/dev/null || true
+chmod a+r "$BACKUP_ROOT"/arte-*.dump "$BACKUP_ROOT"/arte-*.dump.age \
+  "$BACKUP_ROOT"/uploads-*.tgz "$BACKUP_ROOT"/uploads-*.tgz.age \
+  "$BACKUP_ROOT"/usage-*.dump "$BACKUP_ROOT"/usage-*.dump.age 2>/dev/null || true
 find "$BACKUP_ROOT" -name '*.tmp' -mtime +1 -delete
