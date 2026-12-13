@@ -17,7 +17,11 @@ namespace Arte.Api.Licensing;
 /// </summary>
 public sealed class LicenseEnforcementMiddleware(RequestDelegate next)
 {
-    private static readonly string[] AlwaysAllowed = ["/api/v1/me", "/api/v1/auth/", "/api/v1/license", "/api/v1/client-errors"];
+    private static readonly string[] AlwaysAllowed =
+    [
+        "/api/v1/me", "/api/v1/auth/", "/api/v1/license", "/api/v1/client-errors",
+        "/api/v1/usage", // telemetry must not be blocked when the shop is locked (doc 55)
+    ];
 
     private static readonly string[] NewThings = ["/api/v1/cases", "/api/v1/customers", "/api/v1/staff"];
 

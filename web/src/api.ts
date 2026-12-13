@@ -44,6 +44,11 @@ export function applySession(s: Session | null) {
   accessToken = s?.accessToken ?? null;
 }
 
+/** In-memory access token for the usage beacon. Null when signed out. */
+export function getAccessToken() {
+  return accessToken;
+}
+
 async function parse(res: Response) {
   if (res.status === 204) return null;
   const text = await res.text();

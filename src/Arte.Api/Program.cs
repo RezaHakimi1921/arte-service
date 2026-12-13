@@ -91,6 +91,13 @@ if (config.GetValue("Sms:OutboundDispatcherEnabled", true))
 builder.Services.AddSingleton<SmsOutboundCancelledPurge>();
 if (config.GetValue("Sms:CancelledPurgeEnabled", true))
     builder.Services.AddHostedService(sp => sp.GetRequiredService<SmsOutboundCancelledPurge>());
+builder.Services.AddSingleton<Arte.Api.Usage.UsageEventQueue>();
+builder.Services.AddSingleton<Arte.Api.Usage.UsageEventWriter>();
+if (config.GetValue("Usage:WriterEnabled", true))
+    builder.Services.AddHostedService<Arte.Api.Usage.UsageEventWriterService>();
+builder.Services.AddSingleton<Arte.Api.Usage.AnalyticsNightlyJob>();
+if (config.GetValue("Analytics:JobEnabled", true))
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<Arte.Api.Usage.AnalyticsNightlyJob>());
 var smartxKeys = smsOptions.SmartXKeyList().ToHashSet();
 var smartxEnabled = smsOptions.SmartXAll || smartxKeys.Count > 0;
 if (smsOptions.Provider == "iranpayamak")
@@ -177,6 +184,18 @@ builder.Services.AddRateLimiter(o =>
                 config.GetValue("RateLimits:MonitoringPerMinute", 60)),
             Window = TimeSpan.FromMinutes(1),
         }));
+    o.AddPolicy("usage", http =>
+        RateLimitPartition.GetFixedWindowLimiter(ClientIp(http), _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = config.GetValue("Usage:RateLimitPerMinute", 60),
+            Window = TimeSpan.FromMinutes(1),
+        }));
+    o.AddPolicy("backup", http =>
+        RateLimitPartition.GetFixedWindowLimiter(ClientIp(http), _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = config.GetValue("Backup:RateLimitPerMinute", 30),
+            Window = TimeSpan.FromMinutes(1),
+        }));
 });
 builder.Services.AddScoped<Arte.Api.Monitoring.MonitoringSummaryService>();
 
@@ -233,6 +252,8 @@ app.UseAuthorization();
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" })).DisableRateLimiting();
 Arte.Api.Monitoring.MonitoringEndpoints.MapMonitoring(app);
+Arte.Api.Usage.UsageEndpoints.MapUsage(app);
+Arte.Api.Usage.BackupEndpoints.MapBackups(app);
 app.MapAuth();
 app.MapOpenMode();
 app.MapAccount();
