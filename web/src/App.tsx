@@ -6,6 +6,7 @@ import { FeedbackProvider } from "./feedback";
 import { HomeView } from "./home";
 import { NewCaseView } from "./intake";
 import { ReportsPage } from "./reports";
+import { BranchSmsSendLogPage } from "./smsSendLog";
 import { hasDraft } from "./draft";
 import { BranchesHome } from "./branches";
 import { Intro } from "./mechanic";
@@ -454,6 +455,12 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
     else if (morePage === "reports") page = <ReportsPage onBack={back} onReceivables={() => setMorePage("receivables")}
       canManageStaff={can("staff.manage")}
       onOpenCase={(id) => { setTab("cases"); setMorePage(null); setCaseId(id); setSurveyCase(id); }} />;
+    else if (morePage === "smsLogs") page = (
+      <BranchSmsSendLogPage
+        onBack={back}
+        onOpenCase={(id) => { setTab("cases"); setMorePage(null); setCaseId(id); }}
+      />
+    );
     else if (morePage === "license") page = <LicensePage onBack={back} />;
     else if (morePage === "admin" && me.isPlatformAdmin) page = <AdminPanel onBack={back} />;
     else if (morePage === "appearance") page = <AppearancePage onBack={back} applyTheme={applyTheme} />;

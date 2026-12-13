@@ -6,7 +6,7 @@ import { Field, JalaliDateField, MobileInput, NumberInput, formatNumber, toLatin
 import { resetWorkflow } from "./workflow";
 import { SMS_PATTERNS, fillSms, type SmsKey } from "./smsTexts";
 
-export type SettingsPage = "account" | "business" | "services" | "intake" | "workshop" | "checklistBindings" | "videotrash" | "finance" | "smsCredit" | "customer" | "catalog" | "receivables" | "staff" | "appearance" | "reports" | "license" | "admin";
+export type SettingsPage = "account" | "business" | "services" | "intake" | "workshop" | "checklistBindings" | "videotrash" | "finance" | "smsCredit" | "customer" | "catalog" | "receivables" | "staff" | "appearance" | "reports" | "smsLogs" | "license" | "admin";
 
 export { ROLE_NAMES } from "./labels";
 import { ROLE_NAMES } from "./labels";
@@ -111,6 +111,7 @@ export function SettingsHome({ name, mobile, role, can, onOpen, onSignOut, openM
       {(can("cases.create") || can("payments.record") || can("reports.view")) && (
         <Group title="فروش">
           {can("reports.view") && <Row icon="report" title="گزارش‌ها" sub="فروش، دریافتی، نسیه‌ها، دستمزد کارکنان" onClick={() => onOpen("reports")} />}
+          {can("reports.view") && <Row icon="sms" title="گزارش پیام‌های ارسالی" sub="پیامک‌های همین شعبه به مشتریان" onClick={() => onOpen("smsLogs")} />}
           {can("cases.create") && <Row icon="price" title="فهرست قیمت" sub="کالا، اجرت و خدمات" onClick={() => onOpen("catalog")} />}
         </Group>
       )}
