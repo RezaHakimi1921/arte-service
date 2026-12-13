@@ -145,11 +145,13 @@ public static class SmsBranchQueueEndpoints
         if (ids.Length > SmsOutboundQueueService.MaxCancelBatch)
             return Results.Problem(statusCode: 400, title: $"حداکثر {SmsOutboundQueueService.MaxCancelBatch} پیام در هر درخواست.");
 
-        var owned = await db.SmsOutboundMessages.AsNoTracking()
-            .Where(x => ids.Contains(x.Id))
+        // Must ignore tenant filter here: otherwise foreign ids look "missing" and CancelAsync
+        // (which also ignores tenant) would cancel another shop's queue.
+        var owned = await db.SmsOutboundMessages.IgnoreQueryFilters([ArteDbContext.TenantFilter]).AsNoTracking()
+            .Where(x => ids.Contains(x.Id) && x.DeletedAt == null)
             .Select(x => new { x.Id, x.TenantId })
             .ToListAsync(ct);
-        if (owned.Any(x => x.TenantId != tid))
+        if (owned.Count != ids.Length || owned.Any(x => x.TenantId != tid))
             return Results.NotFound();
 
         try
