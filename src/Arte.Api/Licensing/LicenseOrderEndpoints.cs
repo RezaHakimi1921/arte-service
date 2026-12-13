@@ -153,8 +153,15 @@ public static class LicenseOrderEndpoints
         var id = Guid.CreateVersion7();
         var relative = Path.Combine(tid.ToString("N"), $"{id:N}.{sniffed.Ext}");
         var full = Path.Combine(OrdersRoot(config, env), relative);
-        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-        await File.WriteAllBytesAsync(full, bytes, ct);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            await File.WriteAllBytesAsync(full, bytes, ct);
+        }
+        catch (IOException)
+        {
+            return Results.Problem(statusCode: 500, title: "ذخیرهٔ عکس رسید انجام نشد. دوباره تلاش کنید.");
+        }
 
         db.LicenseOrders.Add(new LicenseOrder
         {
@@ -171,6 +178,7 @@ public static class LicenseOrderEndpoints
         }
         catch (DbUpdateException)
         {
+            try { File.Delete(full); } catch { /* best-effort cleanup */ }
             return Results.Problem(statusCode: 409, title: "این سفارش را نمی‌توان ثبت کرد. یک سفارش در انتظار دارید یا رسید تکراری است.",
                 extensions: new Dictionary<string, object?> { ["code"] = "conflict" });
         }

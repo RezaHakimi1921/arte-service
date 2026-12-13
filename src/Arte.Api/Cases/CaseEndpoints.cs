@@ -232,12 +232,13 @@ public static class CaseEndpoints
         }));
     }
 
-    private static async Task<IResult> DetailAsync(Guid id, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct)
+    private static async Task<IResult> DetailAsync(Guid id, RequestUser me, ArteDbContext db, IClock clock,
+        Arte.Api.Sms.SmsOutboundQueueService smsQueue, CancellationToken ct)
     {
         var c = await db.Cases.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
         if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, me.RequiredMembership, c, ct)) return Results.NotFound();
         await MarkServiceAssignedNotificationsReadAsync(db, me.RequiredMembership.Id, id, clock.UtcNow, ct);
-        return Results.Ok(await BuildDetail(c, me.RequiredMembership, db, ct));
+        return Results.Ok(await BuildDetail(c, me.RequiredMembership, db, ct, smsQueue: smsQueue));
     }
 
     private static async Task MarkServiceAssignedNotificationsReadAsync(ArteDbContext db, Guid membershipId, Guid caseId, DateTimeOffset now, CancellationToken ct)
@@ -255,10 +256,15 @@ public static class CaseEndpoints
             .ExecuteUpdateAsync(u => u.SetProperty(r => r.ReadAt, now), ct);
     }
 
-    private static async Task<object> BuildDetail(Case c, Membership me, ArteDbContext db, CancellationToken ct, string? smsNotice = null)
+    private static async Task<object> BuildDetail(Case c, Membership me, ArteDbContext db, CancellationToken ct, string? smsNotice = null,
+        Arte.Api.Sms.SmsOutboundQueueService? smsQueue = null)
     {
         var fullDetail = CaseServiceAccess.CanSeeFullCaseDetail(me, c);
         var seeMoney = CaseServiceAccess.CanSeeCaseMoney(me, c);
+
+        // Queue cancel can race the timeline write; heal «در صف» → «از صف پاک شد» before painting the card.
+        if (fullDetail && smsQueue is not null)
+            await smsQueue.RepairCancelledTimelineForCaseAsync(c.TenantId, c.Id, ct);
 
         var customer = await db.Customers.IgnoreQueryFilters([ArteDbContext.SoftDeleteFilter]).AsNoTracking()
             .Where(x => x.Id == c.CustomerId).Select(x => new { x.Id, x.FullName, x.Mobile }).SingleAsync(ct);

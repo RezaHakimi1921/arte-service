@@ -70,6 +70,8 @@ public static class SmsQueueEndpoints
         try
         {
             var (cancelledIds, skipped) = await queue.CancelAsync(ids, me.RequiredUserId, ct);
+            if (cancelledIds.Count > 0)
+                await queue.PatchCaseSmsTimelineAfterCancelAsync(cancelledIds, ct);
             audit.Record("admin.sms_queue_cancel", null, me.RequiredUserId, $"{cancelledIds.Count} cancelled, {skipped} skipped");
             await db.SaveChangesAsync(ct);
             return Results.Ok(new { Cancelled = cancelledIds.Count, Skipped = skipped });

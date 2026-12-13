@@ -2053,6 +2053,13 @@ button[aria-busy="true"]::before {
 .price-period { margin: 0; }
 .price-period s { opacity: .7; margin-inline-end: var(--sp-1); }
 .pricing-compare-block { display: flex; flex-direction: column; gap: var(--sp-3); }
+.pricing-compare-toggle {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3);
+  width: 100%; margin: var(--sp-2) 0 0; padding: var(--sp-3); min-height: 48px;
+  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface);
+  text-align: start; cursor: pointer;
+}
+.pricing-compare-toggle .pricing-compare-title { margin: 0; font-size: var(--t-lg); }
 .pricing-compare-title { margin: var(--sp-2) 0 0; font-size: var(--t-lg); }
 .pricing-compare-wrap {
   overflow-x: auto; -webkit-overflow-scrolling: touch;
