@@ -41,12 +41,30 @@ public sealed class TrackingTests(ArteApiFactory api)
         Assert.Equal("received", t.GetProperty("status").GetProperty("key").GetString());
         Assert.True(t.GetProperty("case").GetProperty("number").GetInt64() > 0);
         Assert.True(t.GetProperty("case").TryGetProperty("updatedAt", out _));
+        Assert.True(t.GetProperty("case").TryGetProperty("odometerKm", out var odo) && odo.ValueKind is JsonValueKind.Null);
         Assert.Equal("current", t.GetProperty("stages")[0].GetProperty("state").GetString());
         Assert.Equal("شمع", t.GetProperty("items")[0].GetProperty("title").GetString());
         Assert.Equal(1_500_000, t.GetProperty("money").GetProperty("totalRials").GetInt64());
         // Never the customer's mobile, never the purchase price.
         Assert.DoesNotContain(mobile, body);
         Assert.DoesNotContain("1000000", body);
+    }
+
+    [Fact]
+    public async Task Tracking_shows_odometer_when_recorded_at_intake()
+    {
+        var (owner, _) = await api.NewBusinessAsync();
+        var created = await Json(await owner.PostAsJsonAsync("/api/v1/cases", new
+        {
+            mobile = ArteApiFactory.NewMobile(),
+            customerName = "سیما کریمی",
+            odometerKm = 60_000,
+            newAsset = new { title = "پژو ۲۰۶", kind = "car" },
+        }));
+        var code = (await Json(await owner.GetAsync($"/api/v1/cases/{created.GetProperty("id")}"))).GetProperty("trackingCode").GetString()!;
+
+        var t = await Json(await api.Client().GetAsync($"/api/v1/track/{code}"));
+        Assert.Equal(60_000, t.GetProperty("case").GetProperty("odometerKm").GetInt32());
     }
 
     [Fact]

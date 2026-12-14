@@ -215,6 +215,8 @@ public static class TrackingEndpoints
                 {
                     c.Number, Customer = customer.FullName, c.OpenedAt, UpdatedAt = updatedAt,
                     c.PromisedAt, c.ClosedAt, c.WarrantyUntil,
+                    // Doc 59 §9: only when the shop recorded it; omitted when null so the UI shows nothing.
+                    c.OdometerKm,
                     Vehicle = asset is null ? null : new { asset.Title, asset.Kind, asset.Identifier },
                     c.ReportedProblems, c.RequestedServices, ServiceChanges = serviceChanges, ProblemChanges = problemChanges,
                 },

@@ -38,10 +38,10 @@ export const caseCode = (n: number) => `CASE-${n}`;
 
 /** Stable request-type keys → Persian labels for case cards and detail. */
 export const REQUEST_TYPE_LABELS: Record<string, string> = {
-  wrenching: "آچارکشی",
+  wrenching: "سرویس و بازدید",
   diagnosis: "عیب‌یابی",
-  repair: "درخواست فنی / تعمیرات",
-  other: "سایر درخواست‌ها",
+  repair: "تعمیر",
+  other: "سایر درخواست",
 };
 
 export function requestTypeLabel(key: string): string {

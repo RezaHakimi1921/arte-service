@@ -477,7 +477,11 @@ public sealed class CaseTests(ArteApiFactory api)
 
         var catalog = await Json(await owner.GetAsync("/api/v1/cases/request-types"));
         Assert.Equal(4, catalog.GetArrayLength());
+        Assert.Equal("wrenching", catalog[0].GetProperty("key").GetString());
+        Assert.Equal("سرویس و بازدید", catalog[0].GetProperty("title").GetString());
+        Assert.Equal("تعمیر", catalog[2].GetProperty("title").GetString());
         Assert.Equal("other", catalog.EnumerateArray().Last().GetProperty("key").GetString());
+        Assert.Equal("سایر درخواست", catalog.EnumerateArray().Last().GetProperty("title").GetString());
 
         var legacy = await Open(owner);
         Assert.Equal(1, legacy.GetProperty("requestTypes").GetArrayLength());

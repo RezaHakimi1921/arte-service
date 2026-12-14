@@ -743,7 +743,7 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
 
       {wantsProblems && (
         <Section icon="problem" title="ایراد اعلامی مشتری">
-          <p className="hint">برای آچارکشی، عیب‌یابی و تعمیرات؛ تشخیص فنی بعداً روی پرونده ثبت می‌شود.</p>
+          <p className="hint">برای سرویس و بازدید، عیب‌یابی و تعمیر؛ تشخیص فنی بعداً روی پرونده ثبت می‌شود.</p>
           <div className="chips">
             {(custom.problems ?? problemsFor(vehicleKind)).map((p) => (
               <button type="button" key={p} aria-pressed={problems.includes(p)} className={`chip-button${problems.includes(p) ? " active" : ""}`}
