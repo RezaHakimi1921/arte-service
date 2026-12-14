@@ -59,6 +59,7 @@ public sealed class TrackingTests(ArteApiFactory api)
             mobile = ArteApiFactory.NewMobile(),
             customerName = "سیما کریمی",
             odometerKm = 60_000,
+            reportedProblems = new[] { "سرویس دوره‌ای" },
             newAsset = new { title = "پژو ۲۰۶", kind = "car" },
         }));
         var code = (await Json(await owner.GetAsync($"/api/v1/cases/{created.GetProperty("id")}"))).GetProperty("trackingCode").GetString()!;
