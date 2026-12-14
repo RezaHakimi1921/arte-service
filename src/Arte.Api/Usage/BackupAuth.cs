@@ -51,6 +51,19 @@ public static partial class BackupFiles
         return SafeName().IsMatch(name);
     }
 
+    /// <summary>
+    /// Files the download API may list or stream. Excludes markers, stamps, lists, and anything under mirror/.
+    /// </summary>
+    public static bool IsDownloadableName(string? name)
+    {
+        if (!IsSafeName(name)) return false;
+        if (name!.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) return false;
+        if (name.Equals(BackupFreshnessJob.MarkerFileName, StringComparison.OrdinalIgnoreCase)) return false;
+        if (name.Equals("last-success.stamp", StringComparison.OrdinalIgnoreCase)) return false;
+        if (name.Equals("inc-list.txt", StringComparison.OrdinalIgnoreCase)) return false;
+        return true;
+    }
+
     public static bool TryResolve(string root, string name, out string fullPath)
     {
         fullPath = "";

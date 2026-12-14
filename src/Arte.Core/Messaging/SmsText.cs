@@ -72,11 +72,15 @@ public static class SmsTemplates
 
     public const string SignupAlertDefault = "آرته سرویس\nثبت‌نام جدید: {{WorkshopName}}\nمالک: {{CustomerName}}";
 
+    /// <summary>CustomerName carries the last-success time (Tehran) or «نامشخص».</summary>
+    public const string BackupStaleDefault = "آرته سرویس\nبک‌آپ کهنه یا ناموفق است.\nآخرین موفقیت: {{CustomerName}}";
+
     public static Definition? Find(string key) => Branch.FirstOrDefault(d => d.Key == key);
 
     public static string DefaultFor(string key) =>
         key == MessageKeys.AuthOtp ? OtpDefault
         : key == MessageKeys.SignupAlert ? SignupAlertDefault
+        : key == MessageKeys.BackupStale ? BackupStaleDefault
         : Find(key)?.Default ?? "";
 
     /// <summary>Persian error for a text the admin cannot save, or null when it is fine.</summary>

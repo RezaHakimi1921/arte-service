@@ -29,7 +29,7 @@ public static class BackupEndpoints
         foreach (var path in Directory.EnumerateFiles(dir))
         {
             var name = Path.GetFileName(path);
-            if (!BackupFiles.IsSafeName(name) || name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+            if (!BackupFiles.IsDownloadableName(name))
                 continue;
             var info = new FileInfo(path);
             if (info.LinkTarget is not null) continue;
@@ -59,7 +59,8 @@ public static class BackupEndpoints
         }
 
         var dir = config["Backup:Dir"]?.Trim();
-        if (string.IsNullOrEmpty(dir) || !BackupFiles.TryResolve(dir, name, out var full) || !File.Exists(full))
+        if (string.IsNullOrEmpty(dir) || !BackupFiles.IsDownloadableName(name)
+            || !BackupFiles.TryResolve(dir, name, out var full) || !File.Exists(full))
             return Results.NotFound();
 
         var info = new FileInfo(full);
@@ -75,7 +76,10 @@ public static class BackupEndpoints
     private static string Kind(string name)
     {
         if (name.StartsWith("usage-", StringComparison.Ordinal)) return "usage";
-        if (name.StartsWith("uploads-", StringComparison.Ordinal)) return "files";
+        if (name.StartsWith("uploads-inc-", StringComparison.Ordinal)
+            || name.StartsWith("uploads-full-", StringComparison.Ordinal)
+            || name.StartsWith("uploads-", StringComparison.Ordinal))
+            return "files";
         if (name.StartsWith("arte-", StringComparison.Ordinal)) return "database";
         return "other";
     }
