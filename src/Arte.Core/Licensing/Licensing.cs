@@ -53,6 +53,11 @@ public sealed class License : ISoftDeletable
     public string? Note { get; set; }
     /// <summary>Optional receipt image path under storage root (admin grant).</summary>
     public string? ReceiptPath { get; set; }
+    /// <summary>
+    /// When true, access is every currently active catalog product, not only <see cref="Features"/> (doc 60).
+    /// Set on the festival gift so a product added later is included without rewriting the row.
+    /// </summary>
+    public bool GrantAllCurrentAndFutureFeatures { get; set; }
     /// <summary>Null when the system granted it (sign-up trial, backfill).</summary>
     public Guid? CreatedBy { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
