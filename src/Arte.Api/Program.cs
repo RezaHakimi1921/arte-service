@@ -98,6 +98,9 @@ if (config.GetValue("Usage:WriterEnabled", true))
 builder.Services.AddSingleton<Arte.Api.Usage.AnalyticsNightlyJob>();
 if (config.GetValue("Analytics:JobEnabled", true))
     builder.Services.AddHostedService(sp => sp.GetRequiredService<Arte.Api.Usage.AnalyticsNightlyJob>());
+builder.Services.AddSingleton<Arte.Api.Usage.BackupFreshnessJob>();
+if (config.GetValue("Backup:FreshnessEnabled", true))
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<Arte.Api.Usage.BackupFreshnessJob>());
 var smartxKeys = smsOptions.SmartXKeyList().ToHashSet();
 var smartxEnabled = smsOptions.SmartXAll || smartxKeys.Count > 0;
 if (smsOptions.Provider == "iranpayamak")

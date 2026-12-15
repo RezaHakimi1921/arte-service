@@ -44,7 +44,9 @@ MONITORING_RATE_LIMIT_PER_MINUTE=60
 BACKUP_TOKEN=$(openssl rand -hex 32)
 BACKUP_DIR=/var/backups/arte
 BACKUP_RATE_LIMIT_PER_MINUTE=30
-# Optional age recipient (public key). The private key stays with the owner, never on the server.
+# Optional age recipient (public key only on the server). Generate once on your PC:
+#   age-keygen -o arte-backup-age.key
+# Put the public line (age1…) here. Keep the private key offline (password manager / USB), never on the server.
 AGE_PUBLIC_KEY=
 ENV
 echo "Wrote $(pwd)/.env (mode 600)."

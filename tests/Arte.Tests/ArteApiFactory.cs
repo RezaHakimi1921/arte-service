@@ -78,6 +78,8 @@ public class ArteApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Backup:Token", BackupToken);
         builder.UseSetting("Backup:Dir", BackupDir);
         builder.UseSetting("Backup:RateLimitPerMinute", "100000");
+        // Freshness job runs on a timer in production; tests call RunOnceAsync by hand.
+        builder.UseSetting("Backup:FreshnessEnabled", "false");
         Configure(builder);
     }
 

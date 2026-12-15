@@ -7,6 +7,7 @@ using System.Text.Json;
 using Arte.Api.Usage;
 using Arte.Core.Common;
 using Arte.Core.Data;
+using Arte.Core.Messaging;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -17,6 +18,16 @@ namespace Arte.Tests;
 [Collection(ApiCollection.Name)]
 public sealed class UsageAndBackupTests(ArteApiFactory api)
 {
+    private async Task<HttpClient> AdminAsync()
+    {
+        var mobile = ArteApiFactory.NewMobile();
+        var (client, _) = await api.LoginAsync(mobile);
+        await using var scope = api.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();
+        await db.Users.Where(u => u.Mobile == mobile).ExecuteUpdateAsync(s => s.SetProperty(u => u.IsPlatformAdmin, true));
+        return client;
+    }
+
     [Fact]
     public async Task Post_without_auth_is_401()
     {
@@ -232,6 +243,94 @@ public sealed class UsageAndBackupTests(ArteApiFactory api)
         Assert.False(BackupFiles.IsSafeName("../etc/passwd"));
         Assert.False(BackupFiles.IsSafeName("a/b.dump"));
         Assert.True(BackupFiles.IsSafeName("usage-202612.dump.age"));
+        Assert.True(BackupFiles.IsSafeName("uploads-inc-20261214.tar"));
+        Assert.True(BackupFiles.IsSafeName("uploads-inc-20261214.tar.age"));
+        Assert.True(BackupFiles.IsSafeName("uploads-full-20261214-0315.tar"));
+        Assert.False(BackupFiles.IsDownloadableName(BackupFreshnessJob.MarkerFileName));
+        Assert.False(BackupFiles.IsDownloadableName("last-success.stamp"));
+        Assert.True(BackupFiles.IsDownloadableName("uploads-inc-20261214.tar.age"));
+    }
+
+    [Fact]
+    public async Task Backup_marker_and_mirror_are_not_downloadable()
+    {
+        await File.WriteAllTextAsync(Path.Combine(api.BackupDir, BackupFreshnessJob.MarkerFileName), "2026-12-01T00:00:00Z");
+        Directory.CreateDirectory(Path.Combine(api.BackupDir, "mirror"));
+        await File.WriteAllBytesAsync(Path.Combine(api.BackupDir, "mirror", "secret.bin"), [1, 2, 3]);
+        var inc = "uploads-inc-20261214.tar";
+        var bytes = "inc-bytes"u8.ToArray();
+        await File.WriteAllBytesAsync(Path.Combine(api.BackupDir, inc), bytes);
+
+        var client = api.Client();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ArteApiFactory.BackupToken);
+        var list = await client.GetFromJsonAsync<JsonElement>("/api/v1/backups");
+        var names = list.GetProperty("files").EnumerateArray().Select(f => f.GetProperty("name").GetString()).ToHashSet();
+        Assert.Contains(inc, names);
+        Assert.DoesNotContain(BackupFreshnessJob.MarkerFileName, names);
+        Assert.DoesNotContain("secret.bin", names);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/backups/{BackupFreshnessJob.MarkerFileName}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/v1/backups/mirror/secret.bin")).StatusCode);
+        Assert.Equal(bytes, await client.GetByteArrayAsync($"/api/v1/backups/{inc}"));
+    }
+
+    [Fact]
+    public async Task Backup_freshness_alerts_signup_recipients_when_marker_is_stale()
+    {
+        var admin = await AdminAsync();
+        var alertMobile = ArteApiFactory.NewMobile();
+        try
+        {
+            var saved = await admin.PutAsJsonAsync("/api/v1/admin/billing-settings", new
+            {
+                supportPhone = "09120000000",
+                bankCardNumber = "6037991000000001",
+                bankCardHolderName = "آرته",
+                signupAlertEnabled = true,
+                signupAlertMobiles = new[] { alertMobile },
+            });
+            Assert.Equal(HttpStatusCode.NoContent, saved.StatusCode);
+
+            var at = new DateTimeOffset(2026, 12, 14, 10, 0, 0, TimeSpan.FromHours(3.5)); // 10:00 Tehran
+            var job = api.Services.GetRequiredService<BackupFreshnessJob>();
+            job.ClearAlertMemoryForTests();
+
+            var marker = Path.Combine(api.BackupDir, BackupFreshnessJob.MarkerFileName);
+            if (File.Exists(marker)) File.Delete(marker);
+            var missing = await job.RunOnceAsync(CancellationToken.None, at);
+            Assert.Equal("stale_alerted", missing.Status);
+            Assert.True(api.Sms.Keys.TryGetValue(alertMobile, out var keys) && keys.Contains(MessageKeys.BackupStale));
+
+            await File.WriteAllTextAsync(marker, at.AddHours(-40).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ"));
+            var again = await job.RunOnceAsync(CancellationToken.None, at);
+            Assert.Equal("stale_alerted", again.Status);
+
+            await File.WriteAllTextAsync(marker, at.AddHours(-1).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ"));
+            var ok = await job.RunOnceAsync(CancellationToken.None, at);
+            Assert.Equal("ok", ok.Status);
+        }
+        finally
+        {
+            await admin.PutAsJsonAsync("/api/v1/admin/billing-settings", new
+            {
+                signupAlertEnabled = false,
+                signupAlertMobiles = Array.Empty<string>(),
+            });
+        }
+    }
+
+    [Fact]
+    public async Task Backup_freshness_logs_only_when_signup_alert_is_off()
+    {
+        var at = new DateTimeOffset(2026, 12, 14, 10, 0, 0, TimeSpan.FromHours(3.5));
+        var marker = Path.Combine(api.BackupDir, BackupFreshnessJob.MarkerFileName);
+        if (File.Exists(marker)) File.Delete(marker);
+        var before = api.Sms.Keys.Sum(kv => kv.Value.Count);
+        var job = api.Services.GetRequiredService<BackupFreshnessJob>();
+        job.ClearAlertMemoryForTests();
+        var result = await job.RunOnceAsync(CancellationToken.None, at);
+        Assert.Equal("stale_logged", result.Status);
+        Assert.Equal(before, api.Sms.Keys.Sum(kv => kv.Value.Count));
     }
 
     [Fact]
