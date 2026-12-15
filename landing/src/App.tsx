@@ -176,7 +176,7 @@ function Mechanic({ className = "" }: { className?: string }) {
       <g className="wrench-arm">
         <path d="M60 133 38 93l14-9 27 43-19 6Z" fill="#1E3A8A" />
         <circle cx="44" cy="88" r="11" fill="#D99B73" />
-        <path d="M40 83 14 44m5-25c-7 5-9 15-4 22s15 9 22 4 9-15 4-22l-8 10-8-2-2-8 8-10c-4-1-8 1-12 6Z" fill="#8E9AAC" />
+        <path d="M40 83 14 44m5-25c-7 5-9 15-4 22s15 9 22 4 9-15 4-22l-8 10-8-2-2-8 8-10c-4-1-8 1-12 6Z" fill="#6B7280" />
       </g>
     </svg>
   );
@@ -192,24 +192,24 @@ function PhoneShot({ src, alt, compact = false }: { src: string; alt: string; co
 }
 
 const features: { icon: IconName; title: string; text: string; visual: React.ReactNode }[] = [
-  { icon: "fuel", title: "پذیرش در یک دقیقه", text: "شماره، وسیله و ایراد را سریع ثبت کنید؛ جزئیات همیشه در دسترس است.", visual: <div className="fuel-visual"><span>خالی</span><div><i /></div><span>پر</span><b>نصف</b></div> },
-  { icon: "history", title: "مسیر کار روشن", text: "هر پرونده مرحله‌به‌مرحله جلو می‌رود و می‌گوید منتظر چه چیزی است.", visual: <div className="steps-visual">{[1,2,3,4,5,6].map(n => <i key={n} />)}</div> },
-  { icon: "dashboard", title: "صف کار امروز", text: "با باز کردن برنامه می‌دانید چه مانده، چه متوقف است و چه آماده تحویل.", visual: <div className="numbers-visual"><b>۱۲</b><b>۵</b><b className="green">۳</b><b>۲</b></div> },
-  { icon: "message", title: "لینک پیگیری مشتری", text: "مشتری بدون نصب برنامه، وضعیت و عکس‌ها را می‌بیند؛ پیامک خودکار می‌رود.", visual: <div className="message-visual"><Icon name="message" /><span>موتور شما آماده تحویل است</span></div> },
-  { icon: "receipt", title: "قطعه، اجرت و پرداخت", text: "بسته‌های آماده، نسیه، رسید واریز و همه هزینه‌ها را یک‌جا نگه دارید.", visual: <div className="receipt-visual"><span>تعویض روغن</span><b>۱٬۴۵۰٬۰۰۰</b></div> },
-  { icon: "camera", title: "عکس کار", text: "از وسیله و کار انجام‌شده عکس بگیرید و نمایش به مشتری را انتخاب کنید.", visual: <div className="photo-visual"><Icon name="camera" /><i /><i /></div> },
-  { icon: "star", title: "نظرسنجی رضایت", text: "بعد از تحویل، مشتری با ستاره نظر می‌دهد و نظر پایین فوراً اعلام می‌شود.", visual: <div className="stars-visual">{[1,2,3,4,5].map(n => <Icon name="star" key={n} />)}</div> },
-  { icon: "report", title: "گزارش ساده", text: "فروش، دریافتی، پرفروش‌ها، سود کالا و دستمزد کارکنان را ببینید.", visual: <div className="chart-visual"><i /><i /><i /><i /></div> },
-  { icon: "people", title: "کارکنان و دسترسی", text: "مالک، مدیر داخلی و شاگرد؛ هر کس فقط اطلاعات موردنیاز خودش را می‌بیند.", visual: <div className="avatars-visual"><i>م</i><i>د</i><i>ش</i></div> },
-  { icon: "history", title: "مشتری و تاریخچه", text: "هر مشتری و هر وسیله سابقه‌ی خودش را دارد؛ دفعه‌ی بعد با یک جست‌وجو همه‌چیز پیداست.", visual: <div className="list-visual"><i /><i /><i /></div> },
-  { icon: "wifi", title: "روی گوشی، حتی با اینترنت ضعیف", text: "مثل یک برنامه روی صفحه اصلی می‌نشیند و قطع اینترنت را با نوار هشدار اعلام می‌کند.", visual: <div className="wifi-visual"><Icon name="wifi" /><span>اینترنت قطع است</span></div> },
-  { icon: "branch", title: "چند شعبه و برند", text: "همه شعب را در یک داشبورد ببینید و با یک لمس وارد هر شعبه شوید.", visual: <div className="branch-visual"><i /><i /><i /></div> },
+  { icon: "fuel", title: "پذیرش سریع", text: "موبایل یا پلاک، وسیله و خدمت را در کمتر از یک دقیقه ثبت کنید؛ کیلومتر و سوخت را بعداً تکمیل کنید.", visual: <div className="fuel-visual"><span>خالی</span><div><i /></div><span>پر</span><b>نصف</b></div> },
+  { icon: "dashboard", title: "صف کار امروز", text: "خانه برنامه می‌گوید چه پرونده‌ای منتظر شماست، چه چیزی کار را متوقف کرده و چه چیزی آماده تحویل است.", visual: <div className="numbers-visual"><b>۱۲</b><b>۵</b><b className="green">۳</b><b>۲</b></div> },
+  { icon: "history", title: "مسیر کار روشن", text: "هر پرونده مرحله‌به‌مرحله جلو می‌رود؛ وضعیت و دلیل انتظار به فارسی نوشته می‌شود، نه فقط با رنگ.", visual: <div className="steps-visual">{[1,2,3,4,5,6].map(n => <i key={n} />)}</div> },
+  { icon: "message", title: "لینک پیگیری مشتری", text: "با پیامک یک لینک می‌رود؛ مشتری بدون نصب برنامه وضعیت، هزینه و عکس‌ها را می‌بیند و دیگر «کارم چی شد؟» زنگ نمی‌زند.", visual: <div className="message-visual"><Icon name="message" /><span>لینک پیگیری شما</span></div> },
+  { icon: "receipt", title: "قطعه، اجرت و پرداخت", text: "فاکتور، نسیه با موعد، رسید واریز و مانده حساب کنار همان پرونده می‌ماند.", visual: <div className="receipt-visual"><span>تعویض روغن</span><b>۱٬۴۵۰٬۰۰۰</b></div> },
+  { icon: "camera", title: "عکس و فیلم کار", text: "از پذیرش تا تحویل عکس یا فیلم بگیرید؛ خودتان انتخاب می‌کنید مشتری در لینک چه چیزی ببیند.", visual: <div className="photo-visual"><Icon name="camera" /><i /><i /></div> },
+  { icon: "star", title: "نظرسنجی رضایت", text: "بعد از تحویل مشتری با ستاره نظر می‌دهد؛ امتیاز پایین همان لحظه به شما اعلام می‌شود.", visual: <div className="stars-visual">{[1,2,3,4,5].map(n => <Icon name="star" key={n} />)}</div> },
+  { icon: "report", title: "گزارش فروش و دستمزد", text: "دریافتی، پرفروش‌ها، سود کالا و حقوق کارکنان را بدون دفتر جدا ببینید.", visual: <div className="chart-visual"><i /><i /><i /><i /></div> },
+  { icon: "people", title: "کارکنان و دسترسی", text: "مالک، مدیر و شاگرد؛ قیمت خرید و سود فقط دست مالک می‌ماند.", visual: <div className="avatars-visual"><i>م</i><i>د</i><i>ش</i></div> },
+  { icon: "history", title: "مشتری و تاریخچه", text: "هر مشتری و هر وسیله سابقه‌ی خودش را دارد؛ دفعه‌ی بعد با جست‌وجوی موبایل یا پلاک همه‌چیز پیداست.", visual: <div className="list-visual"><i /><i /><i /></div> },
+  { icon: "wifi", title: "روی گوشی، حتی با اینترنت ضعیف", text: "مثل برنامه روی صفحه‌ی اصلی می‌نشیند و قطع اینترنت را با نوار هشدار اعلام می‌کند.", visual: <div className="wifi-visual"><Icon name="wifi" /><span>اینترنت قطع است</span></div> },
+  { icon: "branch", title: "چند شعبه", text: "چند شعبه را در یک حساب ببینید و با یک لمس وارد هر کدام شوید.", visual: <div className="branch-visual"><i /><i /><i /></div> },
 ];
 
 const journey = [
   { time: "۰۸:۳۰", title: "صبح؛ پذیرش مشتری", text: "مشتری با موتورش می‌آید. در یک دقیقه پذیرش می‌شود و همان لحظه پیامک «پذیرش شد» را می‌گیرد.", status: "پذیرش شد" },
   { time: "۱۱:۱۵", title: "حین کار؛ همه‌چیز ثبت می‌شود", text: "شاگرد عکس می‌گیرد و قطعه ثبت می‌کند؛ استاد کار را بررسی و تأیید می‌کند.", status: "در حال تعمیر" },
-  { time: "۱۴:۲۰", title: "آماده؛ مشتری باخبر است", text: "پیامک آماده تحویل با هزینه نهایی می‌رود و مشتری مسیر کار را در لینک خودش می‌بیند.", status: "آماده تحویل" },
+  { time: "۱۴:۲۰", title: "آماده؛ مشتری باخبر است", text: "پیامک آماده تحویل با لینک پیگیری می‌رود؛ مشتری بدون نصب برنامه وضعیت و هزینه را در همان لینک می‌بیند.", status: "آماده تحویل" },
   { time: "۱۷:۰۰", title: "تحویل؛ حساب روشن", text: "پرداخت نقدی یا نسیه با موعد ثبت می‌شود و رسید واریز کنار پرونده می‌ماند.", status: "تسویه شد" },
   { time: "۲۰:۱۰", title: "عصر؛ صدای مشتری", text: "مشتری نظرش را ثبت می‌کند و مدیر همان لحظه اعلان رضایت را می‌گیرد.", status: "۵ ستاره" },
 ];
@@ -226,6 +226,7 @@ const faqs = [
   ["اطلاعات من کجاست؟", "اطلاعات روی سرور ایران نگه‌داری می‌شود و داده‌های هر تعمیرگاه و هر شعبه کاملاً جداست."],
   ["اگر اشتراکم تمام شود؟", "حساب شما فقط‌خواندنی می‌شود؛ هیچ اطلاعاتی پاک نمی‌شود و هر زمان اشتراک را تمدید کنید دوباره فعال می‌شود."],
   ["پیامک به مشتری حتماً فعال است؟", "نه؛ خودتان آن را روشن می‌کنید و می‌توانید برای هر مرحله جداگانه تصمیم بگیرید."],
+  ["لینک پیگیری مشتری چیست؟", "یک صفحه‌ی امن برای همان پرونده است. مشتری با لینک داخل پیامک، وضعیت کار، هزینه و عکس‌هایی که شما مجاز کرده‌اید را می‌بیند؛ نه ورود به پنل تعمیرگاه."],
 ];
 
 function SectionHeading({ eyebrow, title, text }: { eyebrow: string; title: string; text?: string }) {
@@ -315,7 +316,6 @@ function App() {
                   <div className="festival-meter" role="progressbar" aria-valuemin={0} aria-valuemax={live.capacity} aria-valuenow={Math.max(0, live.capacity - live.remaining)} aria-label="ظرفیت پرشده">
                     <span style={{ width: `${live.capacity > 0 ? Math.min(100, Math.round((live.capacity - live.remaining) / live.capacity * 100)) : 0}%` }} />
                   </div>
-                  <a className="button" href={signupUrl()}>ثبت‌نام در جشنواره <Icon name="arrow" /></a>
                 </article>
               )}
               {festival.phase === "ended" && <p className="festival-ended">جشنواره تمام شد</p>}
@@ -354,7 +354,7 @@ function App() {
 
         <section className="section features-section" id="features">
           <div className="container">
-            <SectionHeading eyebrow="همه‌چیز سر جای خودش" title="آرته دقیقاً چه کار می‌کند؟" text="از اولین سلام مشتری تا آخرین ستاره‌ای که می‌دهد، مسیر کار روشن و قابل پیگیری می‌ماند." />
+            <SectionHeading eyebrow="همه‌چیز سر جای خودش" title="آرته دقیقاً چه کار می‌کند؟" text="از پذیرش تا تحویل، فاکتور و پیامک و لینک پیگیری مشتری را یک‌جا نگه می‌دارد؛ مشتری وضعیت را در لینک خودش می‌بیند و شما صف کار را روی گوشی." />
             <div className="feature-grid">
               {features.map((feature, index) => (
                 <article className="feature-card reveal" key={feature.title} style={{ "--delay": `${(index % 3) * 80}ms` } as React.CSSProperties}>
