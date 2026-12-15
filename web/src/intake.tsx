@@ -70,7 +70,7 @@ type Draft = {
   calendar: "jalali" | "gregorian"; year: string; yearText: string; plate: PlateParts; motoPlate: MotoPlateParts;
   color: string; vin: string; fuelType: string; gearbox: string; odometer: string; fuel: number | null;
   body: "ok" | "damaged" | null; bodyNotes: string; items: string[]; problems: string[]; notes: string; services: string[];
-  assigneeId: string; step: 1 | 2 | 3; acceptanceSub: AcceptanceSub; requestTypes: string[]; motorType: string | null;
+  assigneeId: string; servicesAssigneeId?: string; step: 1 | 2 | 3; acceptanceSub: AcceptanceSub; requestTypes: string[]; motorType: string | null;
 };
 
 export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKinds, offeredServiceKeys, onCreated, onCancel, onOpenStaff, seedMobile }: {
@@ -122,7 +122,9 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
   const [notes, setNotes] = useState("");
   const [services, setServices] = useState<string[]>([]);
   const [assigneeId, setAssigneeId] = useState("");
+  const [servicesAssigneeId, setServicesAssigneeId] = useState("");
   const [pickAssignee, setPickAssignee] = useState(false);
+  const [pickServicesAssignee, setPickServicesAssignee] = useState(false);
   const [staff, setStaff] = useState<Assignable[] | null>(null);
   const [parent, setParent] = useState<ParentSuggestion>(null);
   const [linkParent, setLinkParent] = useState(false);
@@ -195,6 +197,7 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
       setColor(d.color); setVin(d.vin); setFuelType(d.fuelType); setGearbox(d.gearbox); setOdometer(d.odometer); setFuel(d.fuel);
       setBody(d.body); setBodyNotes(d.bodyNotes); setItems(d.items); setProblems(d.problems); setNotes(d.notes); setServices(d.services);
       setAssigneeId(d.assigneeId);
+      setServicesAssigneeId(d.servicesAssigneeId ?? "");
       setStep(d.step === 2 || d.step === 3 ? d.step : 1);
       setAcceptanceSub(d.acceptanceSub === "details" ? "details" : "cards");
       setRequestTypes(d.requestTypes ?? []);
@@ -209,7 +212,7 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
   useEffect(() => {
     if (!ready) return;
     const data: Draft = { mobile, customerName, assetId, kind, brand, model, calendar, year, yearText, plate, motoPlate, color, vin, fuelType, gearbox,
-      odometer, fuel, body, bodyNotes, items, problems, notes, services, assigneeId, step, acceptanceSub, requestTypes, motorType };
+      odometer, fuel, body, bodyNotes, items, problems, notes, services, assigneeId, servicesAssigneeId, step, acceptanceSub, requestTypes, motorType };
     const t = setTimeout(() => {
       const { step: _step, acceptanceSub: _sub, ...rest } = data;
       const blank = isBlank({ ...rest, assetId: "", calendar: "", requestTypes: [], motorType: null });
@@ -217,7 +220,7 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
     }, 400);
     return () => clearTimeout(t);
   }, [ready, draftScope, mobile, customerName, assetId, kind, brand, model, calendar, year, yearText, plate, motoPlate, color, vin, fuelType, gearbox,
-    odometer, fuel, body, bodyNotes, items, problems, notes, services, assigneeId, step, acceptanceSub, requestTypes, motorType]);
+    odometer, fuel, body, bodyNotes, items, problems, notes, services, assigneeId, servicesAssigneeId, step, acceptanceSub, requestTypes, motorType]);
 
   function discardDraft() {
     clearDraft(draftScope);
@@ -443,6 +446,20 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
       }
       if (failed > 0) notify(`${formatNumber(failed)} عکس بارگذاری نشد؛ از صفحه‌ی پرونده دوباره اضافه کنید`, "error");
       else if (created.smsNotice) notify(created.smsNotice, "error");
+      if (servicesAssigneeId && services.length > 0) {
+        try {
+          const r = await api<{ assignedCount: number; skippedWageCount: number; unchangedCount: number }>(
+            `/api/v1/cases/${created.id}/services/assign-all`,
+            { method: "POST", body: { membershipId: servicesAssigneeId } },
+          );
+          if (r.assignedCount > 0) {
+            const name = staff?.find((s) => s.id === servicesAssigneeId)?.name ?? "همکار";
+            notify(`همه‌ی خدمات به ${name} سپرده شد`);
+          }
+        } catch {
+          notify("پرونده ثبت شد؛ سپردن یکجای خدمات انجام نشد — از صفحه‌ی پرونده دوباره بسپارید", "error");
+        }
+      }
       intakeDone.current = true;
       trackFlow("flow_done", "intake", "review");
       onCreated(created.id);
@@ -486,6 +503,18 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
       {staff && staff.filter((s) => s.role !== "owner").length === 0 && (
         <p className="hint">هنوز همکاری ثبت نکرده‌اید؛ می‌توانید پرونده را به خودتان بسپارید. <button type="button" className="link" onClick={onOpenStaff}>افزودن همکار</button></p>
       )}
+    </Section>
+  );
+
+  const servicesAssigneeSection = canAssign && services.length > 0 && (
+    <Section icon="user" title="همه‌ی خدمات به یک نفر (اختیاری)">
+      <p className="hint">بعد از ثبت، همه‌ی خدمات پرونده به همین همکار سپرده می‌شود. بعداً می‌توانید تک‌تک عوض کنید.</p>
+      <SelectField label={staff?.find((s) => s.id === servicesAssigneeId)?.name}
+        placeholder={staff === null ? "در حال بارگذاری…" : "انتخاب همکار"} onOpen={() => setPickServicesAssignee(true)} />
+      <SelectSheet open={pickServicesAssignee} title="همه‌ی خدمات به…" value={servicesAssigneeId || null} noneLabel="بعداً روی پرونده"
+        items={(staff ?? []).map((s) => ({ value: s.id, label: s.name, group: ROLE_NAMES[s.role] ?? s.role }))}
+        onClose={() => setPickServicesAssignee(false)}
+        onSelect={(v) => { setServicesAssigneeId(v ?? ""); setPickServicesAssignee(false); }} />
     </Section>
   );
 
@@ -819,6 +848,7 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
       </Section>
 
       {assigneeSection}
+      {servicesAssigneeSection}
 
       <label className="check intake-sms">
         <input type="checkbox" checked={sendCustomerSms} onChange={(e) => setSendCustomerSms(e.target.checked)} />

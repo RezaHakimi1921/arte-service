@@ -1314,7 +1314,8 @@ function CaseServicesBlock({
   const [detail, setDetail] = useState<CaseServiceDetail | null>(null);
   const [detailBusy, setDetailBusy] = useState(false);
   const [staff, setStaff] = useState<Assignable[]>([]);
-  const [sheet, setSheet] = useState<"assign" | "performer" | "note" | "add" | "addFree" | "void" | "cancel" | "items" | null>(null);
+  const [sheet, setSheet] = useState<"assign" | "assign-all" | "assign-all-confirm" | "performer" | "note" | "add" | "addFree" | "void" | "cancel" | "items" | null>(null);
+  const [assignAllTarget, setAssignAllTarget] = useState<string | null>(null);
   const [voidTarget, setVoidTarget] = useState<string | null>(null);
   const [voidReason, setVoidReason] = useState("");
   const [cancelReason, setCancelReason] = useState("");
@@ -1579,11 +1580,43 @@ function CaseServicesBlock({
     );
   };
 
+  const canAssignAll = canAdd && active.some((s) => s.access.canAssign);
+  const needsReassignConfirm = (membershipId: string) =>
+    active.some((s) => {
+      const people = s.activeAssignees ?? [];
+      if (people.length === 0) return false;
+      return !(people.length === 1 && people[0]!.membershipId === membershipId);
+    });
+  const runAssignAll = (membershipId: string) => {
+    const name = staff.find((s) => s.id === membershipId)?.name ?? "همکار";
+    void act(
+      () => api<{ assignedCount: number; skippedWageCount: number; unchangedCount: number }>(
+        `/api/v1/cases/${caseId}/services/assign-all`,
+        { method: "POST", body: { membershipId } },
+      ),
+      `خدمات به ${name} سپرده شد`,
+      () => {
+        setSheet(null);
+        setAssignAllTarget(null);
+        onReload();
+      },
+    );
+  };
+
   return (
     <section className="card case-services" aria-labelledby="case-services-title">
       <SectionHead id="case-services-title" title="خدمات پرونده"
-        action={canAdd ? (
-          <button type="button" className="secondary" disabled={busy} onClick={() => setSheet("add")}>+ افزودن خدمت</button>
+        action={(canAdd || canAssignAll) ? (
+          <div className="actions tight">
+            {canAssignAll && (
+              <button type="button" className="secondary" disabled={busy} onClick={() => { setAssignAllTarget(null); setSheet("assign-all"); }}>
+                همه به یک نفر
+              </button>
+            )}
+            {canAdd && (
+              <button type="button" className="secondary" disabled={busy} onClick={() => setSheet("add")}>+ افزودن خدمت</button>
+            )}
+          </div>
         ) : undefined} />
       {active.length === 0 ? (
         <div className="empty-state compact">
@@ -1627,6 +1660,38 @@ function CaseServicesBlock({
           );
         }}
       />
+
+      <SelectSheet
+        open={sheet === "assign-all"}
+        title="همه‌ی خدمات به…"
+        onClose={() => setSheet(null)}
+        busy={busy}
+        value={assignAllTarget}
+        items={staff.map((s) => ({ value: s.id, label: s.name, group: ROLE_NAMES[s.role] ?? s.role }))}
+        onSelect={(v) => {
+          if (!v) return;
+          if (needsReassignConfirm(v)) {
+            setAssignAllTarget(v);
+            setSheet("assign-all-confirm");
+            return;
+          }
+          runAssignAll(v);
+        }}
+      />
+
+      <BottomSheet open={sheet === "assign-all-confirm" && !!assignAllTarget} title="سپردن دوباره؟"
+        onClose={() => { if (!busy) { setSheet(null); setAssignAllTarget(null); } }}
+        footer={(
+          <button type="button" className="primary block" disabled={busy} aria-busy={busy}
+            onClick={() => assignAllTarget && runAssignAll(assignAllTarget)}>
+            {busy ? "در حال سپردن…" : "بله، همه به این نفر"}
+          </button>
+        )}>
+        <p className="muted small">
+          بعضی خدمات الان مسئول دیگری دارند. با تأیید، همه‌ی خدمات لغونشده (جز خدمتی که دستمزدش ثبت شده) به{" "}
+          <strong>{staff.find((s) => s.id === assignAllTarget)?.name ?? "این همکار"}</strong> سپرده می‌شود.
+        </p>
+      </BottomSheet>
 
       <BottomSheet open={sheet === "note" && !!openId} title="یادداشت خدمت" onClose={() => setSheet(null)}
         footer={(
