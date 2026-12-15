@@ -19,6 +19,8 @@ public static class CaseServiceEndpoints
     public sealed record CreateServices(List<CreateService>? Services);
     public sealed record PatchService(string? Title, string? Description, long? AgreedPriceRials, short? ProgressPercent, bool? ChecklistEnabled, JsonElement? Checklist, uint? Version, string? CatalogKey = null, bool ClearCatalogKey = false);
     public sealed record AssignServices(Guid[]? MembershipIds);
+    /// <summary>Doc 59 §7: assign every non-cancelled service on the case to one membership.</summary>
+    public sealed record AssignAllServices(Guid MembershipId);
     public sealed record UnassignService(Guid MembershipId);
     public sealed record ServiceStatus(string? Status, string? Reason, uint? Version, string? ItemsAction = null);
     public sealed record RestoreService(uint? Version);
@@ -36,6 +38,7 @@ public static class CaseServiceEndpoints
         g.MapPost("/", CreateAsync);
         g.MapPost("/batch", CreateBatchAsync);
         g.MapGet("/assignable", AssignableAsync);
+        g.MapPost("/assign-all", AssignAllAsync);
         g.MapGet("/{serviceId:guid}", DetailAsync);
         g.MapPatch("/{serviceId:guid}", PatchAsync);
         g.MapPost("/{serviceId:guid}/assign", AssignAsync);
@@ -316,9 +319,78 @@ public static class CaseServiceEndpoints
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["membershipIds"] = ["همکار نامعتبر است."] });
 
         var now = clock.UtcNow;
+        await ApplyAssignmentsAsync(db, c, svc, ids, me.RequiredUserId, now, ct);
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
+    }
+
+    /// <summary>
+    /// Doc 59 §7: one membership for every non-cancelled service. Services with a wage grant stay unchanged.
+    /// </summary>
+    private static async Task<IResult> AssignAllAsync(Guid caseId, AssignAllServices req, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct)
+    {
+        var m = me.RequiredMembership;
+        var c = await FindCaseAsync(db, caseId, false, ct);
+        if (c is null || !await CaseServiceAccess.CanSeeCaseAsync(db, m, c, ct)) return Results.NotFound();
+        if (!CaseServiceAccess.CanManageOnCase(m, c)) return Results.Problem(statusCode: 403, title: "اجازه تخصیص خدمت را ندارید.");
+
+        if (!await CaseEndpoints.IsAssignable(db, req.MembershipId, ct))
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["membershipId"] = ["همکار نامعتبر است."] });
+
+        var services = await db.CaseServices
+            .Where(s => s.CaseId == caseId && s.DeletedAt == null && s.Status != CaseServiceStatuses.Cancelled)
+            .OrderBy(s => s.SortOrder).ThenBy(s => s.CreatedAt)
+            .ToListAsync(ct);
+        if (services.Count == 0)
+            return Results.Ok(new { assignedCount = 0, skippedWageCount = 0, unchangedCount = 0 });
+
+        var wageLocked = (await db.CaseServiceWageGrants.AsNoTracking()
+            .Where(g => g.CaseId == caseId)
+            .Select(g => g.CaseServiceId)
+            .Distinct()
+            .ToListAsync(ct)).ToHashSet();
+
+        var now = clock.UtcNow;
         var userId = me.RequiredUserId;
-        var active = await db.CaseServiceAssignments.Where(a => a.CaseServiceId == serviceId && a.UnassignedAt == null).ToListAsync(ct);
-        var want = ids.ToHashSet();
+        var want = new[] { req.MembershipId };
+        var assigned = 0;
+        var skippedWage = 0;
+        var unchanged = 0;
+
+        foreach (var svc in services)
+        {
+            if (wageLocked.Contains(svc.Id))
+            {
+                skippedWage++;
+                continue;
+            }
+
+            var active = await db.CaseServiceAssignments
+                .Where(a => a.CaseServiceId == svc.Id && a.UnassignedAt == null)
+                .ToListAsync(ct);
+            var alreadyOnlyTarget = active.Count == 1 && active[0].MembershipId == req.MembershipId;
+            if (alreadyOnlyTarget)
+            {
+                unchanged++;
+                continue;
+            }
+
+            await ApplyAssignmentsAsync(db, c, svc, want, userId, now, ct, active);
+            assigned++;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(new { assignedCount = assigned, skippedWageCount = skippedWage, unchangedCount = unchanged });
+    }
+
+    /// <summary>Replace active assignees of <paramref name="svc"/> with <paramref name="membershipIds"/> (may be empty).</summary>
+    private static async Task ApplyAssignmentsAsync(
+        ArteDbContext db, Case c, CaseService svc, Guid[] membershipIds, Guid userId, DateTimeOffset now, CancellationToken ct,
+        List<CaseServiceAssignment>? activeLoaded = null)
+    {
+        var active = activeLoaded
+            ?? await db.CaseServiceAssignments.Where(a => a.CaseServiceId == svc.Id && a.UnassignedAt == null).ToListAsync(ct);
+        var want = membershipIds.ToHashSet();
         foreach (var a in active.Where(a => !want.Contains(a.MembershipId)))
         {
             a.UnassignedAt = now;
@@ -326,12 +398,12 @@ public static class CaseServiceEndpoints
             AddServiceEvent(db, c, svc, CaseServiceEventTypes.Unassigned, userId, now, new { a.MembershipId });
         }
         var newlyAssigned = new List<Guid>();
-        foreach (var mid in ids)
+        foreach (var mid in membershipIds)
         {
             if (active.Any(a => a.MembershipId == mid && a.UnassignedAt is null)) continue;
             db.CaseServiceAssignments.Add(new CaseServiceAssignment
             {
-                TenantId = c.TenantId, CaseServiceId = serviceId, MembershipId = mid, AssignedAt = now, AssignedBy = userId,
+                TenantId = c.TenantId, CaseServiceId = svc.Id, MembershipId = mid, AssignedAt = now, AssignedBy = userId,
             });
             AddServiceEvent(db, c, svc, CaseServiceEventTypes.Assigned, userId, now, new { MembershipId = mid });
             newlyAssigned.Add(mid);
@@ -339,9 +411,6 @@ public static class CaseServiceEndpoints
 
         foreach (var mid in newlyAssigned)
             NotifyServiceAssigned(db, c, svc, mid, now);
-
-        await db.SaveChangesAsync(ct);
-        return Results.NoContent();
     }
 
     private static async Task<IResult> UnassignAsync(Guid caseId, Guid serviceId, UnassignService req, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct)
