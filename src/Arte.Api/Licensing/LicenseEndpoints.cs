@@ -89,7 +89,7 @@ public static class LicenseEndpoints
 
             var rows = await tenants.OrderByDescending(t => t.IsActive).ThenByDescending(t => t.CreatedAt).Take(300).Select(t => new
             {
-                t.Id, t.Name, t.Phone, t.CreatedAt, t.IsActive,
+                t.Id, t.Name, t.Phone, t.CreatedAt, t.IsActive, t.FoundingAt,
                 t.ExcludeFromStats, t.AcquisitionSource, t.AcquisitionOther, t.UtmSource, t.UtmMedium, t.UtmCampaign, t.ReferrerHost,
                 SmsParts = db.SmsWallets.Where(w => w.TenantId == t.Id).Select(w => (long?)w.BalanceParts).FirstOrDefault() ?? 0L,
                 Brand = db.Organizations.Where(o => o.Id == t.OrganizationId).Select(o => o.Name).FirstOrDefault(),
@@ -137,6 +137,7 @@ public static class LicenseEndpoints
                 return new
                 {
                     r.Id, r.Name, r.Phone, r.CreatedAt, r.IsActive, r.Brand, r.Mine, r.Owner, r.Staff, r.Cases, r.LastCaseAt,
+                    r.FoundingAt,
                     r.ExcludeFromStats, r.AcquisitionSource, r.AcquisitionOther, r.UtmSource, r.UtmMedium, r.UtmCampaign, r.ReferrerHost,
                     r.SmsParts, SmsValueRial = smsValueRial, SalePricePerPartRial = salePricePerPartRial,
                     License = new LicenseStatus(state, days, show?.EndsAt, r.LiveLicense?.Kind ?? (r.HadPaid ? LicenseKinds.Paid : show?.Kind), used, limit, left, onTrial),
@@ -163,6 +164,7 @@ public static class LicenseEndpoints
             {
                 t.Id, t.Name, t.Phone, t.Address, t.CreatedAt, t.IsActive, t.DeactivatedReason, t.SurveyEnabled, t.BusinessType, t.VehicleKinds,
                 t.ExcludeFromStats, t.AcquisitionSource, t.AcquisitionOther, t.UtmSource, t.UtmMedium, t.UtmCampaign, t.ReferrerHost,
+                t.FoundingAt, t.FestivalFreeMonths, t.FestivalDiscountPercent, t.FestivalDiscountUntil, t.FestivalDiscountUnlimited,
                 BrandId = t.OrganizationId,
                 Mine = await db.Memberships.IgnoreQueryFilters([ArteDbContext.TenantFilter])
                     .AnyAsync(m => m.TenantId == id && m.UserId == me.UserId && m.IsActive, ct),

@@ -35,6 +35,10 @@ public sealed class LicenseOrder : ITenantOwned
     public long ListPriceRials { get; set; }
     public long DiscountRials { get; set; }
     public long FinalPriceRials { get; set; }
+    /// <summary>Customer-visible price before the festival cut. Null when the festival discount did not apply.</summary>
+    public long? PreFestivalPriceRials { get; set; }
+    public int? FestivalDiscountPercent { get; set; }
+    public long FestivalDiscountRials { get; set; }
     public required string Status { get; set; }
     public string? ReceiptPath { get; set; }
     public string? ContentType { get; set; }
