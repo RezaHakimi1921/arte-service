@@ -8,6 +8,41 @@ import { OfferedServicesPicker } from "./services";
 
 type IconName = "car" | "oil" | "alert" | "arrow" | "check" | "eye" | "eyeOff" | "lock" | "moon" | "phone" | "shield" | "sun" | "wrench" | "user" | "shop" | "gift";
 
+type LiveFestival = {
+  capacity: number; remaining: number; freeMonths: number;
+  discountPercent: number; discountMonths: number | null;
+};
+
+/** undefined while loading, null when the festival is off, full, or the API is down. */
+function useLiveFestival() {
+  const [live, setLive] = useState<LiveFestival | null | undefined>(undefined);
+  useEffect(() => {
+    let gone = false;
+    fetch("/api/v1/public/festival")
+      .then((r) => { if (!r.ok) throw new Error("bad"); return r.json(); })
+      .then((j: { active?: boolean; remaining?: number; capacity?: number; freeMonths?: number; discountPercent?: number; discountMonths?: number | null }) => {
+        if (gone) return;
+        if (j.active && (j.remaining ?? 0) > 0 && j.capacity && j.freeMonths) {
+          setLive({
+            capacity: j.capacity, remaining: j.remaining ?? 0, freeMonths: j.freeMonths,
+            discountPercent: j.discountPercent ?? 0, discountMonths: j.discountMonths ?? null,
+          });
+        } else setLive(null);
+      })
+      .catch(() => { if (!gone) setLive(null); });
+    return () => { gone = true; };
+  }, []);
+  return live;
+}
+
+function festivalOfferLine(f: LiveFestival) {
+  if (f.discountPercent < 1) return `${toFa(f.freeMonths)} ماه رایگان با همه‌ی قابلیت‌ها`;
+  const tail = f.discountMonths == null
+    ? `${toFa(f.discountPercent)}٪ تخفیف بدون تاریخ پایان`
+    : `تا ${toFa(f.discountMonths)} ماه ${toFa(f.discountPercent)}٪ تخفیف`;
+  return `${toFa(f.freeMonths)} ماه رایگان با همه‌ی قابلیت‌ها، و بعد ${tail}`;
+}
+
 function Icon({ name }: { name: IconName }) {
   const paths: Record<IconName, ReactNode> = {
     car: <path d="M5 17h14M5 17a2 2 0 1 0 4 0M15 17a2 2 0 1 0 4 0M3 17v-5l2.5-5h13l2.5 5v5M3 12h18" />,
@@ -185,6 +220,7 @@ function CodeField({ value, onChange, length, id }: { value: string; onChange: (
 }
 
 export function Login({ onDone }: { onDone: (s: Session) => void }) {
+  const liveFestival = useLiveFestival();
   const [mode, setMode] = useState<"phone" | "password" | "code" | "reset" | "reset-code">("phone");
   const boot = typeof location !== "undefined" ? new URLSearchParams(location.search) : null;
   const [signup, setSignup] = useState(() => boot?.get("signup") === "1");
@@ -309,8 +345,12 @@ export function Login({ onDone }: { onDone: (s: Session) => void }) {
         </Heading>
       ) : (
         signup && mode === "phone" ? (
-          <Heading icon="user" over="ثبت‌نام رایگان" title="ثبت‌نام در آرته سرویس">
-            شماره‌ی موبایلتان را بزنید؛ با کد تأیید پیامکی حسابتان ساخته می‌شود و ۱۵ پرونده رایگان می‌توانید بپذیرید.
+          <Heading icon="user" over={liveFestival ? "جشنواره" : "ثبت‌نام رایگان"} title="ثبت‌نام در آرته سرویس">
+            {liveFestival === undefined
+              ? "شماره‌ی موبایلتان را بزنید؛ با کد تأیید پیامکی حسابتان ساخته می‌شود."
+              : liveFestival
+                ? `شماره‌ی موبایلتان را بزنید. اگر هنوز جا باشد، جزو ${toFa(liveFestival.capacity)} نفر اول می‌شوید: ${festivalOfferLine(liveFestival)}.`
+                : "شماره‌ی موبایلتان را بزنید؛ با کد تأیید پیامکی حسابتان ساخته می‌شود و ۱۵ پرونده رایگان می‌توانید بپذیرید."}
           </Heading>
         ) : (
           <Heading icon="wrench" over="خوش آمدید" title="وارد حساب خود شوید">
@@ -429,6 +469,7 @@ const ACQUISITION_OPTIONS: { key: string; label: string }[] = [
 export function SignupView({ onCreate }: {
   onCreate: (ownerName: string, shopName: string, serviceKeys: string[], channel: SignupChannel) => Promise<number>;
 }) {
+  const liveFestival = useLiveFestival();
   const [serviceKeys, setServiceKeys] = useState<string[]>([]);
   const [ownerName, setOwnerName] = useState("");
   const [shopName, setShopName] = useState("");
@@ -471,7 +512,11 @@ export function SignupView({ onCreate }: {
   return (
     <AuthLayout>
       <Heading icon="user" over="ثبت‌نام" title="به آرته سرویس خوش آمدید">
-        شماره‌ی شما تأیید شد. فقط نامتان را بنویسید تا وارد شوید؛ ۱۵ پرونده رایگان دارید.
+        {liveFestival === undefined
+          ? "شماره‌ی شما تأیید شد. فقط نامتان را بنویسید تا وارد شوید."
+          : liveFestival
+            ? `شماره‌ی شما تأیید شد. اگر هنوز جا باشد، جزو ${toFa(liveFestival.capacity)} نفر اول می‌شوید: ${festivalOfferLine(liveFestival)}.`
+            : "شماره‌ی شما تأیید شد. فقط نامتان را بنویسید تا وارد شوید؛ ۱۵ پرونده رایگان دارید."}
       </Heading>
       <form onSubmit={submit} noValidate>
         <label className="lg-label" htmlFor="lg-owner">نام و نام خانوادگی</label>
@@ -528,8 +573,29 @@ export function SignupView({ onCreate }: {
   );
 }
 
-/** Shown once after sign-up: the free case quota is on. Continues by itself after a few seconds. */
-export function TrialWelcome({ freeCases, onContinue }: { freeCases: number; onContinue: () => void }) {
+export type FoundingWelcome = {
+  capacity: number;
+  freeMonths: number;
+  discountPercent: number;
+  discountMonths: number | null;
+  until: string | null;
+  unlimited: boolean;
+};
+
+function foundingParagraph(f: FoundingWelcome) {
+  const head = `${toFa(f.freeMonths)} ماه رایگان با همه‌ی قابلیت‌ها`;
+  if (f.discountPercent < 1) return `${head}. یک پرونده‌ی نمونه و راهنمای کوتاه هم برایتان آماده کرده‌ایم.`;
+  if (f.unlimited)
+    return `${head}، و بعد ${toFa(f.discountPercent)}٪ تخفیف بدون تاریخ پایان. یک پرونده‌ی نمونه و راهنمای کوتاه هم برایتان آماده کرده‌ایم.`;
+  if (f.discountMonths != null)
+    return `${head}، و بعد تا ${toFa(f.discountMonths)} ماه ${toFa(f.discountPercent)}٪ تخفیف. یک پرونده‌ی نمونه و راهنمای کوتاه هم برایتان آماده کرده‌ایم.`;
+  return `${head}، و بعد ${toFa(f.discountPercent)}٪ تخفیف. یک پرونده‌ی نمونه و راهنمای کوتاه هم برایتان آماده کرده‌ایم.`;
+}
+
+/** Shown once after sign-up. Continues by itself after a few seconds. */
+export function TrialWelcome({ freeCases, founding, onContinue }: {
+  freeCases: number; founding?: FoundingWelcome | null; onContinue: () => void;
+}) {
   const done = useRef(onContinue);
   done.current = onContinue;
   useEffect(() => {
@@ -541,8 +607,8 @@ export function TrialWelcome({ freeCases, onContinue }: { freeCases: number; onC
       <div className="lg-success" role="status" aria-live="polite">
         <div className="lg-success-mark"><span className="lg-success-ring" /><Icon name="gift" /></div>
         <span className="lg-overline">ثبت‌نام انجام شد</span>
-        <h2>{toFa(freeCases)} پرونده رایگان می‌توانید بپذیرید</h2>
-        <p>تا پایان این سهمیه، پذیرش و پیامک باز است. یک پرونده‌ی نمونه و راهنمای کوتاه هم برایتان آماده کرده‌ایم.</p>
+        <h2>{founding ? `شما جزو ${toFa(founding.capacity)} نفر اول هستید` : `${toFa(freeCases)} پرونده رایگان می‌توانید بپذیرید`}</h2>
+        <p>{founding ? foundingParagraph(founding) : "تا پایان این سهمیه، پذیرش و پیامک باز است. یک پرونده‌ی نمونه و راهنمای کوتاه هم برایتان آماده کرده‌ایم."}</p>
         <div className="lg-success-progress"><span /></div>
         <button className="lg-submit" type="button" onClick={onContinue}><span>ورود به میز کار</span><Icon name="arrow" /></button>
       </div>

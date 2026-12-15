@@ -291,6 +291,7 @@ app.MapGet("/api/v1/public/info", async (ArteDbContext db, IConfiguration c, Can
         BankCardHolderName = string.IsNullOrWhiteSpace(row.BankCardHolderName) ? null : row.BankCardHolderName,
     });
 }).AllowAnonymous();
+Arte.Api.Licensing.FestivalEndpoints.MapFestival(app);
 Arte.Api.Licensing.PublicPricingEndpoints.MapPublicPricing(app);
 Arte.Api.Licensing.LicenseEndpoints.MapLicensing(app);
 Arte.Api.Licensing.LicenseOrderEndpoints.MapLicenseOrders(app);
@@ -397,6 +398,7 @@ if (config.GetValue("Database:MigrateOnStartup", false))
     var backfilled = await Arte.Api.Licensing.LicenseService.BackfillAsync(db, now, CancellationToken.None);
     if (backfilled > 0) app.Logger.LogInformation("Granted a starting trial to {Count} existing businesses", backfilled);
     await Arte.Api.Platform.PlatformSettingsService.EnsureAsync(db, config, CancellationToken.None);
+    await Arte.Api.Licensing.FestivalService.EnsureAsync(db, now, CancellationToken.None);
 }
 
 // Existing survey customers keep media + survey for 12 months. Once only; new sign-ups stay on the free case quota.

@@ -44,6 +44,7 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
     public DbSet<LicensePackageProduct> LicensePackageProducts => Set<LicensePackageProduct>();
     public DbSet<LicenseComparisonRow> LicenseComparisonRows => Set<LicenseComparisonRow>();
     public DbSet<LicenseOrder> LicenseOrders => Set<LicenseOrder>();
+    public DbSet<FestivalSettings> FestivalSettings => Set<FestivalSettings>();
     public DbSet<PlatformSettings> PlatformSettings => Set<PlatformSettings>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<Customer> Customers => Set<Customer>();
@@ -279,6 +280,7 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
             e.Property(x => x.Note).HasMaxLength(500);
             e.Property(x => x.ReceiptPath).HasMaxLength(400);
             e.Property(x => x.Features).HasDefaultValueSql("'{core,media_survey}'::text[]");
+            e.Property(x => x.GrantAllCurrentAndFutureFeatures).HasDefaultValue(false);
             e.HasIndex(x => new { x.TenantId, x.EndsAt });
             e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId);
             e.HasOne<Plan>().WithMany().HasForeignKey(x => x.PlanId).OnDelete(DeleteBehavior.Restrict);
@@ -322,6 +324,7 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
             e.Property(x => x.ReceiptSha256).HasMaxLength(64);
             e.Property(x => x.RejectReason).HasMaxLength(500);
             e.Property(x => x.AffectedLicenseIds).HasMaxLength(2000);
+            e.Property(x => x.FestivalDiscountRials).HasDefaultValue(0);
             e.HasIndex(x => x.TenantId).IsUnique().HasFilter("\"Status\" = 'pending'");
             e.HasIndex(x => x.ReceiptSha256)
                 .IsUnique()
@@ -330,6 +333,14 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
             e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<LicensePackage>().WithMany().HasForeignKey(x => x.PackageId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<License>().WithMany().HasForeignKey(x => x.LicenseId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<FestivalSettings>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.CardTitle).HasMaxLength(120);
+            e.Property(x => x.CardBody).HasMaxLength(400);
+            e.Property(x => x.ExcludedProductCodes).HasDefaultValueSql("'{}'::text[]");
         });
         b.Entity<PlatformSettings>(e =>
         {
@@ -367,6 +378,9 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
         b.Entity<Tenant>().Property(x => x.AcquisitionOther).HasMaxLength(80);
         b.Entity<Tenant>().HasIndex(x => x.ExcludeFromStats);
         b.Entity<Tenant>().HasIndex(x => x.AcquisitionSource);
+        b.Entity<Tenant>().HasIndex(x => x.FoundingAt);
+        b.Entity<Tenant>().Property(x => x.FestivalExcludedProductCodes).HasDefaultValueSql("'{}'::text[]");
+        b.Entity<Tenant>().Property(x => x.FestivalDiscountUnlimited).HasDefaultValue(false);
 
         // Shared starter catalog (platform admin). Seeded once; after that the admin panel edits it.
         b.Entity<StandardItem>(e =>

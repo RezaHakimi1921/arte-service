@@ -351,11 +351,24 @@ public static class TenantEndpoints
                 acquisitionSource: acquisitionSource,
                 acquisitionOther: acquisitionOther);
 
+            var festivalRow = tenant.FoundingAt is null
+                ? null
+                : await db.FestivalSettings.AsNoTracking().Where(s => s.Id == 1)
+                    .Select(s => new { s.Capacity, s.DiscountMonths }).FirstOrDefaultAsync(ct);
             return Results.Created($"/api/v1/tenants/{tenant.Id}", new
             {
                 tenant.Id, tenant.Name,
                 TrialCaseLimit = Arte.Core.Licensing.LicensePolicy.TrialCaseLimit,
                 SignupSmsCreditParts = Arte.Core.Licensing.LicensePolicy.SignupSmsCreditParts,
+                Founding = tenant.FoundingAt is not null,
+                FoundingEndsAt = tenant.FoundingAt is { } at && tenant.FestivalFreeMonths is int freeMonths
+                    ? at.AddMonths(freeMonths) : (DateTimeOffset?)null,
+                tenant.FestivalFreeMonths,
+                tenant.FestivalDiscountPercent,
+                tenant.FestivalDiscountUntil,
+                tenant.FestivalDiscountUnlimited,
+                FoundingCapacity = festivalRow?.Capacity,
+                FoundingDiscountMonths = tenant.FestivalDiscountUnlimited ? null : festivalRow?.DiscountMonths,
             });
         }).RequireAuthorization().RequireRateLimiting("auth");
     }
@@ -404,7 +417,12 @@ public static class TenantEndpoints
             ApplyOfferedServices(tenant, offeredServiceKeys);
         sp.GetRequiredService<TenantContext>().Set(tenant.Id);
 
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         db.Tenants.Add(tenant);
+        // Self sign-up may take a festival slot. Admin-made branches stay on the trial (excludeFromStats).
+        Arte.Core.Licensing.License? festivalGift = null;
+        if (!excludeFromStats)
+            festivalGift = await Arte.Api.Licensing.FestivalService.TryClaimAsync(db, tenant, ownerUserId, clock.UtcNow, ct);
         // The intro tour opens by itself only for a person's very first business (their sign-up). Every later
         // membership starts as «tour done»; the tour stays available from Settings → راهنمای برنامه.
         var firstEver = !await db.Memberships.IgnoreQueryFilters([ArteDbContext.TenantFilter]).AnyAsync(m => m.UserId == ownerUserId, ct);
@@ -421,7 +439,7 @@ public static class TenantEndpoints
             SurveyNotify = true,
         };
         db.Memberships.Add(owner);
-        db.Licenses.Add(Arte.Api.Licensing.LicenseService.Trial(tenant.Id, clock.UtcNow));
+        db.Licenses.Add(festivalGift ?? Arte.Api.Licensing.LicenseService.Trial(tenant.Id, clock.UtcNow));
         db.Workflows.Add(WorkflowTemplates.Instantiate(WorkflowTemplates.MotorcycleRepair, tenant.Id, tenant));
 
         if (!string.IsNullOrEmpty(ownerName))
@@ -432,6 +450,7 @@ public static class TenantEndpoints
         }
         sp.GetRequiredService<Audit>().Record("tenant.created", tenant.Id, ownerUserId, tenant.Name);
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
         // Starter SMS parts so trial cases can notify customers (fixed gift, not a toman conversion).
         // Integration tests fund wallets themselves and assert exact balances — skip the gift there.

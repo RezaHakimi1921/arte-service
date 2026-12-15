@@ -10,7 +10,10 @@ public sealed record LicenseStatus(
     int FreeCasesUsed, int FreeCasesLimit, int FreeCasesLeft, bool OnCaseTrial,
     string[]? Features = null, bool MediaUnlimited = false,
     int PhotoCasesUsed = 0, int PhotoCasesLimit = LicensePolicy.TrialPhotoCaseLimit,
-    int VideoCasesUsed = 0, int VideoCasesLimit = LicensePolicy.TrialVideoCaseLimit);
+    int VideoCasesUsed = 0, int VideoCasesLimit = LicensePolicy.TrialVideoCaseLimit,
+    bool Founding = false, DateTimeOffset? FoundingEndsAt = null, int? FoundingFreeMonths = null,
+    int? FoundingDiscountPercent = null, DateTimeOffset? FoundingDiscountUntil = null,
+    bool FoundingDiscountUnlimited = false, string[]? FoundingExcludedProductCodes = null);
 
 public sealed record LicenseAccess(
     bool CanGrow, bool CanSendSms, string LockCode, string LockMessage,
@@ -72,7 +75,7 @@ public static class LicenseService
         var live = await LivePaidOrGiftAsync(db, tenantId, now, ct);
         if (live.Count > 0)
         {
-            var features = UnionFeatures(live);
+            var features = await EffectiveFeaturesAsync(db, live, ct);
             var media = features.Contains(LicenseFeatureCodes.MediaSurvey);
             var headline = live.OrderByDescending(l => l.EndsAt).First();
             return Open(used, limit, left, onTrial: false, headline.Kind, headline.EndsAt, features, media, 0, 0);
@@ -108,10 +111,29 @@ public static class LicenseService
             : (LicenseStates.Expired, 0);
         if (access is { OnCaseTrial: true, CanGrow: true })
             state = access.FreeCasesLeft <= 3 ? LicenseStates.Expiring : LicenseStates.Active;
+        var founding = await db.Tenants.AsNoTracking().Where(t => t.Id == tenantId)
+            .Select(t => new
+            {
+                t.FoundingAt, t.FestivalFreeMonths, t.FestivalDiscountPercent,
+                t.FestivalDiscountUntil, t.FestivalDiscountUnlimited, t.FestivalExcludedProductCodes,
+            })
+            .SingleOrDefaultAsync(ct);
+        DateTimeOffset? foundingEnds = null;
+        if (founding?.FoundingAt is not null)
+        {
+            foundingEnds = await db.Licenses.AsNoTracking()
+                .Where(l => l.TenantId == tenantId && l.Note == FestivalNotes.Gift)
+                .OrderByDescending(l => l.EndsAt)
+                .Select(l => (DateTimeOffset?)l.EndsAt)
+                .FirstOrDefaultAsync(ct);
+        }
         return new LicenseStatus(state, days, access.EndsAt, access.Kind,
             access.FreeCasesUsed, access.FreeCasesLimit, access.FreeCasesLeft, access.OnCaseTrial,
             access.Features, access.MediaUnlimited,
-            access.PhotoCasesUsed, access.PhotoCasesLimit, access.VideoCasesUsed, access.VideoCasesLimit);
+            access.PhotoCasesUsed, access.PhotoCasesLimit, access.VideoCasesUsed, access.VideoCasesLimit,
+            founding?.FoundingAt is not null, foundingEnds, founding?.FestivalFreeMonths,
+            founding?.FestivalDiscountPercent, founding?.FestivalDiscountUntil,
+            founding?.FestivalDiscountUnlimited ?? false, founding?.FestivalExcludedProductCodes);
     }
 
     /// <summary>A fresh survey invite is allowed on the free plan, or when a live paid/gift includes media_survey.</summary>
@@ -195,6 +217,19 @@ public static class LicenseService
         Features = [LicenseFeatureCodes.Core, LicenseFeatureCodes.MediaSurvey],
         Note = $"آزمایشی: {LicensePolicy.TrialCaseLimit} پرونده رایگان (شامل نظرسنجی)", CreatedAt = now,
     };
+
+    /// <summary>
+    /// A festival gift with <see cref="License.GrantAllCurrentAndFutureFeatures"/> unlocks every active catalog
+    /// product, including ones added after the grant. Everyone else keeps the snapshotted codes.
+    /// </summary>
+    static async Task<string[]> EffectiveFeaturesAsync(ArteDbContext db, List<License> live, CancellationToken ct)
+    {
+        if (!live.Exists(l => l.GrantAllCurrentAndFutureFeatures))
+            return UnionFeatures(live);
+        var active = await db.LicenseProducts.AsNoTracking().Where(p => p.IsActive).Select(p => p.Code).ToListAsync(ct);
+        if (active.Count == 0) return UnionFeatures(live);
+        return active.Distinct(StringComparer.Ordinal).OrderBy(c => c, StringComparer.Ordinal).ToArray();
+    }
 
     static string[] UnionFeatures(IEnumerable<License> rows) =>
         rows.SelectMany(l => l.Features ?? []).Where(LicenseFeatureCodes.All.Contains)
