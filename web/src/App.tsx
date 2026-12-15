@@ -13,7 +13,7 @@ import { Intro } from "./mechanic";
 import { NotificationBell } from "./survey";
 import { SmsCreditAlarm } from "./smsQueue";
 import { Tour, type TourStep } from "./tour";
-import { AuthLayout, Login, SignupView, TrialWelcome } from "./login";
+import { AuthLayout, Login, SignupView, TrialWelcome, type SignupChannel } from "./login";
 import { TrackPage } from "./track";
 import { BranchBlocked, LicenseBanner, LicensePage, type LicenseStatus } from "./license";
 import { AdminPanel } from "./admin";
@@ -231,8 +231,21 @@ function ChooseBusiness({ session, onDone }: { session: Session; onDone: (s: Ses
 
   const select = (tenantId: string) => api<Session>("/api/v1/auth/select-tenant", { body: { tenantId } });
 
-  async function create(ownerName: string, shopName: string, serviceKeys: string[]) {
-    const t = await api<{ id: string; trialCaseLimit: number }>("/api/v1/tenants", { body: { ownerName, name: shopName || undefined, serviceKeys } });
+  async function create(ownerName: string, shopName: string, serviceKeys: string[], channel: SignupChannel) {
+    const params = new URLSearchParams(location.search);
+    const t = await api<{ id: string; trialCaseLimit: number }>("/api/v1/tenants", {
+      body: {
+        ownerName,
+        name: shopName || undefined,
+        serviceKeys,
+        acquisitionSource: channel.acquisitionSource,
+        acquisitionOther: channel.acquisitionOther,
+        utmSource: params.get("utm_source") || undefined,
+        utmMedium: params.get("utm_medium") || undefined,
+        utmCampaign: params.get("utm_campaign") || undefined,
+        referrerHost: params.get("ref") || undefined,
+      },
+    });
     setWelcome({ session: await select(t.id), freeCases: t.trialCaseLimit });
     return t.trialCaseLimit;
   }

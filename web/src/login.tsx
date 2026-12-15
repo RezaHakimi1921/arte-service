@@ -412,10 +412,28 @@ export function Login({ onDone }: { onDone: (s: Session) => void }) {
 const toFa = (n: number) => new Intl.NumberFormat("fa-IR").format(n);
 
 /** First sign-in of a new number: a short sign-up (name; shop name optional), then the trial welcome. */
-export function SignupView({ onCreate }: { onCreate: (ownerName: string, shopName: string, serviceKeys: string[]) => Promise<number> }) {
+export type SignupChannel = {
+  acquisitionSource: string;
+  acquisitionOther?: string;
+};
+
+const ACQUISITION_OPTIONS: { key: string; label: string }[] = [
+  { key: "instagram", label: "اینستاگرام" },
+  { key: "friend", label: "دوست یا همکار" },
+  { key: "google", label: "جستجوی گوگل" },
+  { key: "sms", label: "پیامک" },
+  { key: "in_person", label: "مراجعهٔ حضوری" },
+  { key: "other", label: "سایر" },
+];
+
+export function SignupView({ onCreate }: {
+  onCreate: (ownerName: string, shopName: string, serviceKeys: string[], channel: SignupChannel) => Promise<number>;
+}) {
   const [serviceKeys, setServiceKeys] = useState<string[]>([]);
   const [ownerName, setOwnerName] = useState("");
   const [shopName, setShopName] = useState("");
+  const [acquisitionSource, setAcquisitionSource] = useState("");
+  const [acquisitionOther, setAcquisitionOther] = useState("");
   const [error, setError] = useState<{ field?: string; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const family = ownerName.trim().split(/\s+/).pop();
@@ -424,13 +442,23 @@ export function SignupView({ onCreate }: { onCreate: (ownerName: string, shopNam
     e.preventDefault();
     if (serviceKeys.length === 0) { setError({ field: "serviceKeys", text: "دست‌کم یک خدمت را انتخاب کنید." }); return; }
     if (ownerName.trim().length < 2) { setError({ field: "ownerName", text: "نام و نام خانوادگی را بنویسید." }); return; }
+    if (!acquisitionSource) { setError({ field: "acquisitionSource", text: "از کجا با آرته آشنا شدید را انتخاب کنید." }); return; }
+    if (acquisitionSource === "other" && acquisitionOther.trim().length < 1) {
+      setError({ field: "acquisitionOther", text: "توضیح کوتاه برای «سایر» را بنویسید." }); return;
+    }
     setBusy(true);
     setError(null);
     try {
-      await onCreate(ownerName.trim(), shopName.trim(), serviceKeys);
+      await onCreate(ownerName.trim(), shopName.trim(), serviceKeys, {
+        acquisitionSource,
+        acquisitionOther: acquisitionSource === "other" ? acquisitionOther.trim() : undefined,
+      });
     } catch (err) {
       const fields = err instanceof ApiError ? err.fields : {};
-      const fieldMap: Record<string, string> = { serviceKeys: "serviceKeys", ownerName: "ownerName", name: "name" };
+      const fieldMap: Record<string, string> = {
+        serviceKeys: "serviceKeys", ownerName: "ownerName", name: "name",
+        acquisitionSource: "acquisitionSource", acquisitionOther: "acquisitionOther",
+      };
       const rawField = Object.keys(fields)[0];
       const field = rawField ? fieldMap[rawField] ?? rawField : undefined;
       const texts = rawField ? fields[rawField] : undefined;
@@ -460,6 +488,32 @@ export function SignupView({ onCreate }: { onCreate: (ownerName: string, shopNam
           invalid={error?.field === "serviceKeys"}
         />
         {error?.field === "serviceKeys" && <div className="lg-error" role="alert"><Icon name="alert" /><span>{error.text}</span></div>}
+        <span className="lg-label lg-gap" id="lg-acq-label">از کجا با آرته آشنا شدید؟</span>
+        <div className="chips" role="group" aria-labelledby="lg-acq-label">
+          {ACQUISITION_OPTIONS.map((o) => (
+            <button
+              key={o.key}
+              type="button"
+              className={`chip-button${acquisitionSource === o.key ? " active" : ""}`}
+              aria-pressed={acquisitionSource === o.key}
+              onClick={() => { setAcquisitionSource(o.key); setError(null); }}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+        {error?.field === "acquisitionSource" && <div className="lg-error" role="alert"><Icon name="alert" /><span>{error.text}</span></div>}
+        {acquisitionSource === "other" && (
+          <>
+            <label className="lg-label lg-gap" htmlFor="lg-acq-other">توضیح کوتاه</label>
+            <div className={`lg-input${error?.field === "acquisitionOther" ? " invalid" : ""}`}>
+              <input id="lg-acq-other" className="lg-text-input" value={acquisitionOther}
+                onChange={(e) => { setAcquisitionOther(e.target.value); setError(null); }} maxLength={80}
+                placeholder="مثلاً نمایشگاه یا معرفی حضوری" />
+            </div>
+            {error?.field === "acquisitionOther" && <div className="lg-error" role="alert"><Icon name="alert" /><span>{error.text}</span></div>}
+          </>
+        )}
         <label className="lg-label lg-gap" htmlFor="lg-shop">نام تعمیرگاه (اختیاری)</label>
         <div className={`lg-input${error?.field === "name" ? " invalid" : ""}`}>
           <span className="lg-input-icon"><Icon name="shop" /></span>
@@ -467,7 +521,7 @@ export function SignupView({ onCreate }: { onCreate: (ownerName: string, shopNam
             placeholder={family ? `تعمیرگاه ${family}` : "بعداً هم می‌توانید بنویسید"} />
         </div>
         <p className="lg-hint">اگر خالی بماند، از روی خدمات و نام خانوادگی پیشنهاد می‌شود؛ در تنظیمات ← اطلاعات کسب‌وکار قابل تغییر است.</p>
-        {error?.field !== "serviceKeys" && <ErrorBox text={error?.text ?? null} />}
+        {error?.field !== "serviceKeys" && error?.field !== "acquisitionSource" && error?.field !== "acquisitionOther" && <ErrorBox text={error?.text ?? null} />}
         <Submit busy={busy} label="ثبت‌نام و ورود" />
       </form>
     </AuthLayout>

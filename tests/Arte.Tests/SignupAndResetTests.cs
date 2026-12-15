@@ -25,6 +25,10 @@ public sealed class SignupAndResetTests(ArteApiFactory api)
         {
             ownerName = "علی رضایی",
             serviceKeys = new[] { "moto.periodic", "moto.brakes" },
+            acquisitionSource = "friend",
+            utmSource = "instagram",
+            utmCampaign = "festival100",
+            referrerHost = "https://www.instagram.com/p/abc",
         });
         Assert.Equal(HttpStatusCode.Created, res.StatusCode);
         var tenant = await res.Content.ReadFromJsonAsync<JsonElement>();
@@ -48,9 +52,23 @@ public sealed class SignupAndResetTests(ArteApiFactory api)
             ownerName = "علی رضایی",
             name = "فروشگاه https://evil.com",
             serviceKeys = new[] { "moto.periodic" },
+            acquisitionSource = "google",
         });
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
         Assert.Contains("name", await res.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Sign_up_requires_acquisition_source()
+    {
+        var (client, _) = await api.LoginAsync(ArteApiFactory.NewMobile());
+        var res = await client.PostAsJsonAsync("/api/v1/tenants", new
+        {
+            ownerName = "علی رضایی",
+            serviceKeys = new[] { "moto.periodic" },
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        Assert.Contains("acquisitionSource", await res.Content.ReadAsStringAsync());
     }
 
     [Fact]

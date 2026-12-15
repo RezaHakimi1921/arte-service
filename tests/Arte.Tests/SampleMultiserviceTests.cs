@@ -24,7 +24,7 @@ public sealed class SampleMultiserviceTests
     private async Task<(HttpClient Client, Guid TenantId)> SignUpAsync(string[] serviceKeys, string ownerName = "مالک چندخدمت")
     {
         var (client, _) = await _api.LoginAsync(ArteApiFactory.NewMobile());
-        var created = await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName, serviceKeys });
+        var created = await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName, serviceKeys, acquisitionSource = "instagram" });
         created.EnsureSuccessStatusCode();
         var tenantId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         await ArteApiFactory.SelectAsync(client, tenantId);

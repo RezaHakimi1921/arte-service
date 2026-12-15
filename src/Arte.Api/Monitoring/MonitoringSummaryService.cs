@@ -29,8 +29,9 @@ public sealed class MonitoringSummaryService(ArteDbContext db, IClock clock, ICo
             .CountAsync(u => u.Mobile != OnboardingEndpoints.SampleMobile
                              && u.CreatedAt >= monthStart && u.CreatedAt < now, ct);
 
+        // Doc 58 §8.1: shops marked ExcludeFromStats (legacy + admin-made) stay out of platform counts.
         var branchesTotal = await db.Tenants.AsNoTracking()
-            .CountAsync(t => t.IsActive, ct);
+            .CountAsync(t => t.IsActive && !t.ExcludeFromStats, ct);
 
         var smsChargeToman = await SumSmsChargeTomanAsync(monthStart, now, ct);
         var (packageCount, packageAmountToman) = await SumPaidLicensesAsync(monthStart, now, ct);
@@ -42,7 +43,7 @@ public sealed class MonitoringSummaryService(ArteDbContext db, IClock clock, ICo
             Metric("new_users_mtd", "کاربر جدید ماه جاری", newUsersMtd, "count", "month_to_date",
                 JalaliMtdDefinition, generatedAt),
             Metric("branches_total", "تعداد شعبه", branchesTotal, "count", "point_in_time",
-                "active_tenants", generatedAt),
+                "active_tenants_in_stats", generatedAt),
             Metric("sms_charge_toman", "شارژ تومانی پیامک", smsChargeToman, "money", "month_to_date",
                 "sms_wallet_topup_base_toman_from_approved_orders", generatedAt, currency: "IRT"),
             Metric("package_purchases_count", "تعداد خرید بسته", packageCount, "count", "month_to_date",
@@ -83,10 +84,13 @@ public sealed class MonitoringSummaryService(ArteDbContext db, IClock clock, ICo
 
     private async Task<long> SumSmsChargeTomanAsync(DateTimeOffset monthStart, DateTimeOffset now, CancellationToken ct)
     {
+        var inStats = db.Tenants.AsNoTracking().Where(t => !t.ExcludeFromStats).Select(t => t.Id);
+
         var orderRials = await db.SmsOrders
             .IgnoreQueryFilters([ArteDbContext.TenantFilter])
             .AsNoTracking()
             .Where(o => o.Status == SmsOrderStatuses.Approved)
+            .Where(o => inStats.Contains(o.TenantId))
             .Where(o => (o.ReviewedAt ?? o.CreatedAt) >= monthStart && (o.ReviewedAt ?? o.CreatedAt) < now)
             .SumAsync(o => (long?)o.BaseAmountRial, ct) ?? 0;
 
@@ -100,6 +104,7 @@ public sealed class MonitoringSummaryService(ArteDbContext db, IClock clock, ICo
             .IgnoreQueryFilters([ArteDbContext.TenantFilter])
             .AsNoTracking()
             .Where(c => c.Status == SmsChargeRequestStates.Approved)
+            .Where(c => inStats.Contains(c.TenantId))
             .Where(c => !linkedChargeIds.Contains(c.Id))
             .Where(c => (c.ReviewedAt ?? c.CreatedAt) >= monthStart && (c.ReviewedAt ?? c.CreatedAt) < now)
             .SumAsync(c => (long?)c.AmountRial, ct) ?? 0;
@@ -111,8 +116,10 @@ public sealed class MonitoringSummaryService(ArteDbContext db, IClock clock, ICo
         DateTimeOffset monthStart, DateTimeOffset now, CancellationToken ct)
     {
         // License is not ITenantOwned; soft-delete filter still applies.
+        var inStats = db.Tenants.AsNoTracking().Where(t => !t.ExcludeFromStats).Select(t => t.Id);
         var rows = await db.Licenses.AsNoTracking()
             .Where(l => l.Kind == LicenseKinds.Paid)
+            .Where(l => inStats.Contains(l.TenantId))
             .Where(l => l.CreatedAt >= monthStart && l.CreatedAt < now)
             .Select(l => l.PriceRials)
             .ToListAsync(ct);

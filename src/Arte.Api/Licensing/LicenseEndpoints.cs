@@ -5,6 +5,7 @@ using Arte.Core.Common;
 using Arte.Core.Data;
 using Arte.Core.Identity;
 using Arte.Core.Licensing;
+using Arte.Core.Tenancy;
 using Microsoft.EntityFrameworkCore;
 
 namespace Arte.Api.Licensing;
@@ -17,7 +18,8 @@ namespace Arte.Api.Licensing;
 public static class LicenseEndpoints
 {
     public sealed record GrantLicense(string? Kind, Guid? PlanId, Guid? PackageId, int? Months, int? Days, long? PriceRials, string? Note);
-    public sealed record UpdateBusiness(bool? IsActive, string? Reason, bool? SurveyEnabled = null, string[]? VehicleKinds = null);
+    public sealed record UpdateBusiness(bool? IsActive, string? Reason, bool? SurveyEnabled = null, string[]? VehicleKinds = null,
+        bool? ExcludeFromStats = null);
     public sealed record PlanInput(string? Name, int? Months, long? PriceRials, bool? IsActive, int? SortOrder);
 
     public static void MapLicensing(this IEndpointRouteBuilder app)
@@ -60,7 +62,8 @@ public static class LicenseEndpoints
         // ───────── platform admin panel ─────────
         var admin = app.MapGroup("/api/v1/admin").RequirePlatformAdmin();
 
-        admin.MapGet("/businesses", async (string? q, ArteDbContext db, IClock clock, RequestUser me, CancellationToken ct) =>
+        admin.MapGet("/businesses", async (string? q, string? acquisitionSource, bool? excludeFromStats,
+            ArteDbContext db, IClock clock, RequestUser me, CancellationToken ct) =>
         {
             var now = clock.UtcNow;
             // Across businesses: only the tenant filter is bypassed (by name); soft delete stays on.
@@ -75,10 +78,19 @@ public static class LicenseEndpoints
                     .Select(m => m.TenantId);
                 tenants = tenants.Where(t => t.Name.Contains(term) || (t.Phone != null && t.Phone.Contains(term)) || byOwner.Contains(t.Id));
             }
+            if (!string.IsNullOrWhiteSpace(acquisitionSource))
+            {
+                var src = acquisitionSource.Trim();
+                if (AcquisitionSources.All.Contains(src))
+                    tenants = tenants.Where(t => t.AcquisitionSource == src);
+            }
+            if (excludeFromStats is { } excl)
+                tenants = tenants.Where(t => t.ExcludeFromStats == excl);
 
             var rows = await tenants.OrderByDescending(t => t.IsActive).ThenByDescending(t => t.CreatedAt).Take(300).Select(t => new
             {
                 t.Id, t.Name, t.Phone, t.CreatedAt, t.IsActive,
+                t.ExcludeFromStats, t.AcquisitionSource, t.AcquisitionOther, t.UtmSource, t.UtmMedium, t.UtmCampaign, t.ReferrerHost,
                 SmsParts = db.SmsWallets.Where(w => w.TenantId == t.Id).Select(w => (long?)w.BalanceParts).FirstOrDefault() ?? 0L,
                 Brand = db.Organizations.Where(o => o.Id == t.OrganizationId).Select(o => o.Name).FirstOrDefault(),
                 // The admin is a member here (owner or staff): the panel offers «ورود به شعبه».
@@ -125,6 +137,7 @@ public static class LicenseEndpoints
                 return new
                 {
                     r.Id, r.Name, r.Phone, r.CreatedAt, r.IsActive, r.Brand, r.Mine, r.Owner, r.Staff, r.Cases, r.LastCaseAt,
+                    r.ExcludeFromStats, r.AcquisitionSource, r.AcquisitionOther, r.UtmSource, r.UtmMedium, r.UtmCampaign, r.ReferrerHost,
                     r.SmsParts, SmsValueRial = smsValueRial, SalePricePerPartRial = salePricePerPartRial,
                     License = new LicenseStatus(state, days, show?.EndsAt, r.LiveLicense?.Kind ?? (r.HadPaid ? LicenseKinds.Paid : show?.Kind), used, limit, left, onTrial),
                 };
@@ -149,6 +162,7 @@ public static class LicenseEndpoints
             return Results.Ok(new
             {
                 t.Id, t.Name, t.Phone, t.Address, t.CreatedAt, t.IsActive, t.DeactivatedReason, t.SurveyEnabled, t.BusinessType, t.VehicleKinds,
+                t.ExcludeFromStats, t.AcquisitionSource, t.AcquisitionOther, t.UtmSource, t.UtmMedium, t.UtmCampaign, t.ReferrerHost,
                 BrandId = t.OrganizationId,
                 Mine = await db.Memberships.IgnoreQueryFilters([ArteDbContext.TenantFilter])
                     .AnyAsync(m => m.TenantId == id && m.UserId == me.UserId && m.IsActive, ct),
@@ -251,6 +265,11 @@ public static class LicenseEndpoints
                     return Results.ValidationProblem(new Dictionary<string, string[]> { ["vehicleKinds"] = ["حداقل یک نوع وسیله انتخاب کنید."] });
                 t.VehicleKinds = kinds.Distinct().ToArray();
                 audit.Record("admin.vehicle_kinds_changed", id, me.RequiredUserId, string.Join(",", t.VehicleKinds));
+            }
+            if (req.ExcludeFromStats is { } excl && excl != t.ExcludeFromStats)
+            {
+                t.ExcludeFromStats = excl;
+                audit.Record(excl ? "admin.exclude_from_stats_on" : "admin.exclude_from_stats_off", id, me.RequiredUserId, null);
             }
             await db.SaveChangesAsync(ct);
             return Results.NoContent();

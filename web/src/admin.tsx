@@ -27,14 +27,37 @@ type BusinessRow = {
   id: string; name: string; phone: string | null; createdAt: string; isActive: boolean; brand?: string | null; mine?: boolean;
   owner: { displayName: string | null; mobile: string } | null; staff: number; cases: number; lastCaseAt: string | null;
   smsParts?: number; smsValueRial?: number;
+  excludeFromStats?: boolean;
+  acquisitionSource?: string | null;
+  acquisitionOther?: string | null;
+  utmSource?: string | null;
+  utmMedium?: string | null;
+  utmCampaign?: string | null;
+  referrerHost?: string | null;
   license: LicenseStatus;
 };
 type SmsAdminPending = { pendingChargeRequests?: number; pendingTemplateRequests?: number };
 type BusinessDetail = {
   id: string; name: string; phone: string | null; address: string | null; createdAt: string; isActive: boolean;
   deactivatedReason: string | null; status: LicenseStatus; surveyEnabled: boolean; businessType: string; vehicleKinds: string[]; brandId: string | null; brand: string | null; mine: boolean;
+  excludeFromStats?: boolean;
+  acquisitionSource?: string | null;
+  acquisitionOther?: string | null;
+  utmSource?: string | null;
+  utmMedium?: string | null;
+  utmCampaign?: string | null;
+  referrerHost?: string | null;
   licenses: { id: string; kind: string; startsAt: string; endsAt: string; priceRials: number; note: string | null; createdAt: string; revoked: boolean; plan: string | null }[];
   members: { role: string; isActive: boolean; displayName: string | null; mobile: string; lastLoginAt: string | null }[];
+};
+
+const ACQUISITION_LABELS: Record<string, string> = {
+  instagram: "اینستاگرام",
+  friend: "دوست یا همکار",
+  google: "جستجوی گوگل",
+  sms: "پیامک",
+  in_person: "مراجعهٔ حضوری",
+  other: "سایر",
 };
 
 /**
@@ -131,6 +154,8 @@ function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSm
 }) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [acqFilter, setAcqFilter] = useState<string>("");
+  const [statsFilter, setStatsFilter] = useState<"all" | "in" | "out">("all");
   const [rows, setRows] = useState<BusinessRow[] | null>(null);
   const [smsPending, setSmsPending] = useState<SmsAdminPending | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -139,11 +164,17 @@ function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSm
 
   useEffect(() => {
     const t = window.setTimeout(() => {
-      api<BusinessRow[]>(`/api/v1/admin/businesses${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ""}`)
+      const p = new URLSearchParams();
+      if (q.trim()) p.set("q", q.trim());
+      if (acqFilter) p.set("acquisitionSource", acqFilter);
+      if (statsFilter === "out") p.set("excludeFromStats", "true");
+      if (statsFilter === "in") p.set("excludeFromStats", "false");
+      const qs = p.toString();
+      api<BusinessRow[]>(`/api/v1/admin/businesses${qs ? `?${qs}` : ""}`)
         .then((r) => { setRows(r); setError(null); }).catch((e) => setError(errorText(e)));
     }, 250);
     return () => window.clearTimeout(t);
-  }, [q]);
+  }, [q, acqFilter, statsFilter]);
 
   useEffect(() => {
     api<SmsAdminPending>("/api/v1/admin/sms")
@@ -151,7 +182,7 @@ function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSm
       .catch(() => setSmsPending(null));
   }, []);
 
-  useEffect(() => { setPage(0); }, [q, filter]);
+  useEffect(() => { setPage(0); }, [q, filter, acqFilter, statsFilter]);
 
   const match = FILTERS.find((f) => f.key === filter)!.match;
   const shown = rows?.filter(match).sort((a, b) => {
@@ -196,6 +227,17 @@ function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSm
           </button>
         ))}
       </div>
+      <div className="chips" role="tablist" aria-label="کانال آشنایی">
+        <button type="button" role="tab" aria-selected={!acqFilter} className={`chip-button${!acqFilter ? " active" : ""}`} onClick={() => setAcqFilter("")}>همه کانال‌ها</button>
+        {Object.entries(ACQUISITION_LABELS).map(([key, label]) => (
+          <button key={key} type="button" role="tab" aria-selected={acqFilter === key} className={`chip-button${acqFilter === key ? " active" : ""}`} onClick={() => setAcqFilter(key)}>{label}</button>
+        ))}
+      </div>
+      <div className="chips" role="tablist" aria-label="آمار پلتفرم">
+        <button type="button" role="tab" aria-selected={statsFilter === "all"} className={`chip-button${statsFilter === "all" ? " active" : ""}`} onClick={() => setStatsFilter("all")}>همه (آمار)</button>
+        <button type="button" role="tab" aria-selected={statsFilter === "in"} className={`chip-button${statsFilter === "in" ? " active" : ""}`} onClick={() => setStatsFilter("in")}>داخل آمار</button>
+        <button type="button" role="tab" aria-selected={statsFilter === "out"} className={`chip-button${statsFilter === "out" ? " active" : ""}`} onClick={() => setStatsFilter("out")}>خارج از آمار</button>
+      </div>
       {error && <p className="error" role="alert">{error}</p>}
       {!rows && !error && <Skeleton />}
       {rows && shown.length === 0 && <p className="muted">کسب‌وکاری با این شرایط نیست.</p>}
@@ -211,9 +253,10 @@ function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSm
           <div key={b.id} className="admin-row-wrap">
           <button type="button" className="settings-row admin-row" onClick={() => onOpen(b.id)}>
             <span className="settings-row-text admin-cells">
-              <span className="admin-row-top"><strong>{b.name}</strong>{b.brand && <span className="badge">{b.brand}</span>}<StatusChip b={b} /></span>
+              <span className="admin-row-top"><strong>{b.name}</strong>{b.brand && <span className="badge">{b.brand}</span>}{b.excludeFromStats && <span className="badge">خارج از آمار</span>}<StatusChip b={b} /></span>
               <span className="muted small admin-cell-owner">
                 {b.owner?.displayName ?? "بی‌نام"} · <span dir="ltr" className="font-num">{b.owner?.mobile}</span>
+                {b.acquisitionSource && <> · {ACQUISITION_LABELS[b.acquisitionSource] ?? b.acquisitionSource}{b.acquisitionSource === "other" && b.acquisitionOther ? ` (${b.acquisitionOther})` : ""}</>}
               </span>
               <span className="muted small admin-cell-usage">
                 {b.license.state === "expired"
@@ -299,12 +342,26 @@ function AdminBusiness({ id, onBack }: { id: string; onBack: () => void }) {
         <p><span className="muted">مالک:</span> {owner?.displayName ?? "بی‌نام"} · <a href={`tel:${owner?.mobile}`} dir="ltr" className="font-num">{owner?.mobile}</a></p>
         {b.phone && <p><span className="muted">تلفن:</span> <span dir="ltr" className="font-num">{b.phone}</span></p>}
         <p><span className="muted">ثبت‌نام:</span> {jalaliDate.format(new Date(b.createdAt))}</p>
+        {b.acquisitionSource && (
+          <p><span className="muted">کانال آشنایی:</span> {ACQUISITION_LABELS[b.acquisitionSource] ?? b.acquisitionSource}{b.acquisitionSource === "other" && b.acquisitionOther ? ` — ${b.acquisitionOther}` : ""}</p>
+        )}
+        {(b.utmSource || b.utmMedium || b.utmCampaign || b.referrerHost) && (
+          <p className="muted small" dir="ltr">
+            {[b.utmSource && `utm_source=${b.utmSource}`, b.utmMedium && `utm_medium=${b.utmMedium}`, b.utmCampaign && `utm_campaign=${b.utmCampaign}`, b.referrerHost && `ref=${b.referrerHost}`].filter(Boolean).join(" · ")}
+          </p>
+        )}
         <label className="setting-row">
           <span><strong>شعبه فعال است</strong><span className="muted small">خاموش: هیچ‌کس نمی‌تواند وارد این شعبه شود؛ اطلاعات می‌ماند.</span></span>
           <input type="checkbox" role="switch" className="switch" checked={b.isActive} disabled={busy}
             onChange={(e) => e.target.checked
               ? run(() => api(`/api/v1/admin/businesses/${id}`, { method: "PATCH", body: { isActive: true } }), "شعبه فعال شد")
               : (setReason(""), setSheet("deactivate"))} />
+        </label>
+        <label className="setting-row">
+          <span><strong>خارج از آمار پلتفرم</strong><span className="muted small">روشن: در ظرفیت جشنواره و آمار پایش/تحلیل حساب نمی‌شود.</span></span>
+          <input type="checkbox" role="switch" className="switch" checked={!!b.excludeFromStats} disabled={busy}
+            onChange={(e) => run(() => api(`/api/v1/admin/businesses/${id}`, { method: "PATCH", body: { excludeFromStats: e.target.checked } }),
+              e.target.checked ? "از آمار خارج شد" : "داخل آمار قرار گرفت")} />
         </label>
       </div>
 

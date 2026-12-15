@@ -14,7 +14,10 @@ namespace Arte.Api.Tenants;
 
 public static class TenantEndpoints
 {
-    public sealed record CreateTenant(string? Name, string? Phone, string? InviteCode, string? OwnerName, string? BusinessType = null, string[]? ServiceKeys = null);
+    public sealed record CreateTenant(
+        string? Name, string? Phone, string? InviteCode, string? OwnerName, string? BusinessType = null, string[]? ServiceKeys = null,
+        string? UtmSource = null, string? UtmMedium = null, string? UtmCampaign = null, string? ReferrerHost = null,
+        string? AcquisitionSource = null, string? AcquisitionOther = null);
     public sealed record BusinessSettings(string? Name, string? Phone, string? Address, bool? RequireAssigneeOnIntake,
         bool? RequireCustomerApproval, bool? RequireFinalReview, string? BusinessType = null, string[]? VehicleKinds = null,
         bool? CustomerSmsEnabled = null, bool? SmsOnOpened = null, bool? SmsOnReady = null, bool? SmsOnDelivered = null,
@@ -323,6 +326,10 @@ public static class TenantEndpoints
                 if (phone.Length > 20 || !phone.All(c => char.IsAsciiDigit(c) || c is '-' or ' ' or '+'))
                     errors["phone"] = ["شماره تلفن معتبر نیست."];
             }
+            if (!SignupChannel.TryNormalizeAcquisition(req.AcquisitionSource, req.AcquisitionOther,
+                    out var acquisitionSource, out var acquisitionOther, out var acquisitionError))
+                errors["acquisitionSource"] = [acquisitionError!];
+
             if (errors.Count > 0) return Results.ValidationProblem(errors);
             // No phone given: the owner's mobile is the business phone (shown to customers; editable in Settings).
             phone ??= user.Mobile;
@@ -336,7 +343,13 @@ public static class TenantEndpoints
             var derivedBt = ServiceCatalog.TryBusinessTypeFor(offered!);
             var tenant = await ProvisionAsync(scopes, me.RequiredUserId, name!, phone, ownerName, ct,
                 businessType ?? derivedBt ?? BusinessTypes.MotorcycleRepair, organizationId: null, offeredServiceKeys: offered!.ToArray(),
-                signupAlert: true);
+                signupAlert: true, excludeFromStats: false,
+                utmSource: SignupChannel.Clip(req.UtmSource, 80),
+                utmMedium: SignupChannel.Clip(req.UtmMedium, 80),
+                utmCampaign: SignupChannel.Clip(req.UtmCampaign, 120),
+                referrerHost: SignupChannel.ReferrerHost(req.ReferrerHost),
+                acquisitionSource: acquisitionSource,
+                acquisitionOther: acquisitionOther);
 
             return Results.Created($"/api/v1/tenants/{tenant.Id}", new
             {
@@ -357,9 +370,15 @@ public static class TenantEndpoints
     }
 
     /// <summary>Creates a business with the motorcycle workflow and makes the user its owner.</summary>
+    /// <param name="excludeFromStats">
+    /// Self sign-up is in platform stats (<c>false</c>). Admin-made and open-mode branches stay out (<c>true</c>).
+    /// </param>
     public static async Task<Tenant> ProvisionAsync(IServiceScopeFactory scopes, Guid ownerUserId, string name,
         string? phone, string? ownerName, CancellationToken ct, string businessType = BusinessTypes.MotorcycleRepair,
-        Guid? organizationId = null, string[]? offeredServiceKeys = null, bool signupAlert = false)
+        Guid? organizationId = null, string[]? offeredServiceKeys = null, bool signupAlert = false,
+        bool excludeFromStats = true,
+        string? utmSource = null, string? utmMedium = null, string? utmCampaign = null, string? referrerHost = null,
+        string? acquisitionSource = null, string? acquisitionOther = null)
     {
         // A fresh scope so the new tenant becomes the tenant of this unit of work only.
         await using var scope = scopes.CreateAsyncScope();
@@ -373,6 +392,13 @@ public static class TenantEndpoints
             OrganizationId = organizationId,
             // The free 14-day licence includes the customer survey; the platform admin can still switch it.
             SurveyEnabled = true,
+            ExcludeFromStats = excludeFromStats,
+            UtmSource = utmSource,
+            UtmMedium = utmMedium,
+            UtmCampaign = utmCampaign,
+            ReferrerHost = referrerHost,
+            AcquisitionSource = acquisitionSource,
+            AcquisitionOther = acquisitionOther,
         };
         if (offeredServiceKeys is { Length: > 0 })
             ApplyOfferedServices(tenant, offeredServiceKeys);

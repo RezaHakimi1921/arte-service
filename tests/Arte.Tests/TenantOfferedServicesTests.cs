@@ -36,7 +36,7 @@ public sealed class TenantOfferedServicesTests
         Assert.Equal(HttpStatusCode.BadRequest, dupSignup.StatusCode);
         Assert.Contains("تکراری", await dupSignup.Content.ReadAsStringAsync(), StringComparison.Ordinal);
 
-        var created = await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "علی رضایی", serviceKeys = MotoKeys });
+        var created = await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "علی رضایی", serviceKeys = MotoKeys, acquisitionSource = "instagram" });
         created.EnsureSuccessStatusCode();
         var tenantId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         await ArteApiFactory.SelectAsync(client, tenantId);
@@ -111,7 +111,7 @@ public sealed class TenantOfferedServicesTests
         Assert.Null(ServiceCatalog.TryBusinessTypeFor(["appl.repair"]));
 
         var (client, _) = await _api.LoginAsync(ArteApiFactory.NewMobile());
-        var glass = await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "رضا شیشه‌ای", serviceKeys = new[] { "glass.replace" } });
+        var glass = await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "رضا شیشه‌ای", serviceKeys = new[] { "glass.replace" }, acquisitionSource = "friend" });
         glass.EnsureSuccessStatusCode();
         var glassId = (await glass.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         await ArteApiFactory.SelectAsync(client, glassId);
@@ -121,7 +121,7 @@ public sealed class TenantOfferedServicesTests
         Assert.Equal(BusinessTypes.MotorcycleRepair, glassMe.GetProperty("business").GetProperty("businessType").GetString());
 
         var (client2, _) = await _api.LoginAsync(ArteApiFactory.NewMobile());
-        var appl = await client2.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "سارا لوازم", serviceKeys = new[] { "appl.repair" } });
+        var appl = await client2.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "سارا لوازم", serviceKeys = new[] { "appl.repair" }, acquisitionSource = "sms" });
         appl.EnsureSuccessStatusCode();
         var applId = (await appl.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         await ArteApiFactory.SelectAsync(client2, applId);

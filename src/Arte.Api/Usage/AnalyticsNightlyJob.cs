@@ -252,7 +252,9 @@ public sealed class AnalyticsNightlyJob(IServiceScopeFactory scopes, IClock cloc
     /// </summary>
     private static async Task<List<BusinessDayRow>> LoadBusinessAsync(ArteDbContext db, DateTimeOffset start, DateTimeOffset end, CancellationToken ct)
     {
+        // Doc 58 §8.1: ExcludeFromStats shops are omitted from the platform analytics warehouse.
         var tenants = await db.Tenants.AsNoTracking()
+            .Where(t => !t.ExcludeFromStats)
             .Select(t => new { t.Id, t.BusinessType, t.CreatedAt, t.Name, t.IsActive, t.SurveyEnabled })
             .ToListAsync(ct);
         var byId = tenants.ToDictionary(t => t.Id);
@@ -294,10 +296,10 @@ public sealed class AnalyticsNightlyJob(IServiceScopeFactory scopes, IClock cloc
         }
 
         var ids = tenants.Where(t => t.IsActive).Select(t => t.Id).ToHashSet();
-        foreach (var id in intake.Keys) ids.Add(id);
-        foreach (var id in delivery.Keys) ids.Add(id);
-        foreach (var id in receivedMap.Keys) ids.Add(id);
-        foreach (var id in surveySent.Keys) ids.Add(id);
+        foreach (var id in intake.Keys) if (byId.ContainsKey(id)) ids.Add(id);
+        foreach (var id in delivery.Keys) if (byId.ContainsKey(id)) ids.Add(id);
+        foreach (var id in receivedMap.Keys) if (byId.ContainsKey(id)) ids.Add(id);
+        foreach (var id in surveySent.Keys) if (byId.ContainsKey(id)) ids.Add(id);
 
         var rows = new List<BusinessDayRow>();
         foreach (var id in ids)

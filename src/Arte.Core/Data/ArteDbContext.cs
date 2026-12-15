@@ -358,6 +358,15 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
         b.Entity<CaseAttachment>().Property(x => x.Purpose).HasMaxLength(16).HasDefaultValue(AttachmentPurposes.Photo);
         b.Entity<Tenant>().Property(x => x.SurveyDelayMinutes).HasDefaultValue(30);
         b.Entity<Tenant>().Property(x => x.SurveyAlertBelow).HasDefaultValue(3);
+        b.Entity<Tenant>().Property(x => x.ExcludeFromStats).HasDefaultValue(false);
+        b.Entity<Tenant>().Property(x => x.UtmSource).HasMaxLength(80);
+        b.Entity<Tenant>().Property(x => x.UtmMedium).HasMaxLength(80);
+        b.Entity<Tenant>().Property(x => x.UtmCampaign).HasMaxLength(120);
+        b.Entity<Tenant>().Property(x => x.ReferrerHost).HasMaxLength(200);
+        b.Entity<Tenant>().Property(x => x.AcquisitionSource).HasMaxLength(32);
+        b.Entity<Tenant>().Property(x => x.AcquisitionOther).HasMaxLength(80);
+        b.Entity<Tenant>().HasIndex(x => x.ExcludeFromStats);
+        b.Entity<Tenant>().HasIndex(x => x.AcquisitionSource);
 
         // Shared starter catalog (platform admin). Seeded once; after that the admin panel edits it.
         b.Entity<StandardItem>(e =>
