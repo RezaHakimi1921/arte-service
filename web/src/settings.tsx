@@ -96,7 +96,7 @@ export function SettingsHome({ name, mobile, role, can, onOpen, onSignOut, openM
           <Row icon="license" title="اشتراک" sub={licenseText} onClick={() => onOpen("license")} />
           <Row icon="credit" title="مالی: کارتخوان و کارت‌ها" sub="انتخاب کارتخوان در پرداخت، کارت نمایشی برای مشتری" onClick={() => onOpen("finance")} />
           <Row icon="rules" title="فهرست‌ها و چک‌لیست" sub="ایراد، خدمات و چک‌لیست بازدید موتور" onClick={() => onOpen("workshop")} />
-          <Row icon="rules" title="چک‌لیست نوع درخواست" sub="آچارکشی، عیب‌یابی و تعمیرات" onClick={() => onOpen("checklistBindings")} />
+          <Row icon="rules" title="چک‌لیست نوع درخواست" sub="سرویس و بازدید، عیب‌یابی و تعمیر" onClick={() => onOpen("checklistBindings")} />
           <Row icon="rules" title="فیلم‌های حذف‌شده" sub="تا ۳ روز قابل دیدن و بازگردانی" onClick={() => onOpen("videotrash")} />
           <Row icon="credit" title="شارژ پیامک" sub={smsCreditSub} onClick={() => onOpen("smsCredit")} />
           <Row icon="sms" title="پیامک و پیگیری مشتری" sub="لینک وضعیت پرونده و پیامک به مشتری" onClick={() => onOpen("customer")} />
@@ -198,7 +198,7 @@ export function ChecklistBindingsPage({ onBack }: { onBack: () => void }) {
     <SubPage title="چک‌لیست نوع درخواست" onBack={onBack}>
       {!data ? <Skeleton /> : (
         <form className="plain-form" onSubmit={save}>
-          <p className="hint">برای آچارکشی، عیب‌یابی و تعمیرات مشخص کنید از چک‌لیست موتورسیکلت استفاده شود یا بدون چک‌لیست باشد. «سایر درخواست‌ها» چک‌لیست ندارد.</p>
+          <p className="hint">برای سرویس و بازدید، عیب‌یابی و تعمیر مشخص کنید از چک‌لیست موتورسیکلت استفاده شود یا بدون چک‌لیست باشد. «سایر درخواست» چک‌لیست ندارد.</p>
           {data.bindings.map((b) => (
             <Field key={b.requestTypeKey} label={b.requestTypeTitle}>
               <SelectField

@@ -45,10 +45,10 @@ public static class CaseRequestTypes
 
     public static readonly IReadOnlyList<(string Key, string TitleFa)> Catalog =
     [
-        (Wrenching, "آچارکشی"),
+        (Wrenching, "سرویس و بازدید"),
         (Diagnosis, "عیب‌یابی"),
-        (Repair, "درخواست فنی / تعمیرات"),
-        (Other, "سایر درخواست‌ها"),
+        (Repair, "تعمیر"),
+        (Other, "سایر درخواست"),
     ];
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(Catalog.Select(c => c.Key));
@@ -118,7 +118,7 @@ public sealed class Case : ITenantOwned, ISoftDeletable
     /// <summary>Problems the customer reported («ایراد اعلامی»), picked from a list; details go in Request.</summary>
     public string[] ReportedProblems { get; set; } = [];
     /// <summary>
-    /// Top-level request kinds on this case (آچارکشی / عیب‌یابی / تعمیرات / سایر). Empty means pre-model data —
+    /// Top-level request kinds on this case (سرویس و بازدید / عیب‌یابی / تعمیر / سایر). Empty means pre-model data —
     /// treat as <see cref="CaseRequestTypes.Other"/> via <see cref="CaseRequestTypes.Effective"/>.
     /// </summary>
     public string[] RequestTypes { get; set; } = [];

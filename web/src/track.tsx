@@ -20,6 +20,8 @@ type Track = {
   case: {
     number: number; customer: string | null; openedAt: string; updatedAt: string;
     promisedAt: string | null; closedAt: string | null; warrantyUntil: string | null;
+    /** Present only when the shop recorded it at intake (doc 59). */
+    odometerKm?: number | null;
     vehicle: { title: string; kind: string; identifier: string | null } | null; reportedProblems: string[]; requestedServices: string[];
     /** Services at intake against now: kept, taken off ("removed") or put on after intake ("added"). */
     serviceChanges?: Change[];
@@ -652,6 +654,9 @@ export function TrackPage({ code, survey: surveyFirst = false }: { code: string;
           <div className="tk-hero-meta">
             <div><Icon name="calendar" /><span>پذیرش</span><strong>{day.format(new Date(t.case.openedAt))}</strong></div>
             <div><Icon name="clock" /><span>آخرین به‌روزرسانی</span><strong>{when(t.case.updatedAt)}</strong></div>
+            {t.case.odometerKm != null && (
+              <div><Icon name="document" /><span>کیلومتر هنگام مراجعه</span><strong className="font-num">{formatNumber(t.case.odometerKm)}</strong></div>
+            )}
             {t.case.promisedAt && t.status.key !== "delivered" && (
               <div><Icon name="check" /><span>قول تحویل</span><strong>{dayTime.format(new Date(t.case.promisedAt))}</strong></div>
             )}

@@ -258,7 +258,7 @@ public static class WorkshopEndpoints
             if (seen.Count != CaseRequestTypes.ChecklistBindable.Count)
                 return Results.ValidationProblem(new Dictionary<string, string[]>
                 {
-                    ["bindings"] = ["برای آچارکشی، عیب‌یابی و تعمیرات باید نگاشت کامل بفرستید."],
+                    ["bindings"] = ["برای سرویس و بازدید، عیب‌یابی و تعمیر باید نگاشت کامل بفرستید."],
                 });
 
             await db.SaveChangesAsync(ct);
