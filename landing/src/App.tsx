@@ -246,8 +246,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    const reveals = document.querySelectorAll(".reveal");
-    // rootMargin so tall blocks (CTA) light up before the whole card is on screen — avoids a blank gap under pricing.
+    // rootMargin so tall blocks light up before the whole card is on screen.
     const observer = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
         if (entry.isIntersecting) {
@@ -256,11 +255,18 @@ function App() {
         }
       });
     }, { threshold: 0.02, rootMargin: "0px 0px -8% 0px" });
-    reveals.forEach((element) => observer.observe(element));
+    const watch = (node: ParentNode) => {
+      node.querySelectorAll(".reveal:not(.is-visible)").forEach((element) => observer.observe(element));
+    };
+    watch(document);
+    // Pricing comparison arrives after fetch. A one-shot query misses it and leaves an invisible block
+    // (opacity 0, still taking height) — the white band under the price cards.
+    const added = new MutationObserver(() => watch(document));
+    added.observe(document.body, { childList: true, subtree: true });
 
     const heroObserver = new IntersectionObserver(([entry]) => setHeroVisible(entry.isIntersecting), { threshold: 0.15 });
     if (heroRef.current) heroObserver.observe(heroRef.current);
-    return () => { observer.disconnect(); heroObserver.disconnect(); };
+    return () => { added.disconnect(); observer.disconnect(); heroObserver.disconnect(); };
   }, [festival.phase]);
 
   const closeMenu = () => setMenuOpen(false);
@@ -567,7 +573,7 @@ function PricingSection({ festival }: { festival: FestivalView }) {
         )}
 
         {data && data.comparison.length > 0 && (
-          <div className="pricing-compare-block reveal">
+          <div className="pricing-compare-block">
             <h3>مقایسه کامل</h3>
             <div className="pricing-compare-wrap">
               <table className="pricing-compare">
