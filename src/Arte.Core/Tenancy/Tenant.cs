@@ -120,6 +120,17 @@ public sealed class Tenant
     public string? AcquisitionSource { get; set; }
     /// <summary>Free text when <see cref="AcquisitionSource"/> is <see cref="AcquisitionSources.Other"/>.</summary>
     public string? AcquisitionOther { get; set; }
+
+    // ── Festival snapshot (doc 60). Set once at claim; later admin edits do not rewrite it. ──
+    /// <summary>When the branch won a festival slot. Null for everyone else, including admin-made branches.</summary>
+    public DateTimeOffset? FoundingAt { get; set; }
+    public int? FestivalFreeMonths { get; set; }
+    public int? FestivalDiscountPercent { get; set; }
+    /// <summary>Discount applies while <c>now &lt; FestivalDiscountUntil</c>, unless <see cref="FestivalDiscountUnlimited"/>.</summary>
+    public DateTimeOffset? FestivalDiscountUntil { get; set; }
+    public bool FestivalDiscountUnlimited { get; set; }
+    /// <summary>Product codes copied from festival settings at claim time.</summary>
+    public string[] FestivalExcludedProductCodes { get; set; } = [];
 }
 
 /// <summary>Fixed keys for «از کجا با آرته آشنا شدید؟» at sign-up (doc 58 §7).</summary>

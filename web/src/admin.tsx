@@ -28,6 +28,7 @@ type BusinessRow = {
   owner: { displayName: string | null; mobile: string } | null; staff: number; cases: number; lastCaseAt: string | null;
   smsParts?: number; smsValueRial?: number;
   excludeFromStats?: boolean;
+  foundingAt?: string | null;
   acquisitionSource?: string | null;
   acquisitionOther?: string | null;
   utmSource?: string | null;
@@ -47,6 +48,11 @@ type BusinessDetail = {
   utmMedium?: string | null;
   utmCampaign?: string | null;
   referrerHost?: string | null;
+  foundingAt?: string | null;
+  festivalFreeMonths?: number | null;
+  festivalDiscountPercent?: number | null;
+  festivalDiscountUntil?: string | null;
+  festivalDiscountUnlimited?: boolean;
   licenses: { id: string; kind: string; startsAt: string; endsAt: string; priceRials: number; note: string | null; createdAt: string; revoked: boolean; plan: string | null }[];
   members: { role: string; isActive: boolean; displayName: string | null; mobile: string; lastLoginAt: string | null }[];
 };
@@ -117,7 +123,7 @@ function AdminPage({ title, back, onBack, children }: { title: string; back: str
 
 /** Platform admin panel: every business (branch), its subscription and switch, and the price list. */
 export function AdminPanel({ onBack }: { onBack?: () => void }) {
-  const [view, setView] = useState<{ page: "list" } | { page: "business"; id: string } | { page: "plans" } | { page: "license-catalog" } | { page: "survey" } | { page: "catalog" } | { page: "brands" } | { page: "sms"; openCharges?: boolean } | { page: "sms-logs" } | { page: "platform" } | { page: "license-orders" }>({ page: "list" });
+  const [view, setView] = useState<{ page: "list" } | { page: "business"; id: string } | { page: "plans" } | { page: "license-catalog" } | { page: "survey" } | { page: "catalog" } | { page: "brands" } | { page: "sms"; openCharges?: boolean } | { page: "sms-logs" } | { page: "platform" } | { page: "festival" } | { page: "license-orders" }>({ page: "list" });
   useEffect(() => { window.scrollTo(0, 0); }, [view]);
   if (view.page === "business") return <AdminBusiness id={view.id} onBack={() => setView({ page: "list" })} />;
   if (view.page === "license-catalog") return <AdminLicenseCatalog onBack={() => setView({ page: "list" })} onLegacyPlans={() => setView({ page: "plans" })} />;
@@ -128,6 +134,7 @@ export function AdminPanel({ onBack }: { onBack?: () => void }) {
   if (view.page === "sms-logs") return <AdminSmsSendLogPage onBack={() => setView({ page: "sms" })} />;
   if (view.page === "catalog") return <AdminStandardCatalog onBack={() => setView({ page: "list" })} />;
   if (view.page === "platform") return <AdminPlatformSettings onBack={() => setView({ page: "list" })} />;
+  if (view.page === "festival") return <AdminFestival onBack={() => setView({ page: "list" })} />;
   if (view.page === "license-orders") return <AdminLicenseOrders onBack={() => setView({ page: "list" })} onOpen={(id) => setView({ page: "business", id })} />;
   if (view.page === "survey")
     return (
@@ -139,7 +146,7 @@ export function AdminPanel({ onBack }: { onBack?: () => void }) {
   return <AdminList onBack={onBack} onOpen={(id) => setView({ page: "business", id })} onLicenseCatalog={() => setView({ page: "license-catalog" })} onSurvey={() => setView({ page: "survey" })}
     onCatalog={() => setView({ page: "catalog" })} onSms={() => setView({ page: "sms" })} onSmsCharges={() => setView({ page: "sms", openCharges: true })}
     onSmsLogs={() => setView({ page: "sms-logs" })} onBrands={() => setView({ page: "brands" })}
-    onPlatform={() => setView({ page: "platform" })} onLicenseOrders={() => setView({ page: "license-orders" })} />;
+    onPlatform={() => setView({ page: "platform" })} onFestival={() => setView({ page: "festival" })} onLicenseOrders={() => setView({ page: "license-orders" })} />;
 }
 
 function AdminMenuBadge({ count }: { count: number }) {
@@ -147,10 +154,10 @@ function AdminMenuBadge({ count }: { count: number }) {
   return <span className="admin-menu-badge font-num" aria-label={`${count} در انتظار`}>{formatNumber(count)}</span>;
 }
 
-function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSms, onSmsCharges, onSmsLogs, onBrands, onPlatform, onLicenseOrders }: {
+function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSms, onSmsCharges, onSmsLogs, onBrands, onPlatform, onFestival, onLicenseOrders }: {
   onBack?: () => void; onOpen: (id: string) => void; onLicenseCatalog: () => void; onSurvey: () => void; onCatalog: () => void;
   onSms: () => void; onSmsCharges: () => void; onSmsLogs: () => void; onBrands: () => void;
-  onPlatform: () => void; onLicenseOrders: () => void;
+  onPlatform: () => void; onFestival: () => void; onLicenseOrders: () => void;
 }) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -208,6 +215,7 @@ function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSm
         <button onClick={onLicenseCatalog}>محصولات و پکیج‌ها</button>
         <button type="button" onClick={onLicenseOrders}>سفارش‌های اشتراک</button>
         <button type="button" onClick={onPlatform}>تنظیمات پلتفرم</button>
+        <button type="button" onClick={onFestival}>جشنواره</button>
         <button onClick={onSurvey}>سؤال‌های نظرسنجی</button>
         <button onClick={onCatalog}>کالا و خدمات پرمصرف</button>
         <button type="button" className="admin-menu-row" onClick={onSms}>
@@ -253,7 +261,7 @@ function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSm
           <div key={b.id} className="admin-row-wrap">
           <button type="button" className="settings-row admin-row" onClick={() => onOpen(b.id)}>
             <span className="settings-row-text admin-cells">
-              <span className="admin-row-top"><strong>{b.name}</strong>{b.brand && <span className="badge">{b.brand}</span>}{b.excludeFromStats && <span className="badge">خارج از آمار</span>}<StatusChip b={b} /></span>
+              <span className="admin-row-top"><strong>{b.name}</strong>{b.brand && <span className="badge">{b.brand}</span>}{b.foundingAt && <span className="badge">جشنواره</span>}{b.excludeFromStats && <span className="badge">خارج از آمار</span>}<StatusChip b={b} /></span>
               <span className="muted small admin-cell-owner">
                 {b.owner?.displayName ?? "بی‌نام"} · <span dir="ltr" className="font-num">{b.owner?.mobile}</span>
                 {b.acquisitionSource && <> · {ACQUISITION_LABELS[b.acquisitionSource] ?? b.acquisitionSource}{b.acquisitionSource === "other" && b.acquisitionOther ? ` (${b.acquisitionOther})` : ""}</>}
@@ -344,6 +352,12 @@ function AdminBusiness({ id, onBack }: { id: string; onBack: () => void }) {
         <p><span className="muted">ثبت‌نام:</span> {jalaliDate.format(new Date(b.createdAt))}</p>
         {b.acquisitionSource && (
           <p><span className="muted">کانال آشنایی:</span> {ACQUISITION_LABELS[b.acquisitionSource] ?? b.acquisitionSource}{b.acquisitionSource === "other" && b.acquisitionOther ? ` — ${b.acquisitionOther}` : ""}</p>
+        )}
+        {b.foundingAt && (
+          <p><span className="muted">جشنواره:</span> {formatNumber(b.festivalFreeMonths ?? 0)} ماه رایگان
+            {b.festivalDiscountPercent != null && <> · {formatNumber(b.festivalDiscountPercent)}٪ تخفیف</>}
+            {b.festivalDiscountUnlimited ? " · بدون پایان" : b.festivalDiscountUntil ? ` · تا ${jalaliDate.format(new Date(b.festivalDiscountUntil))}` : ""}
+          </p>
         )}
         {(b.utmSource || b.utmMedium || b.utmCampaign || b.referrerHost) && (
           <p className="muted small" dir="ltr">
@@ -1487,6 +1501,147 @@ function AdminPlatformSettings({ onBack }: { onBack: () => void }) {
           </Field>
           <button className="primary block" disabled={busy} aria-busy={busy}>{busy ? "در حال ذخیره…" : "ذخیره"}</button>
         </form>
+      )}
+    </AdminPage>
+  );
+}
+
+type FestivalAdmin = {
+  enabled: boolean; capacity: number; used: number; remaining: number;
+  freeMonths: number; discountPercent: number; discountMonths: number | null; discountUnlimited: boolean;
+  excludedProductCodes: string[]; cardTitle: string | null; cardBody: string | null;
+};
+
+function AdminFestival({ onBack }: { onBack: () => void }) {
+  const { notify } = useFeedback();
+  const [row, setRow] = useState<FestivalAdmin | null>(null);
+  const [enabled, setEnabled] = useState(false);
+  const [capacity, setCapacity] = useState("100");
+  const [freeMonths, setFreeMonths] = useState("6");
+  const [percent, setPercent] = useState("50");
+  const [unlimited, setUnlimited] = useState(false);
+  const [months, setMonths] = useState("12");
+  const [excluded, setExcluded] = useState("");
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [mobile, setMobile] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [releasing, setReleasing] = useState(false);
+  const [fieldError, setFieldError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  function apply(r: FestivalAdmin) {
+    setRow(r);
+    setEnabled(r.enabled);
+    setCapacity(String(r.capacity));
+    setFreeMonths(String(r.freeMonths));
+    setPercent(String(r.discountPercent));
+    setUnlimited(r.discountUnlimited);
+    setMonths(r.discountMonths == null ? "" : String(r.discountMonths));
+    setExcluded((r.excludedProductCodes ?? []).join("، "));
+    setTitle(r.cardTitle ?? "");
+    setBody(r.cardBody ?? "");
+  }
+
+  useEffect(() => {
+    api<FestivalAdmin>("/api/v1/admin/festival").then(apply).catch(() => { setRow(null); setLoadFailed(true); });
+  }, []);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setFieldError(null);
+    try {
+      const saved = await api<FestivalAdmin>("/api/v1/admin/festival", {
+        method: "PATCH",
+        body: {
+          enabled,
+          capacity: Number(capacity || "0"),
+          freeMonths: Number(freeMonths || "0"),
+          discountPercent: Number(percent || "0"),
+          discountUnlimited: unlimited,
+          discountMonths: unlimited ? null : Number(months || "0"),
+          excludedProductCodes: excluded.split(/[\s,،]+/).map((s) => s.trim()).filter(Boolean),
+          cardTitle: title,
+          cardBody: body,
+        },
+      });
+      apply(saved);
+      notify("تنظیمات جشنواره ذخیره شد");
+    } catch (err) {
+      if (err instanceof ApiError) {
+        const first = Object.values(err.fields)[0]?.[0];
+        setFieldError(first ?? err.message);
+        notify(first ?? err.message, "error");
+      } else notify("ذخیره نشد", "error");
+    } finally { setBusy(false); }
+  }
+
+  async function release() {
+    setReleasing(true);
+    try {
+      const res = await api<{ released: number }>("/api/v1/admin/festival/release", { method: "POST", body: { mobile } });
+      notify(`سهم ${formatNumber(res.released)} شعبه آزاد شد؛ هدیه سر جایش ماند`);
+      setMobile("");
+      const fresh = await api<FestivalAdmin>("/api/v1/admin/festival");
+      apply(fresh);
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : "آزاد نشد", "error");
+    } finally { setReleasing(false); }
+  }
+
+  return (
+    <AdminPage title="جشنواره" back="فهرست" onBack={onBack}>
+      {loadFailed && !row ? <p className="error" role="alert">تنظیمات جشنواره بار نشد.</p> : !row ? <Skeleton /> : (
+        <>
+          <p className="muted small">تا وقتی خاموش است کسی هدیه نمی‌گیرد. شعبه‌های قبلی و شعبه‌ای که اینجا می‌سازید سهم ندارند. تغییر این صفحه روی برنده‌های قبلی اثر نمی‌گذارد.</p>
+          <p className="card"><strong className="font-num">{formatNumber(row.remaining)}</strong> جای باقی‌مانده از {formatNumber(row.capacity)} · {formatNumber(row.used)} سهم گرفته‌اند</p>
+          <form className="plain-form" onSubmit={save}>
+            <label className="check">
+              <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+              <span>جشنواره روشن است</span>
+            </label>
+            <Field label="ظرفیت (نفر)">
+              <NumberInput value={capacity} onChange={setCapacity} max={6} />
+            </Field>
+            <Field label="ماه‌های رایگان">
+              <NumberInput value={freeMonths} onChange={setFreeMonths} max={2} />
+            </Field>
+            <Field label="درصد تخفیف بعد از هدیه">
+              <NumberInput value={percent} onChange={setPercent} max={3} />
+            </Field>
+            <label className="check">
+              <input type="checkbox" checked={unlimited} onChange={(e) => setUnlimited(e.target.checked)} />
+              <span>تخفیف بدون تاریخ پایان</span>
+            </label>
+            {!unlimited && (
+              <Field label="مدت تخفیف (ماه، بعد از پایان هدیه)">
+                <NumberInput value={months} onChange={setMonths} max={3} />
+              </Field>
+            )}
+            <Field label="کد محصولات مستثنی از تخفیف">
+              <input value={excluded} onChange={(e) => setExcluded(e.target.value)} placeholder="مثلاً media_survey" dir="ltr" />
+            </Field>
+            <Field label="عنوان کارت (خالی = متن ثابت سایت)">
+              <input value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} />
+            </Field>
+            <Field label="متن کارت (خالی = متن ثابت سایت)">
+              <textarea value={body} maxLength={400} rows={3} onChange={(e) => setBody(e.target.value)} />
+            </Field>
+            {fieldError && <p className="error" role="alert">{fieldError}</p>}
+            <button className="primary block" disabled={busy} aria-busy={busy}>{busy ? "در حال ذخیره…" : "ذخیره"}</button>
+          </form>
+          <h3>آزاد کردن سهم یک موبایل</h3>
+          <p className="muted small">شعبه از ظرفیت خارج می‌شود. لایسنس هدیه پاک نمی‌شود.</p>
+          <div className="plain-form">
+            <Field label="موبایل مالک">
+              <MobileInput value={mobile} onChange={setMobile} />
+            </Field>
+            <button type="button" className="block" disabled={releasing || mobile.length < 11} aria-busy={releasing} onClick={release}>
+              {releasing ? "در حال آزاد کردن…" : "آزاد کردن سهم"}
+            </button>
+          </div>
+        </>
       )}
     </AdminPage>
   );

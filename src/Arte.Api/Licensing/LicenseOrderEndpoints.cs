@@ -50,14 +50,19 @@ public static class LicenseOrderEndpoints
 
     private static async Task<IResult> AddonQuoteAsync(RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct)
     {
-        var quote = await QuoteAddonAsync(db, me.RequiredMembership.TenantId, clock.UtcNow, ct);
+        var tid = me.RequiredMembership.TenantId;
+        var now = clock.UtcNow;
+        var quote = await QuoteAddonAsync(db, tid, now, ct);
         if (quote is null) return Results.Ok(new { Available = false });
+        var priced = await FestivalService.PriceAsync(db, tid, now, [LicenseFeatureCodes.MediaSurvey], quote.FinalPriceRials, ct);
         return Results.Ok(new
         {
             Available = true,
             quote.ListPriceRials,
-            quote.FinalPriceRials,
+            FinalPriceRials = priced.FinalPriceRials,
             quote.DiscountRials,
+            priced.PreFestivalPriceRials,
+            FestivalDiscountPercent = priced.Percent,
             Periods = quote.Slices.Count,
             Features = new[] { LicenseFeatureCodes.MediaSurvey },
         });
@@ -71,6 +76,7 @@ public static class LicenseOrderEndpoints
             .Select(o => new
             {
                 o.Id, o.Kind, o.PackageName, o.Features, o.Months, o.ListPriceRials, o.DiscountRials, o.FinalPriceRials,
+                o.PreFestivalPriceRials, o.FestivalDiscountPercent, o.FestivalDiscountRials,
                 o.Status, o.CreatedAt, o.ReviewedAt, o.RejectReason,
             }).ToListAsync(ct);
         return Results.Ok(rows);
@@ -134,8 +140,15 @@ public static class LicenseOrderEndpoints
             final = quote.FinalPriceRials;
             discount = quote.DiscountRials;
             affected = string.Join(',', quote.Slices.Select(s => s.LicenseId.ToString("N")));
-            if (final < 1) return Results.Problem(statusCode: 400, title: "مبلغ افزونه محاسبه نشد.");
         }
+
+        var festival = await FestivalService.PriceAsync(db, tid, now, features, final, ct);
+        var preFestival = festival.PreFestivalPriceRials;
+        var festivalPercent = festival.Percent;
+        var festivalCut = festival.FestivalDiscountRials;
+        final = festival.FinalPriceRials;
+        if (kind != LicenseOrderKinds.Purchase && final < 1)
+            return Results.Problem(statusCode: 400, title: "مبلغ افزونه محاسبه نشد.");
 
         await using var buffer = new MemoryStream();
         await file.CopyToAsync(buffer, ct);
@@ -167,6 +180,7 @@ public static class LicenseOrderEndpoints
         {
             Id = id, TenantId = tid, Kind = kind, PackageId = packageId, PackageName = packageName,
             Features = features, Months = months, ListPriceRials = list, DiscountRials = discount, FinalPriceRials = final,
+            PreFestivalPriceRials = preFestival, FestivalDiscountPercent = festivalPercent, FestivalDiscountRials = festivalCut,
             Status = LicenseOrderStatuses.Pending, ReceiptPath = relative.Replace('\\', '/'), ContentType = sniffed.Type,
             SizeBytes = bytes.Length, ReceiptSha256 = hash, AffectedLicenseIds = affected,
             CreatedBy = me.RequiredUserId, CreatedAt = now,
@@ -182,7 +196,11 @@ public static class LicenseOrderEndpoints
             return Results.Problem(statusCode: 409, title: "این سفارش را نمی‌توان ثبت کرد. یک سفارش در انتظار دارید یا رسید تکراری است.",
                 extensions: new Dictionary<string, object?> { ["code"] = "conflict" });
         }
-        return Results.Created($"/api/v1/license/orders/{id}", new { Id = id, Status = LicenseOrderStatuses.Pending, FinalPriceRials = final });
+        return Results.Created($"/api/v1/license/orders/{id}", new
+        {
+            Id = id, Status = LicenseOrderStatuses.Pending, FinalPriceRials = final,
+            PreFestivalPriceRials = preFestival, FestivalDiscountPercent = festivalPercent,
+        });
     }
 
     private static async Task<IResult> DownloadMineAsync(Guid id, RequestUser me, ArteDbContext db, IConfiguration config, IHostEnvironment env, CancellationToken ct)
