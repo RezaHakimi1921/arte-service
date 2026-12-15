@@ -22,6 +22,13 @@ export type LicenseStatus = {
   photoCasesLimit?: number;
   videoCasesUsed?: number;
   videoCasesLimit?: number;
+  founding?: boolean;
+  foundingEndsAt?: string | null;
+  foundingFreeMonths?: number | null;
+  foundingDiscountPercent?: number | null;
+  foundingDiscountUntil?: string | null;
+  foundingDiscountUnlimited?: boolean;
+  foundingExcludedProductCodes?: string[] | null;
 };
 
 /** Paid/gift without the media add-on: uploads stay visible, new ones ask to buy the add-on. */
@@ -52,6 +59,7 @@ export const KIND_NAMES: Record<string, string> = { trial: "دوره‌ی رای
 
 /** Plain words for the state; colour only backs them up. */
 export function licenseHeadline(s: LicenseStatus) {
+  if (s.founding && s.state !== "expired") return `${formatNumber(s.foundingFreeMonths ?? 0)} ماه رایگان`;
   if (s.state === "expired") {
     return s.onCaseTrial || s.kind === "trial" ? "پرونده‌های رایگان تمام شد" : "اشتراک تمام شده است";
   }
@@ -62,6 +70,14 @@ export function licenseHeadline(s: LicenseStatus) {
 }
 
 function remainingLine(s: LicenseStatus) {
+  if (s.founding && s.foundingEndsAt && s.state !== "expired") {
+    return (
+      <p className="license-days">
+        <strong className="font-num">{formatNumber(s.foundingFreeMonths ?? 0)} ماه رایگان</strong>
+        <span className="muted"> · تا {jalaliDate.format(new Date(s.foundingEndsAt))}</span>
+      </p>
+    );
+  }
   if (s.onCaseTrial || (s.kind === "trial" && s.freeCasesLimit != null)) {
     const left = s.freeCasesLeft ?? Math.max(0, (s.freeCasesLimit ?? 15) - (s.freeCasesUsed ?? 0));
     const limit = s.freeCasesLimit ?? 15;
@@ -85,7 +101,23 @@ type PaymentInfo = { supportPhone: string | null; cardNumber: string; cardHolder
 type LicenseOrderRow = {
   id: string; kind: string; packageName: string; finalPriceRials: number; status: string;
   createdAt: string; rejectReason: string | null;
+  preFestivalPriceRials?: number | null; festivalDiscountRials?: number | null;
 };
+
+function festivalPrice(s: LicenseStatus, catalogRials: number, productKey?: string) {
+  const percent = s.foundingDiscountPercent ?? 0;
+  if (percent < 1 || catalogRials < 1) return null;
+  if (!s.foundingDiscountUnlimited) {
+    if (!s.foundingDiscountUntil) return null;
+    if (new Date(s.foundingDiscountUntil).getTime() <= Date.now()) return null;
+  }
+  const blocked = s.foundingExcludedProductCodes ?? [];
+  const codes = (productKey ?? "").split("+").filter(Boolean);
+  if (codes.some((c) => blocked.includes(c))) return null;
+  const cut = Math.round(catalogRials * percent / 100);
+  if (cut <= 0) return null;
+  return { before: catalogRials, after: Math.max(0, catalogRials - cut), percent };
+}
 const ORDER_STATUS: Record<string, string> = {
   pending: "در انتظار بررسی", approved: "تأیید شد", rejected: "رد شد", cancelled: "لغو شد",
 };
@@ -95,7 +127,7 @@ export function LicensePage({ onBack }: { onBack: () => void }) {
   const [data, setData] = useState<LicenseView | null>(null);
   const [pay, setPay] = useState<PaymentInfo | null>(null);
   const [orders, setOrders] = useState<LicenseOrderRow[]>([]);
-  const [addon, setAddon] = useState<{ available: boolean; finalPriceRials: number } | null>(null);
+  const [addon, setAddon] = useState<{ available: boolean; finalPriceRials: number; preFestivalPriceRials?: number | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [months, setMonths] = useState(12);
   const [picked, setPicked] = useState<PricingPackage | null>(null);
@@ -122,7 +154,7 @@ export function LicensePage({ onBack }: { onBack: () => void }) {
       }
     }).catch((e) => setError(e instanceof ApiError ? e.message : "خطا"));
     api<PaymentInfo>("/api/v1/license/payment-info").then(setPay).catch(() => setPay(null));
-    api<{ available: boolean; finalPriceRials: number }>("/api/v1/license/addon-quote").then(setAddon).catch(() => setAddon(null));
+    api<{ available: boolean; finalPriceRials: number; preFestivalPriceRials?: number | null }>("/api/v1/license/addon-quote").then(setAddon).catch(() => setAddon(null));
     reloadOrders();
   }, []);
 
@@ -195,6 +227,8 @@ export function LicensePage({ onBack }: { onBack: () => void }) {
   }
 
   const amount = buyingAddon ? addon?.finalPriceRials : picked?.finalPriceRials;
+  const offer = !buyingAddon && data && picked ? festivalPrice(data.status, picked.finalPriceRials, picked.productKey) : null;
+  const payRials = offer ? offer.after : amount;
   const phone = pay?.supportPhone || data?.supportPhone;
 
   return (
@@ -269,7 +303,12 @@ export function LicensePage({ onBack }: { onBack: () => void }) {
                   <div key={o.id} className="settings-row static">
                     <span className="settings-row-text">
                       <span>{o.packageName}</span>
-                      <span className="muted small">{ORDER_STATUS[o.status] ?? o.status} · {formatNumber(Math.round(o.finalPriceRials / 10))} تومان</span>
+                      <span className="muted small">
+                        {ORDER_STATUS[o.status] ?? o.status} · {formatNumber(Math.round(o.finalPriceRials / 10))} تومان
+                        {(o.festivalDiscountRials ?? 0) > 0 && o.preFestivalPriceRials != null && (
+                          <> · قبل از تخفیف {formatNumber(Math.round(o.preFestivalPriceRials / 10))} تومان</>
+                        )}
+                      </span>
                       {o.rejectReason && <span className="muted small">{o.rejectReason}</span>}
                     </span>
                   </div>
@@ -303,10 +342,20 @@ export function LicensePage({ onBack }: { onBack: () => void }) {
             <p>رسید افزونهٔ رسانه و نظرسنجی را بفرستید. مبلغ همان لحظهٔ ثبت است و تاریخ پایان اشتراک عوض نمی‌شود.</p>
           ) : picked ? (
             <p>
-              پکیج «{picked.name}» — <strong className="font-num">{formatNumber(Math.round(picked.finalPriceRials / 10))}</strong> تومان.
-              {data?.status.endsAt
-                ? ` بعد از تأیید، از پایان اشتراک فعلی (${jalaliDate.format(new Date(data.status.endsAt))}) اضافه می‌شود.`
-                : " بعد از تأیید از امروز فعال می‌شود."}
+              پکیج «{picked.name}» — {offer ? (
+                <>
+                  <s className="font-num">{formatNumber(Math.round(offer.before / 10))}</s>{" "}
+                  <strong className="font-num">{formatNumber(Math.round(offer.after / 10))}</strong> تومان
+                  {" "}({formatNumber(offer.percent)}٪ تخفیف جشنواره).
+                </>
+              ) : (
+                <><strong className="font-num">{formatNumber(Math.round(picked.finalPriceRials / 10))}</strong> تومان.</>
+              )}
+              {data?.status.foundingEndsAt && new Date(data.status.foundingEndsAt).getTime() > Date.now()
+                ? ` بعد از تأیید، از پایان هدیه‌ی جشنواره (${jalaliDate.format(new Date(data.status.foundingEndsAt))}) اضافه می‌شود.`
+                : data?.status.endsAt
+                  ? ` بعد از تأیید، از پایان اشتراک فعلی (${jalaliDate.format(new Date(data.status.endsAt))}) اضافه می‌شود.`
+                  : " بعد از تأیید از امروز فعال می‌شود."}
             </p>
           ) : null}
           {pay && (pay.cardNumber || pay.cardHolderName) && (
@@ -315,8 +364,12 @@ export function LicensePage({ onBack }: { onBack: () => void }) {
               {pay.cardHolderName && <> به نام {pay.cardHolderName}</>}
             </p>
           )}
-          {amount != null && amount > 0 && (
-            <p>مبلغ قابل پرداخت: <strong className="font-num">{formatNumber(Math.round(amount / 10))}</strong> تومان</p>
+          {payRials != null && payRials > 0 && (
+            <p>مبلغ قابل پرداخت: <strong className="font-num">{formatNumber(Math.round(payRials / 10))}</strong> تومان
+              {buyingAddon && addon?.preFestivalPriceRials != null && addon.preFestivalPriceRials > (addon.finalPriceRials ?? 0) && (
+                <> · قبل از تخفیف {formatNumber(Math.round(addon.preFestivalPriceRials / 10))} تومان</>
+              )}
+            </p>
           )}
           <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/*" hidden
             onChange={(e) => { pickReceipt(e.target.files); e.target.value = ""; }} />

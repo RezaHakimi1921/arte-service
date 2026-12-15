@@ -13,7 +13,7 @@ public sealed record LicenseStatus(
     int VideoCasesUsed = 0, int VideoCasesLimit = LicensePolicy.TrialVideoCaseLimit,
     bool Founding = false, DateTimeOffset? FoundingEndsAt = null, int? FoundingFreeMonths = null,
     int? FoundingDiscountPercent = null, DateTimeOffset? FoundingDiscountUntil = null,
-    bool FoundingDiscountUnlimited = false);
+    bool FoundingDiscountUnlimited = false, string[]? FoundingExcludedProductCodes = null);
 
 public sealed record LicenseAccess(
     bool CanGrow, bool CanSendSms, string LockCode, string LockMessage,
@@ -115,7 +115,7 @@ public static class LicenseService
             .Select(t => new
             {
                 t.FoundingAt, t.FestivalFreeMonths, t.FestivalDiscountPercent,
-                t.FestivalDiscountUntil, t.FestivalDiscountUnlimited,
+                t.FestivalDiscountUntil, t.FestivalDiscountUnlimited, t.FestivalExcludedProductCodes,
             })
             .SingleOrDefaultAsync(ct);
         DateTimeOffset? foundingEnds = null;
@@ -133,7 +133,7 @@ public static class LicenseService
             access.PhotoCasesUsed, access.PhotoCasesLimit, access.VideoCasesUsed, access.VideoCasesLimit,
             founding?.FoundingAt is not null, foundingEnds, founding?.FestivalFreeMonths,
             founding?.FestivalDiscountPercent, founding?.FestivalDiscountUntil,
-            founding?.FestivalDiscountUnlimited ?? false);
+            founding?.FestivalDiscountUnlimited ?? false, founding?.FestivalExcludedProductCodes);
     }
 
     /// <summary>A fresh survey invite is allowed on the free plan, or when a live paid/gift includes media_survey.</summary>

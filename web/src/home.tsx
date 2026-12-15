@@ -103,7 +103,9 @@ export function HomeView({ name, license, canReports, canCreate, onOpen, onOpenS
         <button type="button" className="trial-banner" onClick={license.open}>
           <span className="trial-icon"><Icon name="calendar" /></span>
           <span>
-            {license.status.onCaseTrial || (license.status.kind === "trial" && license.status.freeCasesLimit != null) ? (
+            {license.status.founding && license.status.foundingEndsAt ? (
+              <strong>{formatNumber(license.status.foundingFreeMonths ?? 0)} ماه رایگان، تا {shortDate.format(new Date(license.status.foundingEndsAt))}</strong>
+            ) : license.status.onCaseTrial || (license.status.kind === "trial" && license.status.freeCasesLimit != null) ? (
               <>
                 <strong>{formatNumber(license.status.freeCasesLeft ?? 0)} پرونده از دوره‌ی رایگان باقی مانده</strong>
                 <span>از {formatNumber(license.status.freeCasesLimit ?? 15)} پرونده</span>
