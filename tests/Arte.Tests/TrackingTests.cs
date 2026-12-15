@@ -222,6 +222,7 @@ public sealed class TrackingTests(ArteApiFactory api)
         {
             ownerName = "رضا نوری",
             serviceKeys = new[] { "car.engine", "car.brakes", "elec.battery" },
+            acquisitionSource = "google",
         }));
         var session = await Json(await client.PostAsJsonAsync("/api/v1/auth/select-tenant", new { tenantId = tenant.GetProperty("id").GetGuid() }));
         client.DefaultRequestHeaders.Authorization = new("Bearer", session.GetProperty("accessToken").GetString());

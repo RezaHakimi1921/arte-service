@@ -24,7 +24,7 @@ public sealed class SampleRebuildTests
     private async Task<(HttpClient Client, Guid TenantId)> SignUpAsync(string[] serviceKeys)
     {
         var (client, _) = await _api.LoginAsync(ArteApiFactory.NewMobile());
-        var created = await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "مالک بازسازی نمونه", serviceKeys });
+        var created = await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "مالک بازسازی نمونه", serviceKeys, acquisitionSource = "instagram" });
         created.EnsureSuccessStatusCode();
         var tenantId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         await ArteApiFactory.SelectAsync(client, tenantId);

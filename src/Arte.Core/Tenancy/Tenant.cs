@@ -106,4 +106,44 @@ public sealed class Tenant
     public int SurveyDelayMinutes { get; set; } = 30;
     /// <summary>Low satisfaction: the average or any answer below this many stars (2–5, default 3). Only these notify.</summary>
     public int SurveyAlertBelow { get; set; } = 3;
+
+    // ── Signup channel & platform stats (doc 58 §7 / §8.1) ──
+    /// <summary>When true, platform stats/monitoring/analytics skip this branch (existing shops + admin-made).</summary>
+    public bool ExcludeFromStats { get; set; }
+    /// <summary>Captured from the landing URL at sign-up (optional).</summary>
+    public string? UtmSource { get; set; }
+    public string? UtmMedium { get; set; }
+    public string? UtmCampaign { get; set; }
+    /// <summary>Referrer host only (no full URL / query), optional.</summary>
+    public string? ReferrerHost { get; set; }
+    /// <summary>User answer to «از کجا آشنا شدید؟» — see <see cref="AcquisitionSources"/>.</summary>
+    public string? AcquisitionSource { get; set; }
+    /// <summary>Free text when <see cref="AcquisitionSource"/> is <see cref="AcquisitionSources.Other"/>.</summary>
+    public string? AcquisitionOther { get; set; }
+}
+
+/// <summary>Fixed keys for «از کجا با آرته آشنا شدید؟» at sign-up (doc 58 §7).</summary>
+public static class AcquisitionSources
+{
+    public const string Instagram = "instagram";
+    public const string Friend = "friend";
+    public const string Google = "google";
+    public const string Sms = "sms";
+    public const string InPerson = "in_person";
+    public const string Other = "other";
+
+    public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Instagram, Friend, Google, Sms, InPerson, Other,
+    };
+
+    public static readonly IReadOnlyDictionary<string, string> TitlesFa = new Dictionary<string, string>
+    {
+        [Instagram] = "اینستاگرام",
+        [Friend] = "دوست یا همکار",
+        [Google] = "جستجوی گوگل",
+        [Sms] = "پیامک",
+        [InPerson] = "مراجعهٔ حضوری",
+        [Other] = "سایر",
+    };
 }

@@ -122,6 +122,7 @@ public class ArteApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             name = "تعمیرگاه تست",
             ownerName = "مالک تست",
             serviceKeys = new[] { "moto.periodic", "moto.brakes", "moto.engine" },
+            acquisitionSource = "instagram",
         });
         res.EnsureSuccessStatusCode();
         var tenantId = (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();

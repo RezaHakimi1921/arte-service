@@ -4604,6 +4604,14 @@ namespace Arte.Core.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("AcquisitionOther")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("AcquisitionSource")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<string>("Address")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
@@ -4624,6 +4632,11 @@ namespace Arte.Core.Data.Migrations
                     b.Property<string>("DeactivatedReason")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
+
+                    b.Property<bool>("ExcludeFromStats")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<string>("InstagramId")
                         .HasMaxLength(60)
@@ -4674,6 +4687,10 @@ namespace Arte.Core.Data.Migrations
 
                     b.Property<bool>("PhotosVisibleByDefault")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("ReferrerHost")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<bool>("RequireAssigneeOnIntake")
                         .HasColumnType("boolean");
@@ -4751,6 +4768,18 @@ namespace Arte.Core.Data.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(true);
 
+                    b.Property<string>("UtmCampaign")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("UtmMedium")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("UtmSource")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
                     b.PrimitiveCollection<string[]>("VehicleKinds")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -4767,6 +4796,10 @@ namespace Arte.Core.Data.Migrations
                         .HasColumnType("character varying(300)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AcquisitionSource");
+
+                    b.HasIndex("ExcludeFromStats");
 
                     b.HasIndex("OrganizationId");
 

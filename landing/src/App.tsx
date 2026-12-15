@@ -29,6 +29,20 @@ function signupUrl(opts?: { mobile?: string; packageId?: string }) {
   q.set("signup", "1");
   if (opts?.mobile) q.set("mobile", opts.mobile);
   if (opts?.packageId) q.set("package", opts.packageId);
+  // Forward landing UTM + referrer host into the app (doc 58 §7).
+  if (typeof location !== "undefined") {
+    const here = new URLSearchParams(location.search);
+    for (const key of ["utm_source", "utm_medium", "utm_campaign"] as const) {
+      const v = here.get(key);
+      if (v) q.set(key, v);
+    }
+  }
+  if (typeof document !== "undefined" && document.referrer) {
+    try {
+      const host = new URL(document.referrer).host;
+      if (host) q.set("ref", host);
+    } catch { /* ignore bad referrer */ }
+  }
   return `${SERVICE}/?${q.toString()}`;
 }
 
