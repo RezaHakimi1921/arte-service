@@ -351,6 +351,10 @@ public static class TenantEndpoints
                 acquisitionSource: acquisitionSource,
                 acquisitionOther: acquisitionOther);
 
+            var festivalRow = tenant.FoundingAt is null
+                ? null
+                : await db.FestivalSettings.AsNoTracking().Where(s => s.Id == 1)
+                    .Select(s => new { s.Capacity, s.DiscountMonths }).FirstOrDefaultAsync(ct);
             return Results.Created($"/api/v1/tenants/{tenant.Id}", new
             {
                 tenant.Id, tenant.Name,
@@ -363,6 +367,8 @@ public static class TenantEndpoints
                 tenant.FestivalDiscountPercent,
                 tenant.FestivalDiscountUntil,
                 tenant.FestivalDiscountUnlimited,
+                FoundingCapacity = festivalRow?.Capacity,
+                FoundingDiscountMonths = tenant.FestivalDiscountUnlimited ? null : festivalRow?.DiscountMonths,
             });
         }).RequireAuthorization().RequireRateLimiting("auth");
     }

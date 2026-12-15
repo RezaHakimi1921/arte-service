@@ -17,6 +17,50 @@ type PublicPackage = {
 type CompareRow = { id: string; title: string; freeValue: string; coreValue: string; fullValue: string };
 type PublicPricing = { supportPhone: string | null; packages: PublicPackage[]; comparison: CompareRow[] };
 type PublicInfo = { supportPhone?: string | null; bankCardNumber?: string | null; bankCardHolderName?: string | null };
+type FestivalPayload = {
+  active: boolean; capacity: number; remaining: number; freeMonths: number;
+  discountPercent: number; discountMonths: number | null; cardTitle: string | null; cardBody: string | null;
+};
+type FestivalView =
+  | { phase: "loading" }
+  | { phase: "off" }
+  | { phase: "ended" }
+  | { phase: "live"; data: FestivalPayload };
+
+function useFestival(): FestivalView {
+  const [view, setView] = useState<FestivalView>({ phase: "loading" });
+  useEffect(() => {
+    let gone = false;
+    fetch(`${API}/api/v1/public/festival`)
+      .then((r) => { if (!r.ok) throw new Error("bad"); return r.json(); })
+      .then((j: FestivalPayload) => {
+        if (gone) return;
+        if (!j.active) setView({ phase: "off" });
+        else if ((j.remaining ?? 0) <= 0) setView({ phase: "ended" });
+        else setView({ phase: "live", data: j });
+      })
+      .catch(() => { if (!gone) setView({ phase: "off" }); });
+    return () => { gone = true; };
+  }, []);
+  return view;
+}
+
+function festivalBody(d: FestivalPayload) {
+  if (d.cardBody) return d.cardBody;
+  if (d.discountMonths == null)
+    return `${faNum(d.freeMonths)} ماه رایگان با همه‌ی قابلیت‌ها؛ بعد از آن ${faNum(d.discountPercent)}٪ تخفیف روی اشتراک و افزونه‌ها، بدون تاریخ پایان.`;
+  return `${faNum(d.freeMonths)} ماه رایگان با همه‌ی قابلیت‌ها؛ بعد از آن تا ${faNum(d.discountMonths)} ماه، ${faNum(d.discountPercent)}٪ تخفیف روی اشتراک و افزونه‌ها.`;
+}
+
+function festivalTitle(d: FestivalPayload) {
+  return d.cardTitle || `${faNum(d.capacity)} نفر اول`;
+}
+
+function primaryCta(view: FestivalView) {
+  if (view.phase === "live") return "ثبت‌نام در جشنواره";
+  if (view.phase === "loading") return "ثبت‌نام";
+  return "شروع با ۱۵ پرونده رایگان";
+}
 
 function freeMonthsLabel(v: number | null) {
   if (v == null || v < 0.5) return null;
@@ -194,6 +238,8 @@ function App() {
   const [heroVisible, setHeroVisible] = useState(true);
   const [supportPhone, setSupportPhone] = useState<string | null>(null);
   const heroRef = useRef<HTMLElement>(null);
+  const festival = useFestival();
+  const live = festival.phase === "live" ? festival.data : null;
 
   useEffect(() => {
     fetch(`${API}/api/v1/public/info`).then((r) => r.json()).then((j: PublicInfo) => setSupportPhone(j.supportPhone || null)).catch(() => {});
@@ -215,13 +261,22 @@ function App() {
     const heroObserver = new IntersectionObserver(([entry]) => setHeroVisible(entry.isIntersecting), { threshold: 0.15 });
     if (heroRef.current) heroObserver.observe(heroRef.current);
     return () => { observer.disconnect(); heroObserver.disconnect(); };
-  }, []);
+  }, [festival.phase]);
 
   const closeMenu = () => setMenuOpen(false);
 
   return (
-    <div className="site-shell" dir="rtl">
+    <div className={`site-shell${live ? " has-festival" : ""}`} dir="rtl">
       <header className="site-header">
+        {live && (
+          <div className="festival-bar">
+            <div className="container">
+              <p>{faNum(live.capacity)} نفر اول: {faNum(live.freeMonths)} ماه رایگان + {faNum(live.discountPercent)}٪ تخفیف · {faNum(live.remaining)} جای باقی‌مانده</p>
+              <a className="festival-bar-long" href={signupUrl()}>ثبت‌نام در جشنواره</a>
+              <a className="festival-bar-short" href={signupUrl()}>ثبت‌نام</a>
+            </div>
+          </div>
+        )}
         <div className="container header-inner">
           <a className="brand-link" href="#top" aria-label="خانه آرته سرویس"><Logo /></a>
           <nav className={menuOpen ? "header-nav open" : "header-nav"} aria-label="ناوبری اصلی">
@@ -232,7 +287,7 @@ function App() {
           </nav>
           <div className="header-actions">
             <a className="login-link" href={SERVICE}>ورود</a>
-            <a className="button button-small" href={signupUrl()}>ثبت‌نام رایگان</a>
+            <a className="button button-small" href={signupUrl()}>{live ? "ثبت‌نام در جشنواره" : festival.phase === "loading" ? "ثبت‌نام" : "ثبت‌نام رایگان"}</a>
             <button className="menu-button" onClick={() => setMenuOpen((value) => !value)} aria-expanded={menuOpen} aria-label="باز کردن منو"><Icon name={menuOpen ? "chevron" : "menu"} /></button>
           </div>
         </div>
@@ -246,8 +301,20 @@ function App() {
               <div className="eyebrow reveal"><span><Icon name="spark" /></span>نرم‌افزار مدیریت تعمیرگاه</div>
               <h1>تعمیرگاه منظم</h1>
               <p className="hero-subtitle reveal">از پذیرش تا تحویل، هر وسیله، هر تومان و هر نظر مشتری در یک برنامه‌ی فارسی روی گوشی شما.</p>
+              {live && (
+                <article className="festival-card">
+                  <h2>{festivalTitle(live)}</h2>
+                  <p>{festivalBody(live)}</p>
+                  <p className="festival-remaining"><b className="font-num">{faNum(live.remaining)}</b> جای باقی‌مانده</p>
+                  <div className="festival-meter" role="progressbar" aria-valuemin={0} aria-valuemax={live.capacity} aria-valuenow={Math.max(0, live.capacity - live.remaining)} aria-label="ظرفیت پرشده">
+                    <span style={{ width: `${live.capacity > 0 ? Math.min(100, Math.round((live.capacity - live.remaining) / live.capacity * 100)) : 0}%` }} />
+                  </div>
+                  <a className="button" href={signupUrl()}>ثبت‌نام در جشنواره <Icon name="arrow" /></a>
+                </article>
+              )}
+              {festival.phase === "ended" && <p className="festival-ended">جشنواره تمام شد</p>}
               <div className="hero-actions reveal">
-                <a className="button" href={signupUrl()}>شروع با ۱۵ پرونده رایگان <Icon name="arrow" /></a>
+                <a className="button" href={signupUrl()}>{primaryCta(festival)} <Icon name="arrow" /></a>
                 <a className="button button-secondary" href="#journey">ببینید چطور کار می‌کند</a>
               </div>
               <div className="hero-proof reveal"><span><Icon name="check" />بدون نیاز به کارت بانکی</span><span><Icon name="check" />راه‌اندازی در چند دقیقه</span></div>
@@ -341,13 +408,16 @@ function App() {
           </div>
         </section>
 
-        <PricingSection />
+        <PricingSection festival={festival} />
 
         <section className="section faq-section" id="faq">
           <div className="container faq-layout">
             <FaqSupport />
             <div className="faq-list">
-              {faqs.map(([question, answer], index) => (
+              {(live
+                ? [[`جشنواره‌ی ${faNum(live.capacity)} نفر اول چیست؟`, `${festivalBody(live)} الآن ${faNum(live.remaining)} جای باقی‌مانده.`], ...faqs]
+                : faqs
+              ).map(([question, answer], index) => (
                 // The reveal class sits on a wrapper whose className never changes: React rewrites className when the
                 // item opens, which would wipe the "is-visible" class the observer added and hide the whole question.
                 <div className="reveal" key={question}>
@@ -366,7 +436,7 @@ function App() {
           <div className="container cta-card">
             <div className="cta-pattern" />
             <Mechanic className="cta-mechanic" />
-            <CtaSignup />
+            <CtaSignup festival={festival} />
           </div>
         </section>
       </main>
@@ -391,7 +461,7 @@ function App() {
         <div className="container copyright"><span>© ۱۴۰۵ آرته پرشیا؛ همه حقوق محفوظ است.</span><span>ساخته‌شده با دقت در ایران</span></div>
       </footer>
 
-      <a className={`mobile-sticky-cta ${heroVisible ? "hidden" : ""}`} href={signupUrl()}>شروع با ۱۵ پرونده رایگان <Icon name="arrow" /></a>
+      <a className={`mobile-sticky-cta ${heroVisible ? "hidden" : ""}`} href={signupUrl()}>{primaryCta(festival)} <Icon name="arrow" /></a>
     </div>
   );
 }
@@ -406,7 +476,7 @@ function savingVsMonthly(packages: PublicPackage[], months: number, key: string)
   return Math.round((1 - monthly / one.finalPriceRials) * 100);
 }
 
-function PricingSection() {
+function PricingSection({ festival }: { festival: FestivalView }) {
   const [months, setMonths] = useState(12);
   const [data, setData] = useState<PublicPricing | null>(null);
   const [failed, setFailed] = useState(false);
@@ -435,7 +505,9 @@ function PricingSection() {
       <div className="container">
         <SectionHeading
           eyebrow="قیمت شفاف"
-          title="۱۵ پرونده رایگان؛ بعد، انتخاب با شما"
+          title={festival.phase === "live"
+            ? `${faNum(festival.data.freeMonths)} ماه رایگان برای ${faNum(festival.data.capacity)} نفر اول؛ بعد، انتخاب با شما`
+            : festival.phase === "loading" ? "انتخاب با شما" : "۱۵ پرونده رایگان؛ بعد، انتخاب با شما"}
           text="مدت را بزنید، قیمت پایه و کامل همان لحظه عوض می‌شود. هر شعبه جدا حساب می‌شود."
         />
 
@@ -459,10 +531,12 @@ function PricingSection() {
         <div className="pricing-columns">
           <article className="price-card reveal">
             <h3>رایگان</h3>
-            <p className="price-desc">برای شروع کار تعمیرگاه، بدون تاریخ پایان دوره.</p>
+            <p className="price-desc">{festival.phase === "live"
+              ? `${faNum(festival.data.freeMonths)} ماه با همه‌ی قابلیت‌ها؛ بعد، تخفیف جشنواره.`
+              : "برای شروع کار تعمیرگاه، بدون تاریخ پایان دوره."}</p>
             <div className="price-hero">
               <strong className="font-num">۰</strong>
-              <span>تومان<br /><small>تا {faNum(15)} پرونده</small></span>
+              <span>تومان<br /><small>{festival.phase === "live" ? `${faNum(festival.data.freeMonths)} ماه، همه‌ی قابلیت‌ها` : festival.phase === "loading" ? "…" : `تا ${faNum(15)} پرونده`}</small></span>
             </div>
             <a className="button" href={signupUrl()}>شروع کنید</a>
           </article>
@@ -509,7 +583,7 @@ function PricingSection() {
                   {data.comparison.map((r) => (
                     <tr key={r.id}>
                       <th scope="row">{r.title}</th>
-                      <td>{compareCell(r.freeValue)}</td>
+                      <td>{compareCell(festival.phase === "live" && r.freeValue.includes("پرونده") ? `${faNum(festival.data.freeMonths)} ماه` : r.freeValue)}</td>
                       <td>{compareCell(r.coreValue)}</td>
                       <td>{compareCell(r.fullValue)}</td>
                     </tr>
@@ -588,7 +662,7 @@ function FaqSupport() {
   );
 }
 
-function CtaSignup() {
+function CtaSignup({ festival }: { festival: FestivalView }) {
   const [mobile, setMobile] = useState("");
   const [phone, setPhone] = useState<string | null>(null);
   useEffect(() => {
@@ -604,14 +678,18 @@ function CtaSignup() {
     <div className="cta-copy">
       <span>وقت شروع است</span>
       <h2>امروز اولین وسیله را پذیرش کنید.</h2>
-      <p>{faNum(15)} پرونده رایگان، بدون کارت بانکی؛ کمتر از چند دقیقه تا یک تعمیرگاه منظم‌تر فاصله دارید.</p>
+      <p>{festival.phase === "live"
+        ? `${faNum(festival.data.freeMonths)} ماه رایگان با همه‌ی قابلیت‌ها، بدون کارت بانکی؛ کمتر از چند دقیقه تا یک تعمیرگاه منظم‌تر فاصله دارید.`
+        : festival.phase === "loading"
+          ? "بدون کارت بانکی؛ کمتر از چند دقیقه تا یک تعمیرگاه منظم‌تر فاصله دارید."
+          : `${faNum(15)} پرونده رایگان، بدون کارت بانکی؛ کمتر از چند دقیقه تا یک تعمیرگاه منظم‌تر فاصله دارید.`}</p>
       <form onSubmit={submit}>
         <label>
           <span>شماره موبایل</span>
           <input type="tel" inputMode="numeric" maxLength={11} placeholder="09121234567" aria-label="شماره موبایل" dir="ltr"
             value={mobile} onChange={(e) => setMobile(e.target.value.replace(/\D/g, "").slice(0, 11))} />
         </label>
-        <button className="button" type="submit">ثبت‌نام رایگان <Icon name="arrow" /></button>
+        <button className="button" type="submit">{primaryCta(festival)} <Icon name="arrow" /></button>
       </form>
       {support && <a className="support-link" href={`tel:${support}`}>تماس با پشتیبانی: <b dir="ltr">{support}</b></a>}
     </div>

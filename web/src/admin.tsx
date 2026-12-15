@@ -1528,6 +1528,7 @@ function AdminFestival({ onBack }: { onBack: () => void }) {
   const [busy, setBusy] = useState(false);
   const [releasing, setReleasing] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   function apply(r: FestivalAdmin) {
     setRow(r);
@@ -1543,7 +1544,7 @@ function AdminFestival({ onBack }: { onBack: () => void }) {
   }
 
   useEffect(() => {
-    api<FestivalAdmin>("/api/v1/admin/festival").then(apply).catch(() => setRow(null));
+    api<FestivalAdmin>("/api/v1/admin/festival").then(apply).catch(() => { setRow(null); setLoadFailed(true); });
   }, []);
 
   async function save(e: FormEvent) {
@@ -1591,7 +1592,7 @@ function AdminFestival({ onBack }: { onBack: () => void }) {
 
   return (
     <AdminPage title="جشنواره" back="فهرست" onBack={onBack}>
-      {!row ? <Skeleton /> : (
+      {loadFailed && !row ? <p className="error" role="alert">تنظیمات جشنواره بار نشد.</p> : !row ? <Skeleton /> : (
         <>
           <p className="muted small">تا وقتی خاموش است کسی هدیه نمی‌گیرد. شعبه‌های قبلی و شعبه‌ای که اینجا می‌سازید سهم ندارند. تغییر این صفحه روی برنده‌های قبلی اثر نمی‌گذارد.</p>
           <p className="card"><strong className="font-num">{formatNumber(row.remaining)}</strong> جای باقی‌مانده از {formatNumber(row.capacity)} · {formatNumber(row.used)} سهم گرفته‌اند</p>

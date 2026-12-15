@@ -13,7 +13,7 @@ import { Intro } from "./mechanic";
 import { NotificationBell } from "./survey";
 import { SmsCreditAlarm } from "./smsQueue";
 import { Tour, type TourStep } from "./tour";
-import { AuthLayout, Login, SignupView, TrialWelcome, type SignupChannel } from "./login";
+import { AuthLayout, Login, SignupView, TrialWelcome, type FoundingWelcome, type SignupChannel } from "./login";
 import { TrackPage } from "./track";
 import { BranchBlocked, LicenseBanner, LicensePage, type LicenseStatus } from "./license";
 import { AdminPanel } from "./admin";
@@ -226,14 +226,19 @@ async function openModeSession(): Promise<Session | null> {
  * businesses picks one, or registers another.
  */
 function ChooseBusiness({ session, onDone }: { session: Session; onDone: (s: Session) => void }) {
-  const [welcome, setWelcome] = useState<{ session: Session; freeCases: number } | null>(null);
+  const [welcome, setWelcome] = useState<{ session: Session; freeCases: number; founding: FoundingWelcome | null } | null>(null);
   const adding = session.memberships.length === 0;
 
   const select = (tenantId: string) => api<Session>("/api/v1/auth/select-tenant", { body: { tenantId } });
 
   async function create(ownerName: string, shopName: string, serviceKeys: string[], channel: SignupChannel) {
     const params = new URLSearchParams(location.search);
-    const t = await api<{ id: string; trialCaseLimit: number }>("/api/v1/tenants", {
+    const t = await api<{
+      id: string; trialCaseLimit: number; founding?: boolean;
+      foundingCapacity?: number | null; festivalFreeMonths?: number | null;
+      festivalDiscountPercent?: number | null; foundingDiscountMonths?: number | null;
+      festivalDiscountUntil?: string | null; festivalDiscountUnlimited?: boolean;
+    }>("/api/v1/tenants", {
       body: {
         ownerName,
         name: shopName || undefined,
@@ -246,11 +251,21 @@ function ChooseBusiness({ session, onDone }: { session: Session; onDone: (s: Ses
         referrerHost: params.get("ref") || undefined,
       },
     });
-    setWelcome({ session: await select(t.id), freeCases: t.trialCaseLimit });
+    const founding = t.founding && t.foundingCapacity && t.festivalFreeMonths
+      ? {
+          capacity: t.foundingCapacity,
+          freeMonths: t.festivalFreeMonths,
+          discountPercent: t.festivalDiscountPercent ?? 0,
+          discountMonths: t.festivalDiscountUnlimited ? null : t.foundingDiscountMonths ?? null,
+          until: t.festivalDiscountUntil ?? null,
+          unlimited: !!t.festivalDiscountUnlimited,
+        }
+      : null;
+    setWelcome({ session: await select(t.id), freeCases: t.trialCaseLimit, founding });
     return t.trialCaseLimit;
   }
 
-  if (welcome) return <TrialWelcome freeCases={welcome.freeCases} onContinue={() => onDone(welcome.session)} />;
+  if (welcome) return <TrialWelcome freeCases={welcome.freeCases} founding={welcome.founding} onContinue={() => onDone(welcome.session)} />;
   if (adding) return <SignupView onCreate={create} />;
   return (
     <AuthLayout>
