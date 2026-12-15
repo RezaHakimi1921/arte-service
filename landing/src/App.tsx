@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 
 const SERVICE = "https://service.artepersia.com";
 const API = import.meta.env.VITE_API_BASE ?? SERVICE;
+const ENAMAD_ID = (import.meta.env.VITE_ENAMAD_ID as string | undefined)?.trim() || "";
+const ENAMAD_CODE = (import.meta.env.VITE_ENAMAD_CODE as string | undefined)?.trim() || "";
 const MONTHS = [1, 3, 6, 9, 12] as const;
 const CORE_KEY = "core";
 const FULL_KEY = "core+media_survey";
@@ -185,6 +187,7 @@ function App() {
 
   useEffect(() => {
     const reveals = document.querySelectorAll(".reveal");
+    // rootMargin so tall blocks (CTA) light up before the whole card is on screen — avoids a blank gap under pricing.
     const observer = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
         if (entry.isIntersecting) {
@@ -192,7 +195,7 @@ function App() {
           observer.unobserve(entry.target);
         }
       });
-    }, { threshold: 0.14 });
+    }, { threshold: 0.02, rootMargin: "0px 0px -8% 0px" });
     reveals.forEach((element) => observer.observe(element));
 
     const heroObserver = new IntersectionObserver(([entry]) => setHeroVisible(entry.isIntersecting), { threshold: 0.15 });
@@ -345,7 +348,8 @@ function App() {
         </section>
 
         <section className="final-cta">
-          <div className="container cta-card reveal">
+          {/* No reveal on the tall CTA: opacity:0 + large min-height left a blank white band under pricing. */}
+          <div className="container cta-card">
             <div className="cta-pattern" />
             <Mechanic className="cta-mechanic" />
             <CtaSignup />
@@ -353,21 +357,22 @@ function App() {
         </section>
       </main>
 
-      <section className="section" id="privacy">
-        <div className="container">
-          <div className="section-heading">
-            <span>حریم خصوصی</span>
-            <h2>رفتار کار با برنامه ثبت می‌شود</h2>
-            <p>برای بهتر شدن آرته، می‌بینیم کدام صفحه باز شده و یک کار مثل پذیرش تا کجا پیش رفته است. نام، شماره موبایل، پلاک، مبلغ و متنی که می‌نویسید در این ثبت نمی‌آید. این داده فقط برای مدیریت پلتفرم است.</p>
-          </div>
-        </div>
-      </section>
-
       <footer>
         <div className="container footer-grid">
           <div><Logo /><p>تعمیرگاه منظم</p></div>
           <nav aria-label="پیوندهای پاورقی"><a href="#features">قابلیت‌ها</a><a href="#pricing">قیمت</a><a href="#faq">سؤال‌های پرتکرار</a></nav>
-          <nav aria-label="قوانین"><a href="#">قوانین استفاده</a><a href="#privacy">حریم خصوصی</a>{supportPhone && <a href={`tel:${supportPhone}`}>تماس با ما</a>}</nav>
+          <nav aria-label="قوانین"><a href="#">قوانین استفاده</a>{supportPhone && <a href={`tel:${supportPhone}`}>تماس با ما</a>}</nav>
+          {ENAMAD_ID && ENAMAD_CODE && (
+            <a
+              className="enamad-seal"
+              referrerPolicy="origin"
+              target="_blank"
+              rel="noopener noreferrer"
+              href={`https://trustseal.enamad.ir/?id=${ENAMAD_ID}&Code=${ENAMAD_CODE}`}
+            >
+              <img src="/enamad.jpg" alt="نماد اعتماد الکترونیکی" width="125" height="136" />
+            </a>
+          )}
         </div>
         <div className="container copyright"><span>© ۱۴۰۵ آرته پرشیا؛ همه حقوق محفوظ است.</span><span>ساخته‌شده با دقت در ایران</span></div>
       </footer>
