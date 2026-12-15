@@ -288,7 +288,11 @@ public sealed class CaseServiceTests(ArteApiFactory api)
         var (owner, tenantId) = await api.NewBusinessAsync();
         var mobile = ArteApiFactory.NewMobile();
         var techMemId = (await Json(await owner.PostAsJsonAsync("/api/v1/staff", new { mobile, role = "technician" }))).GetProperty("id").GetGuid();
-        var (caseId, _) = await OpenCase(owner, ["روغن", "ترمز"]);
+        var (caseId, detail) = await OpenCase(owner, ["روغن", "ترمز"]);
+        var oil = ServiceId(detail, "روغن");
+        // Tech must see the case (active service assignment) so the gate is 403, not 404.
+        (await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{oil}/assign", new { membershipIds = new[] { techMemId } }))
+            .EnsureSuccessStatusCode();
 
         var (techClient, _) = await api.LoginAsync(mobile);
         await ArteApiFactory.SelectAsync(techClient, tenantId);
