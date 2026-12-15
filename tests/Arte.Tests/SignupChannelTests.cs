@@ -115,6 +115,20 @@ public sealed class SignupChannelTests(ArteApiFactory api)
     }
 
     [Fact]
+    public async Task Signup_without_acquisition_is_rejected()
+    {
+        var (client, _) = await api.LoginAsync(ArteApiFactory.NewMobile());
+        var res = await client.PostAsJsonAsync("/api/v1/tenants", new
+        {
+            ownerName = "بدون کانال",
+            serviceKeys = new[] { "moto.periodic" },
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        var body = await res.Content.ReadAsStringAsync();
+        Assert.Contains("acquisitionSource", body);
+    }
+
+    [Fact]
     public void SignupChannel_clips_referrer_to_host()
     {
         Assert.Equal("www.google.com", SignupChannel.ReferrerHost("https://www.google.com/search?q=arte"));
