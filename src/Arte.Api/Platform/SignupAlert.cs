@@ -5,8 +5,8 @@ using Arte.Core.Tenancy;
 namespace Arte.Api.Platform;
 
 /// <summary>
-/// Tells the head office that a branch signed up. Sent from the central panel (no branch wallet),
-/// only between 08:00 and 23:00 Tehran. A failure never fails the signup.
+/// Legacy per-signup Arte-owner alert. Replaced by <see cref="SignupDigestJob"/> (doc 62 §3).
+/// Kept for reference; call sites should not use this at provision time.
 /// </summary>
 public static class SignupAlert
 {

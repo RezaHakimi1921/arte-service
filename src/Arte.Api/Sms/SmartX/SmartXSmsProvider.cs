@@ -49,16 +49,26 @@ public sealed class SmartXSmsProvider(
             if (!access.CanSendSms) return new SmsSendResult(false, null, SkippedLicense);
         }
 
-        // 1) The text.
-        var text = SmsTemplates.DefaultFor(request.MessageKey);
-        if (request.TenantId is { } tid)
+        // 1) The text. Digest may pass a finished body in Extra["_body"].
+        string body;
+        if (request.Extra?.TryGetValue("_body", out var rawBody) == true && !string.IsNullOrWhiteSpace(rawBody))
         {
-            var approved = await templates.ApprovedTextAsync(tid, request.MessageKey, ct);
-            if (approved is not null) text = approved;
-            else if (o.RequireApprovedTemplate) return new SmsSendResult(false, null, NotApproved);
+            body = rawBody.Trim();
         }
-        if (text.Length == 0) return new SmsSendResult(false, null, "unknown_message_key");
-        var body = SmsTags.Fill(text, SmsTemplateService.Values(request.MessageKey, request.Tokens, request.Extra, o.LinkBase)).Trim();
+        else
+        {
+            var text = request.MessageKey == MessageKeys.SignupWelcome
+                ? await Arte.Api.Platform.PlatformSmsTextService.ResolveAsync(db, request.MessageKey, ct)
+                : SmsTemplates.DefaultFor(request.MessageKey);
+            if (request.TenantId is { } tid)
+            {
+                var approved = await templates.ApprovedTextAsync(tid, request.MessageKey, ct);
+                if (approved is not null) text = approved;
+                else if (o.RequireApprovedTemplate) return new SmsSendResult(false, null, NotApproved);
+            }
+            if (text.Length == 0) return new SmsSendResult(false, null, "unknown_message_key");
+            body = SmsTags.Fill(text, SmsTemplateService.Values(request.MessageKey, request.Tokens, request.Extra, o.LinkBase)).Trim();
+        }
 
         // 2) Arte's own window; the login code goes out at any hour.
         if (!InSendingHours(clock.UtcNow, o.SendFromHour, o.SendUntilHour))

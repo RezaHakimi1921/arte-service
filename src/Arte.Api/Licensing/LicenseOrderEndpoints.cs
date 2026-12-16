@@ -13,7 +13,7 @@ public static class LicenseOrderEndpoints
 {
     public sealed record ReviewInput(string? Reason);
     public sealed record RemoveFeatureInput(string? Feature, string? Reason);
-    public sealed record BillingInput(string? SupportPhone, string? BankCardNumber, string? BankCardHolderName, bool? SignupAlertEnabled, string[]? SignupAlertMobiles);
+    public sealed record BillingInput(string? SupportPhone, string? BankCardNumber, string? BankCardHolderName, bool? SignupAlertEnabled, string[]? SignupAlertMobiles, int? SignupDigestMinutes);
 
     public static void MapLicenseOrders(this IEndpointRouteBuilder app)
     {
@@ -374,6 +374,7 @@ public static class LicenseOrderEndpoints
             row.BankCardHolderName,
             row.SignupAlertEnabled,
             row.SignupAlertMobiles,
+            row.SignupDigestMinutes,
             FallbackSupportPhone = config["Platform:SupportPhone"],
         });
     }
@@ -395,6 +396,8 @@ public static class LicenseOrderEndpoints
             if (!mobiles.Contains(mobile)) mobiles.Add(mobile);
         }
         if (mobiles.Count > 8) errors["signupAlertMobiles"] = ["حداکثر ۸ گیرنده."];
+        if (req.SignupDigestMinutes is { } dig && dig is < 5 or > 240)
+            errors["signupDigestMinutes"] = ["فاصلهٔ خلاصهٔ ثبت‌نام باید بین ۵ تا ۲۴۰ دقیقه باشد."];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
 
         var row = await PlatformSettingsRead.RowAsync(db, ct);
@@ -403,6 +406,7 @@ public static class LicenseOrderEndpoints
         if (req.BankCardHolderName is not null) row.BankCardHolderName = holder;
         if (req.SignupAlertEnabled is { } on) row.SignupAlertEnabled = on;
         if (req.SignupAlertMobiles is not null) row.SignupAlertMobiles = mobiles.ToArray();
+        if (req.SignupDigestMinutes is { } minutes) row.SignupDigestMinutes = minutes;
         row.UpdatedAt = clock.UtcNow;
         await db.SaveChangesAsync(ct);
         return Results.NoContent();

@@ -101,6 +101,9 @@ if (config.GetValue("Analytics:JobEnabled", true))
 builder.Services.AddSingleton<Arte.Api.Usage.BackupFreshnessJob>();
 if (config.GetValue("Backup:FreshnessEnabled", true))
     builder.Services.AddHostedService(sp => sp.GetRequiredService<Arte.Api.Usage.BackupFreshnessJob>());
+builder.Services.AddSingleton<Arte.Api.Platform.SignupDigestJob>();
+if (config.GetValue("Signup:DigestEnabled", true))
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<Arte.Api.Platform.SignupDigestJob>());
 var smartxKeys = smsOptions.SmartXKeyList().ToHashSet();
 var smartxEnabled = smsOptions.SmartXAll || smartxKeys.Count > 0;
 if (smsOptions.Provider == "iranpayamak")

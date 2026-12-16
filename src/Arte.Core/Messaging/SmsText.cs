@@ -75,17 +75,29 @@ public static class SmsTemplates
     /// <summary>CustomerName carries the last-success time (Tehran) or «نامشخص».</summary>
     public const string BackupStaleDefault = "آرته سرویس\nبک‌آپ کهنه یا ناموفق است.\nآخرین موفقیت: {{CustomerName}}";
 
+    /// <summary>Welcome to the new shop owner (doc 62 §3.3). Editable via PlatformSmsText.</summary>
+    public const string SignupWelcomeDefault =
+        "آرته سرویس\n{{CustomerName}} عزیز، به آرته خوش آمدید.\nورود: service.artepersia.com";
+
+    /// <summary>Digest multi-signup line goes in CustomerName; shop token unused.</summary>
+    public const string SignupDigestSummaryDefault = "آرته سرویس\n{{CustomerName}}";
+
     public static Definition? Find(string key) => Branch.FirstOrDefault(d => d.Key == key);
+
+    public static bool IsPlatformEditable(string key) => key == MessageKeys.SignupWelcome;
 
     public static string DefaultFor(string key) =>
         key == MessageKeys.AuthOtp ? OtpDefault
         : key == MessageKeys.SignupAlert ? SignupAlertDefault
+        : key == MessageKeys.SignupWelcome ? SignupWelcomeDefault
         : key == MessageKeys.BackupStale ? BackupStaleDefault
         : Find(key)?.Default ?? "";
 
     /// <summary>Persian error for a text the admin cannot save, or null when it is fine.</summary>
     public static string? Validate(string key, string text)
     {
+        if (IsPlatformEditable(key))
+            return ValidatePlatform(key, text);
         var def = Find(key);
         if (def is null) return "این نوع پیام قابل تنظیم نیست.";
         if (string.IsNullOrWhiteSpace(text)) return "متن پیامک خالی است.";
@@ -93,6 +105,17 @@ public static class SmsTemplates
         var unknown = SmsTags.Used(text).Where(t => !SmsTags.Titles.ContainsKey(t) || t == SmsTags.Code).ToList();
         if (unknown.Count > 0) return $"تگ ناشناخته: {string.Join("، ", unknown.Select(t => "{{" + t + "}}"))}";
         if (def.NeedsLink && !SmsTags.Used(text).Contains(SmsTags.CustomerLink)) return "این پیام باید {{CustomerLink}} را داشته باشد.";
+        return null;
+    }
+
+    /// <summary>Same length/tag rules as branch templates; only <see cref="MessageKeys.SignupWelcome"/> for now.</summary>
+    public static string? ValidatePlatform(string key, string text)
+    {
+        if (!IsPlatformEditable(key)) return "این نوع پیام قابل تنظیم نیست.";
+        if (string.IsNullOrWhiteSpace(text)) return "متن پیامک خالی است.";
+        if (text.Length > MaxLength) return $"متن پیامک از {MaxLength} نویسه بلندتر است.";
+        var unknown = SmsTags.Used(text).Where(t => !SmsTags.Titles.ContainsKey(t) || t == SmsTags.Code).ToList();
+        if (unknown.Count > 0) return $"تگ ناشناخته: {string.Join("، ", unknown.Select(t => "{{" + t + "}}"))}";
         return null;
     }
 }

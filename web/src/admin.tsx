@@ -1438,6 +1438,11 @@ function AdminLicenseOrders({ onBack, onOpen }: { onBack: () => void; onOpen: (i
 type BillingSettings = {
   supportPhone: string; bankCardNumber: string; bankCardHolderName: string;
   signupAlertEnabled: boolean; signupAlertMobiles: string[];
+  signupDigestMinutes: number;
+};
+
+type PlatformSmsTextRow = {
+  key: string; text: string; defaultText: string; isCustom: boolean; maxLength: number;
 };
 
 function AdminPlatformSettings({ onBack }: { onBack: () => void }) {
@@ -1448,7 +1453,12 @@ function AdminPlatformSettings({ onBack }: { onBack: () => void }) {
   const [holder, setHolder] = useState("");
   const [alertOn, setAlertOn] = useState(false);
   const [mobiles, setMobiles] = useState("");
+  const [digestMinutes, setDigestMinutes] = useState("30");
+  const [welcome, setWelcome] = useState<PlatformSmsTextRow | null>(null);
+  const [welcomeText, setWelcomeText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [welcomeBusy, setWelcomeBusy] = useState(false);
+
   useEffect(() => {
     api<BillingSettings>("/api/v1/admin/billing-settings").then((r) => {
       setRow(r);
@@ -1457,7 +1467,12 @@ function AdminPlatformSettings({ onBack }: { onBack: () => void }) {
       setHolder(r.bankCardHolderName ?? "");
       setAlertOn(r.signupAlertEnabled);
       setMobiles((r.signupAlertMobiles ?? []).join("\n"));
+      setDigestMinutes(String(r.signupDigestMinutes ?? 30));
     }).catch(() => setRow(null));
+    api<PlatformSmsTextRow>("/api/v1/admin/sms/platform-texts/signup.welcome").then((r) => {
+      setWelcome(r);
+      setWelcomeText(r.text);
+    }).catch(() => setWelcome(null));
   }, []);
 
   async function save(e: FormEvent) {
@@ -1472,6 +1487,7 @@ function AdminPlatformSettings({ onBack }: { onBack: () => void }) {
           bankCardHolderName: holder,
           signupAlertEnabled: alertOn,
           signupAlertMobiles: mobiles.split(/[\s,،]+/).map((s) => s.trim()).filter(Boolean),
+          signupDigestMinutes: Number(toLatinDigits(digestMinutes).replace(/\D/g, "") || "30"),
         },
       });
       notify("تنظیمات ذخیره شد");
@@ -1479,28 +1495,84 @@ function AdminPlatformSettings({ onBack }: { onBack: () => void }) {
     finally { setBusy(false); }
   }
 
+  async function saveWelcome(e: FormEvent) {
+    e.preventDefault();
+    setWelcomeBusy(true);
+    try {
+      await api("/api/v1/admin/sms/platform-texts/signup.welcome", {
+        method: "PUT",
+        body: { text: welcomeText },
+      });
+      const r = await api<PlatformSmsTextRow>("/api/v1/admin/sms/platform-texts/signup.welcome");
+      setWelcome(r);
+      setWelcomeText(r.text);
+      notify("متن خوش‌آمد ذخیره شد");
+    } catch (err) { notify(err instanceof ApiError ? err.message : "ذخیره نشد", "error"); }
+    finally { setWelcomeBusy(false); }
+  }
+
+  async function resetWelcome() {
+    setWelcomeBusy(true);
+    try {
+      await api("/api/v1/admin/sms/platform-texts/signup.welcome/reset", { method: "POST", body: {} });
+      const r = await api<PlatformSmsTextRow>("/api/v1/admin/sms/platform-texts/signup.welcome");
+      setWelcome(r);
+      setWelcomeText(r.text);
+      notify("متن پیش‌فرض برگردانده شد");
+    } catch (err) { notify(err instanceof ApiError ? err.message : "برنگشت", "error"); }
+    finally { setWelcomeBusy(false); }
+  }
+
   return (
     <AdminPage title="تنظیمات پلتفرم" back="فهرست" onBack={onBack}>
       {!row ? <Skeleton /> : (
-        <form className="plain-form" onSubmit={save}>
-          <Field label="شماره پشتیبانی">
-            <MobileInput value={phone} onChange={setPhone} />
-          </Field>
-          <Field label="شماره کارت">
-            <input dir="ltr" inputMode="numeric" value={card} maxLength={16} onChange={(e) => setCard(toLatinDigits(e.target.value).replace(/\D/g, "").slice(0, 16))} />
-          </Field>
-          <Field label="نام صاحب کارت">
-            <input value={holder} maxLength={80} onChange={(e) => setHolder(e.target.value)} />
-          </Field>
-          <label className="check">
-            <input type="checkbox" checked={alertOn} onChange={(e) => setAlertOn(e.target.checked)} />
-            <span>پیامک هشدار ثبت‌نام جدید (از پنل مرکزی، ساعت ۸ تا ۲۳)</span>
-          </label>
-          <Field label="گیرنده‌های هشدار">
-            <textarea value={mobiles} rows={3} onChange={(e) => setMobiles(e.target.value)} placeholder="هر شماره در یک خط" />
-          </Field>
-          <button className="primary block" disabled={busy} aria-busy={busy}>{busy ? "در حال ذخیره…" : "ذخیره"}</button>
-        </form>
+        <>
+          <form className="plain-form" onSubmit={save}>
+            <Field label="شماره پشتیبانی">
+              <MobileInput value={phone} onChange={setPhone} />
+            </Field>
+            <Field label="شماره کارت">
+              <input dir="ltr" inputMode="numeric" value={card} maxLength={16} onChange={(e) => setCard(toLatinDigits(e.target.value).replace(/\D/g, "").slice(0, 16))} />
+            </Field>
+            <Field label="نام صاحب کارت">
+              <input value={holder} maxLength={80} onChange={(e) => setHolder(e.target.value)} />
+            </Field>
+            <label className="check">
+              <input type="checkbox" checked={alertOn} onChange={(e) => setAlertOn(e.target.checked)} />
+              <span>پیامک خلاصهٔ ثبت‌نام (از پنل مرکزی، ساعت ۸ تا ۲۳)</span>
+            </label>
+            <Field label="گیرنده‌های هشدار ثبت‌نام و بک‌آپ">
+              <textarea value={mobiles} rows={3} onChange={(e) => setMobiles(e.target.value)} placeholder="هر شماره در یک خط" />
+            </Field>
+            <Field label="فاصلهٔ خلاصهٔ ثبت‌نام (دقیقه)">
+              <input dir="ltr" inputMode="numeric" value={digestMinutes} maxLength={3}
+                onChange={(e) => setDigestMinutes(toLatinDigits(e.target.value).replace(/\D/g, "").slice(0, 3))} />
+            </Field>
+            <button className="primary block" disabled={busy} aria-busy={busy}>{busy ? "در حال ذخیره…" : "ذخیره"}</button>
+          </form>
+
+          {welcome && (
+            <form className="plain-form" style={{ marginTop: "var(--sp-6)" }} onSubmit={saveWelcome}>
+              <h3>متن پیامک خوش‌آمد ثبت‌نام</h3>
+              <p className="muted small">
+                به مالک شعبه بعد از ثبت‌نام فرستاده می‌شود. تگ مجاز: {"{{CustomerName}}"} و {"{{WorkshopName}}"}.
+              </p>
+              <Field label="متن">
+                <textarea value={welcomeText} rows={5} maxLength={welcome.maxLength}
+                  onChange={(e) => setWelcomeText(e.target.value)} />
+              </Field>
+              <div className="row-actions" style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+                <button className="primary" disabled={welcomeBusy} aria-busy={welcomeBusy}>
+                  {welcomeBusy ? "در حال ذخیره…" : "ذخیرهٔ متن"}
+                </button>
+                <button type="button" className="ghost" disabled={welcomeBusy || !welcome.isCustom} aria-busy={welcomeBusy}
+                  onClick={() => void resetWelcome()}>
+                  برگرداندن به پیش‌فرض
+                </button>
+              </div>
+            </form>
+          )}
+        </>
       )}
     </AdminPage>
   );

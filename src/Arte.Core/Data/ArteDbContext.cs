@@ -46,6 +46,7 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
     public DbSet<LicenseOrder> LicenseOrders => Set<LicenseOrder>();
     public DbSet<FestivalSettings> FestivalSettings => Set<FestivalSettings>();
     public DbSet<PlatformSettings> PlatformSettings => Set<PlatformSettings>();
+    public DbSet<PlatformSmsText> PlatformSmsTexts => Set<PlatformSmsText>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<Asset> Assets => Set<Asset>();
@@ -349,6 +350,13 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
             e.Property(x => x.SupportPhone).HasMaxLength(20);
             e.Property(x => x.BankCardNumber).HasMaxLength(24);
             e.Property(x => x.BankCardHolderName).HasMaxLength(80);
+            e.Property(x => x.SignupDigestMinutes).HasDefaultValue(30);
+        });
+        b.Entity<PlatformSmsText>(e =>
+        {
+            e.HasKey(x => x.Key);
+            e.Property(x => x.Key).HasMaxLength(64);
+            e.Property(x => x.Text).HasMaxLength(400);
         });
         b.Entity<Tenant>().Property(x => x.IsActive).HasDefaultValue(true);
         b.Entity<Organization>(e =>

@@ -15,13 +15,25 @@ public sealed class FakeSmsProvider(ILogger<FakeSmsProvider> logger) : ISmsProvi
     /// <summary>Every message key sent per mobile, in order, read by tests.</summary>
     public ConcurrentDictionary<string, ConcurrentQueue<string>> Keys { get; } = new();
 
+    /// <summary>Optional finished bodies (Extra["_body"]) per mobile, in order.</summary>
+    public ConcurrentDictionary<string, ConcurrentQueue<string>> Bodies { get; } = new();
+
     public Task<SmsSendResult> SendTemplateAsync(string mobile, string messageKey,
-        IReadOnlyDictionary<string, string> tokens, CancellationToken ct)
+        IReadOnlyDictionary<string, string> tokens, CancellationToken ct) =>
+        SendAsync(new SmsRequest(mobile, messageKey, tokens), ct);
+
+    public Task<SmsSendResult> SendAsync(SmsRequest request, CancellationToken ct)
     {
-        Sent[mobile] = tokens;
-        Keys.GetOrAdd(mobile, _ => new ConcurrentQueue<string>()).Enqueue(messageKey);
+        Sent[request.Mobile] = request.Tokens;
+        Keys.GetOrAdd(request.Mobile, _ => new ConcurrentQueue<string>()).Enqueue(request.MessageKey);
+        string? body = null;
+        if (request.Extra?.TryGetValue("_body", out var raw) == true && !string.IsNullOrWhiteSpace(raw))
+        {
+            body = raw.Trim();
+            Bodies.GetOrAdd(request.Mobile, _ => new ConcurrentQueue<string>()).Enqueue(body);
+        }
         logger.LogWarning("FAKE SMS {MessageKey} to {Mobile}: {Tokens}",
-            messageKey, Mobile.Mask(mobile), string.Join(", ", tokens.Select(t => $"{t.Key}={t.Value}")));
-        return Task.FromResult(new SmsSendResult(true, Guid.NewGuid().ToString("N"), null));
+            request.MessageKey, Mobile.Mask(request.Mobile), string.Join(", ", request.Tokens.Select(t => $"{t.Key}={t.Value}")));
+        return Task.FromResult(new SmsSendResult(true, Guid.NewGuid().ToString("N"), null, Body: body, Provider: Name));
     }
 }

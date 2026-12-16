@@ -55,6 +55,8 @@ public static class MessageKeys
     public const string SurveyRequest = "survey.request";
     /// <summary>Central-panel alert when a branch signs up. Not a branch template; Arte pays for it.</summary>
     public const string SignupAlert = "signup.alert";
+    /// <summary>Welcome SMS to the owner after self sign-up. Arte pays; text editable in platform admin.</summary>
+    public const string SignupWelcome = "signup.welcome";
     /// <summary>Central-panel alert when daily backup is missing or older than 36h. Same recipients as signup.alert.</summary>
     public const string BackupStale = "backup.stale";
 }

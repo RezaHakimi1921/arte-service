@@ -255,9 +255,8 @@ public sealed class LicenseEntitlementTests(ArteApiFactory api)
 
             var (owner, tenantId) = await api.NewBusinessAsync();
             Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync("/api/v1/me")).StatusCode);
-            var tehranHour = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(3.5)).Hour;
-            var inside = tehranHour is >= 8 and < 23;
-            Assert.Equal(inside, api.Sms.Keys.TryGetValue(alertMobile, out var keys) && keys.Contains(MessageKeys.SignupAlert));
+            // Doc 62: instant Arte-owner alert removed; digest job sends later.
+            Assert.False(api.Sms.Keys.TryGetValue(alertMobile, out var keys) && keys.Contains(MessageKeys.SignupAlert));
 
             await using var scope = api.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<ArteDbContext>();

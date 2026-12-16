@@ -56,19 +56,29 @@ public sealed class IranPayamakProvider(
             if (!access.CanSendSms) return new SmsSendResult(false, null, SmsSendErrors.SkippedLicense);
         }
 
-        var text = SmsTemplates.DefaultFor(request.MessageKey);
-        if (request.TenantId is { } tid)
+        string body;
+        if (request.Extra?.TryGetValue("_body", out var rawBody) == true && !string.IsNullOrWhiteSpace(rawBody))
         {
-            var approved = await templates.ApprovedTextAsync(tid, request.MessageKey, ct);
-            if (approved is not null) text = approved;
-            else if (o.RequireApprovedTemplate) return new SmsSendResult(false, null, SmsSendErrors.NotApproved);
+            body = rawBody.Trim();
         }
-        if (text.Length == 0) return new SmsSendResult(false, null, "unknown_message_key");
+        else
+        {
+            var text = request.MessageKey == MessageKeys.SignupWelcome
+                ? await Arte.Api.Platform.PlatformSmsTextService.ResolveAsync(db, request.MessageKey, ct)
+                : SmsTemplates.DefaultFor(request.MessageKey);
+            if (request.TenantId is { } tid)
+            {
+                var approved = await templates.ApprovedTextAsync(tid, request.MessageKey, ct);
+                if (approved is not null) text = approved;
+                else if (o.RequireApprovedTemplate) return new SmsSendResult(false, null, SmsSendErrors.NotApproved);
+            }
+            if (text.Length == 0) return new SmsSendResult(false, null, "unknown_message_key");
+            body = SmsTags.Fill(text, SmsTemplateService.Values(request.MessageKey, request.Tokens, request.Extra, o.LinkBase)).Trim();
+        }
 
         if (!InSendingHours(clock.UtcNow, o.SendFromHour, o.SendUntilHour))
             return new SmsSendResult(false, null, SmsSendErrors.OutsideHours);
 
-        var body = SmsTags.Fill(text, SmsTemplateService.Values(request.MessageKey, request.Tokens, request.Extra, o.LinkBase)).Trim();
         var sent = await SendSimpleAsync(request.Mobile, body, ct);
         // Faraz free-text is not charged to a branch wallet, so Parts stays 0.
         return sent with { Provider = Name, Body = body };
