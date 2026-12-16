@@ -2286,6 +2286,380 @@ namespace Arte.Core.Data.Migrations
                             SortOrder = 93,
                             Title = "پنچرگیری و بالانس",
                             VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("722bf99c-3a8b-5f87-a1e8-c055ccec195b"),
+                            Brand = "ایرانول",
+                            Category = "روغن و فیلتر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 94,
+                            Title = "روغن موتور (لیتر) ایرانول",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("e8933715-a325-5a37-b143-1f0b1f02ee3e"),
+                            Brand = "بهران",
+                            Category = "روغن و فیلتر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 95,
+                            Title = "روغن موتور (لیتر) بهران",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("6f898bb8-eafa-5c45-aac7-598bc8648544"),
+                            Brand = "سپاهان",
+                            Category = "روغن و فیلتر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 96,
+                            Title = "روغن موتور (لیتر) سپاهان",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("eb13bad2-9a82-5061-b317-eba1118fdcdb"),
+                            Brand = "نفت پارس",
+                            Category = "روغن و فیلتر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 97,
+                            Title = "روغن موتور (لیتر) نفت پارس",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("19e9a9c6-f218-5bb0-8200-f4ca1fe5ceb7"),
+                            Brand = "کاسترول",
+                            Category = "روغن و فیلتر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 98,
+                            Title = "روغن موتور (لیتر) کاسترول",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("5487f899-b6ee-5bfd-a7a2-68fd267d957d"),
+                            Brand = "سرکان",
+                            Category = "روغن و فیلتر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 99,
+                            Title = "فیلتر روغن سرکان",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("74f46eb4-3912-5090-9680-120d1ecf9416"),
+                            Brand = "بهران فیلتر",
+                            Category = "روغن و فیلتر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 100,
+                            Title = "فیلتر روغن بهران فیلتر",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("8306aed9-d0bb-5377-8a1c-61e91fad0ff4"),
+                            Brand = "بوش",
+                            Category = "روغن و فیلتر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 101,
+                            Title = "فیلتر روغن بوش",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("6bd05aa4-3ff6-5b28-a010-cf84d0bca5c1"),
+                            Brand = "سرکان",
+                            Category = "روغن و فیلتر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 102,
+                            Title = "فیلتر هوا سرکان",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("11997b2f-bbc2-5fba-960a-6e4b0168df7c"),
+                            Brand = "بهران فیلتر",
+                            Category = "روغن و فیلتر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 103,
+                            Title = "فیلتر هوا بهران فیلتر",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("466bf192-4e09-546a-9f8b-f8520b07fd06"),
+                            Brand = "بوش",
+                            Category = "روغن و فیلتر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 104,
+                            Title = "فیلتر هوا بوش",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("1f6ee46f-9018-512f-8cb2-b967be5984a0"),
+                            Brand = "سرکان",
+                            Category = "روغن و فیلتر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 105,
+                            Title = "فیلتر کابین سرکان",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("13e71789-2105-52ee-b429-993187d3a977"),
+                            Brand = "بهران فیلتر",
+                            Category = "روغن و فیلتر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 106,
+                            Title = "فیلتر کابین بهران فیلتر",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("533efb75-7d59-5a7b-a4ac-4e54d82aa0f7"),
+                            Brand = "بوش",
+                            Category = "روغن و فیلتر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 107,
+                            Title = "فیلتر کابین بوش",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("c248ea7d-545c-5cd5-8d91-39b01012d702"),
+                            Brand = "سرکان",
+                            Category = "روغن و فیلتر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 108,
+                            Title = "فیلتر بنزین سرکان",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("dd312a9b-f224-5003-ba46-ae11c2cfe38c"),
+                            Brand = "بهران فیلتر",
+                            Category = "روغن و فیلتر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 109,
+                            Title = "فیلتر بنزین بهران فیلتر",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("609cb7a0-a352-585a-9e31-aecfdc12e15e"),
+                            Brand = "بوش",
+                            Category = "روغن و فیلتر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 110,
+                            Title = "فیلتر بنزین بوش",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("85b93529-f84a-5060-89ef-01dc06d3b37b"),
+                            Brand = "صبا باتری",
+                            Category = "برق و کولر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 111,
+                            Title = "باتری صبا باتری",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("b9689604-6565-53aa-bae6-19383acc0dfc"),
+                            Brand = "سپاهان باتری",
+                            Category = "برق و کولر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 112,
+                            Title = "باتری سپاهان باتری",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("bdd167d4-2cde-5b31-9d67-59b245667777"),
+                            Brand = "ولگا",
+                            Category = "برق و کولر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 113,
+                            Title = "باتری ولگا",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("df8cfb67-ede9-5522-b8f3-2baeae0f727c"),
+                            Brand = "آذر باتری",
+                            Category = "برق و کولر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 114,
+                            Title = "باتری آذر باتری",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("ebc6f5dd-d743-572d-9a85-555d72b21efc"),
+                            Brand = "برنا باتری",
+                            Category = "برق و کولر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 115,
+                            Title = "باتری برنا باتری",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("621d1f9d-fb99-55f2-bc65-b4a18135c17e"),
+                            Brand = "بارز",
+                            Category = "چرخ",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 116,
+                            Title = "لاستیک بارز",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("26c6e002-9ac0-54bc-bcfc-40b697b36355"),
+                            Brand = "کویر تایر",
+                            Category = "چرخ",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 117,
+                            Title = "لاستیک کویر تایر",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("13e7ebf6-0eba-5d26-8f77-3b2019002c96"),
+                            Brand = "یزد تایر",
+                            Category = "چرخ",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 118,
+                            Title = "لاستیک یزد تایر",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("acadec21-4be2-5d19-b008-3d049c5f44db"),
+                            Brand = "ایران تایر",
+                            Category = "چرخ",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 119,
+                            Title = "لاستیک ایران تایر",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("db5710dc-cfc0-5e94-bf02-a9d06281da53"),
+                            Brand = "رازی",
+                            Category = "چرخ",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 120,
+                            Title = "لاستیک رازی",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("b5a7a1dc-83a4-5c11-afbd-4fcfdefaf33f"),
+                            Brand = "گلدستون",
+                            Category = "چرخ",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 121,
+                            Title = "لاستیک گلدستون",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("f7883446-6c1c-5646-9d5d-d6e9fc8c8564"),
+                            Brand = "دنا",
+                            Category = "چرخ",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 122,
+                            Title = "لاستیک دنا",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("42233b3f-41af-57c3-ab8b-a1829c369b53"),
+                            Brand = "هانکوک",
+                            Category = "چرخ",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 123,
+                            Title = "لاستیک هانکوک",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("dc15072f-659c-538b-aca1-f6f194793d82"),
+                            Brand = "کومهو",
+                            Category = "چرخ",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 124,
+                            Title = "لاستیک کومهو",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("5199d045-ea2e-516d-aa8e-0b18761e555e"),
+                            Brand = "میشلن",
+                            Category = "چرخ",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 125,
+                            Title = "لاستیک میشلن",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("808bdf81-fd3f-51cb-a7ff-f4732b67e1f8"),
+                            Brand = "نکسن",
+                            Category = "چرخ",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 126,
+                            Title = "لاستیک نکسن",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("d615c849-5c2c-53e9-b9e1-c3df6b217e3e"),
+                            Brand = "بریجستون",
+                            Category = "چرخ",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 127,
+                            Title = "لاستیک بریجستون",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
                         });
                 });
 
