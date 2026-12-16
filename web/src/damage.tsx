@@ -5,6 +5,7 @@ import { BottomSheet, SelectField, SelectSheet, SheetOption } from "./sheet";
 import { Field, NumberInput, formatNumber, onlyDigits, toLatinDigits } from "./ui";
 import { Skeleton } from "./design";
 import { MediaLockNote } from "./license";
+import { compress, COMPRESS_WORK, videoRejectReason, VideoLimitHint } from "./photos";
 
 export type DamageMedia = { id: string; isVideo: boolean };
 export type CustomerDamage = {
@@ -250,10 +251,16 @@ export function CustomerDamageSection({ caseId, canManage, caseAssigneeId, onCha
   }
 
   async function upload(reportId: string, file: File) {
-    const fd = new FormData();
-    fd.append("file", file);
     setBusy(true);
     try {
+      const fd = new FormData();
+      if (file.type.startsWith("video/")) {
+        const reject = await videoRejectReason(file);
+        if (reject) { notify(reject, "error"); return; }
+        fd.append("file", file, file.name || "video.mp4");
+      } else {
+        fd.append("file", await compress(file, COMPRESS_WORK), "photo.jpg");
+      }
       await api(`/api/v1/cases/${caseId}/customer-damages/${reportId}/photos`, { method: "POST", body: fd });
       notify("رسانه افزوده شد");
       await load();
@@ -305,11 +312,14 @@ export function CustomerDamageSection({ caseId, canManage, caseAssigneeId, onCha
               {canManage && (
                 <div className="inv-damage-actions">
                   {!mediaLocked && !lockText && (
-                    <label className="btn-file">
-                      افزودن عکس یا فیلم
-                      <input type="file" accept="image/*,video/*" hidden disabled={busy}
-                        onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(r.id, f); e.target.value = ""; }} />
-                    </label>
+                    <div>
+                      <label className="btn-file">
+                        افزودن عکس یا فیلم
+                        <input type="file" accept="image/*,video/*" hidden disabled={busy}
+                          onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(r.id, f); e.target.value = ""; }} />
+                      </label>
+                      <VideoLimitHint />
+                    </div>
                   )}
                   <button type="button" className="danger-outline" disabled={busy}
                     onClick={() => { setVoidId(r.id); setVoidReason(""); setVoidErr(null); }}>

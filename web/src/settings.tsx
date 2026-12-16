@@ -15,6 +15,7 @@ import { BusinessTypeCards, OfferedServicesPicker } from "./services";
 import { BUSINESS_TYPE_OPTIONS, businessTypeLabel, CATALOG_SERVICES, profileSummary } from "./serviceCatalog";
 import { Skeleton } from "./design";
 import { SmsQueueSections } from "./smsQueue";
+import { compress, COMPRESS_RECEIPT } from "./photos";
 
 const APP_VERSION = "۰٫۵";
 
@@ -773,7 +774,8 @@ export function SmsCreditPage({ onBack, canCharge = true, canManageQueue = true 
     setBusyOrder(true);
     try {
       const form = new FormData();
-      form.append("file", orderFile);
+      const blob = await compress(orderFile, COMPRESS_RECEIPT);
+      form.append("file", blob, "receipt.jpg");
       form.append("packageCode", packageCode);
       form.append("quantity", String(amounts.quantity));
       if (orderNote.trim()) form.append("note", orderNote.trim());
