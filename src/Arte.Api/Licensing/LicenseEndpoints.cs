@@ -162,7 +162,7 @@ public static class LicenseEndpoints
                 .Select(m => new { m.Role, m.IsActive, m.DisplayName, m.User!.Mobile, m.User.LastLoginAt }).ToListAsync(ct);
             return Results.Ok(new
             {
-                t.Id, t.Name, t.Phone, t.Address, t.CreatedAt, t.IsActive, t.DeactivatedReason, t.SurveyEnabled, t.BusinessType, t.VehicleKinds,
+                t.Id, t.Name, t.Phone, t.Address, t.CreatedAt, t.IsActive, t.DeactivatedReason, t.SurveyEnabled, t.BusinessType, t.OtherActivityText, t.VehicleKinds,
                 t.ExcludeFromStats, t.AcquisitionSource, t.AcquisitionOther, t.UtmSource, t.UtmMedium, t.UtmCampaign, t.ReferrerHost,
                 t.FoundingAt, t.FestivalFreeMonths, t.FestivalDiscountPercent, t.FestivalDiscountUntil, t.FestivalDiscountUnlimited,
                 BrandId = t.OrganizationId,

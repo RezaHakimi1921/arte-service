@@ -6,13 +6,13 @@ import { Field, JalaliDateField, MobileInput, NumberInput, formatNumber, toLatin
 import { resetWorkflow } from "./workflow";
 import { SMS_PATTERNS, fillSms, type SmsKey } from "./smsTexts";
 
-export type SettingsPage = "account" | "business" | "services" | "intake" | "workshop" | "checklistBindings" | "videotrash" | "finance" | "smsCredit" | "customer" | "catalog" | "receivables" | "staff" | "appearance" | "reports" | "smsLogs" | "license" | "admin";
+export type SettingsPage = "account" | "business" | "businessType" | "services" | "intake" | "workshop" | "checklistBindings" | "videotrash" | "finance" | "smsCredit" | "customer" | "catalog" | "receivables" | "staff" | "appearance" | "reports" | "smsLogs" | "license" | "admin";
 
 export { ROLE_NAMES } from "./labels";
 import { ROLE_NAMES } from "./labels";
 import { PushToggle } from "./push";
-import { OfferedServicesPicker } from "./services";
-import { CATALOG_SERVICES, profileSummary } from "./serviceCatalog";
+import { BusinessTypeCards, OfferedServicesPicker } from "./services";
+import { BUSINESS_TYPE_OPTIONS, businessTypeLabel, CATALOG_SERVICES, profileSummary } from "./serviceCatalog";
 import { Skeleton } from "./design";
 import { SmsQueueSections } from "./smsQueue";
 
@@ -90,7 +90,8 @@ export function SettingsHome({ name, mobile, role, can, onOpen, onSignOut, openM
       {can("settings.manage") && (
         <Group title="کسب‌وکار">
           <Row icon="shop" title="اطلاعات کسب‌وکار" sub="نام، تلفن، نشانی" onClick={() => onOpen("business")} />
-          <Row icon="services" title="پروفایل کاری / خدمات"
+          <Row icon="rules" title="نوع کسب‌وکار" sub="موتورسازی، خودرو، چندکاره…" onClick={() => onOpen("businessType")} />
+          <Row icon="services" title="خدمات"
             sub={serviceProfileConfigured ? (serviceProfileSub ?? "تنظیم‌شده") : "مشخص نشده"}
             onClick={() => onOpen("services")} />
           <Row icon="license" title="اشتراک" sub={licenseText} onClick={() => onOpen("license")} />
@@ -317,12 +318,16 @@ export function AccountPage({ onBack }: { onBack: () => void }) {
 
 type ServiceProfileDto = { configured: boolean; summary: string | null; serviceKeys: string[] };
 
+type PendingTypeRequest = { id: string; fromType: string; toType: string; note: string | null; createdAt: string };
+
 type BusinessSettings = {
   name: string; phone: string | null; address: string | null;
   requireAssigneeOnIntake: boolean; requireCustomerApproval: boolean; requireFinalReview: boolean;
-  businessType: string; vehicleKinds: string[];
+  businessType: string; otherActivityText: string | null; vehicleKinds: string[];
   offeredServiceKeys: string[] | null;
   serviceProfile: ServiceProfileDto;
+  pendingTypeRequest: PendingTypeRequest | null;
+  allowedDomainKeys?: string[];
   customerSmsEnabled: boolean; smsOnOpened: boolean; smsOnReady: boolean; smsOnDelivered: boolean;
   trackShowStages: boolean; trackShowItems: boolean; trackShowAmounts: boolean; photosVisibleByDefault: boolean;
   surveyEnabled: boolean; surveySendOn: boolean; surveyDelayMinutes: number; surveyAlertBelow: number; requireTransferReceipt: boolean;
@@ -340,11 +345,8 @@ function delayText(m: number) {
 
 const SURVEY_DELAYS: [number, string][] = [[30, "۳۰ دقیقه"], [60, "۱ ساعت"], [180, "۳ ساعت"], [1440, "۲۴ ساعت"]];
 
-export const BUSINESS_TYPES: { key: string; label: string; hint: string; kinds: string[] }[] = [
-  { key: "motorcycle_repair", label: "موتورسازی", hint: "تعمیر موتورسیکلت", kinds: ["motorcycle"] },
-  { key: "car_repair", label: "تعمیرات خودرو", hint: "مکانیکی و تعمیرگاه خودرو", kinds: ["car", "suv", "van", "pickup"] },
-  { key: "quick_service", label: "آپاراتی و تعویض روغن", hint: "خدمات سریع خودرو و موتور", kinds: ["car", "suv", "van", "pickup", "motorcycle"] },
-];
+/** @deprecated use BUSINESS_TYPE_OPTIONS from serviceCatalog */
+export const BUSINESS_TYPES = BUSINESS_TYPE_OPTIONS;
 
 /**
  * Business settings with instant switches: a change shows at once and only that change is sent; changes go to the
@@ -376,7 +378,7 @@ function useBusinessSettings(onSaved: () => void) {
       }
     });
   }, [notify, onSaved, load]);
-  return { s, setS, save, busy };
+  return { s, setS, save, busy, reload: load };
 }
 
 /** The shop logo: shown on the customer page in place of the generic wrench icon. Resized on the phone to 512px (PNG keeps transparency). */
@@ -437,11 +439,16 @@ export function ServicesProfilePage({ onBack, onSaved }: { onBack: () => void; o
   const { s, save, busy } = useBusinessSettings(onSaved);
   const [keys, setKeys] = useState<string[]>([]);
   const [fieldError, setFieldError] = useState<string | null>(null);
+  const [strippedNote, setStrippedNote] = useState(false);
   const configured = s?.serviceProfile?.configured ?? false;
   const summary = s?.serviceProfile?.summary ?? (keys.length > 0 ? profileSummary(keys) : null);
 
   useEffect(() => {
-    if (s) setKeys(s.offeredServiceKeys ?? s.serviceProfile?.serviceKeys ?? []);
+    if (!s) return;
+    const raw = s.offeredServiceKeys ?? s.serviceProfile?.serviceKeys ?? [];
+    const experimental = raw.filter((k) => CATALOG_SERVICES.find((x) => x.key === k)?.experimental);
+    if (experimental.length > 0) setStrippedNote(true);
+    setKeys(raw.filter((k) => !CATALOG_SERVICES.find((x) => x.key === k)?.experimental));
   }, [s]);
 
   function submit(e: FormEvent) {
@@ -455,23 +462,149 @@ export function ServicesProfilePage({ onBack, onSaved }: { onBack: () => void; o
   }
 
   return (
-    <SubPage title="پروفایل کاری / خدمات" onBack={onBack}>
+    <SubPage title="خدمات" onBack={onBack}>
       {!s ? <Skeleton /> : (
         <>
+          <p className="muted small">نوع فعلی: {businessTypeLabel(s.businessType)}
+            {s.businessType === "other" && s.otherActivityText ? ` — ${s.otherActivityText}` : ""}
+          </p>
           {!configured && <p className="settings-cta muted">خدماتی که ارائه می‌دهید را مشخص کنید.</p>}
           {configured && summary && <p className="profile-summary" role="status">{summary}</p>}
+          {strippedNote && (
+            <p className="hint" role="status">حوزه‌های آزمایشی از فهرست برداشته شدند؛ با ذخیره دیگر در پروفایل نمی‌مانند.</p>
+          )}
           <form className="plain-form" onSubmit={(e) => { void submit(e); }} noValidate>
             <OfferedServicesPicker
+              businessType={s.businessType}
               value={keys}
               onChange={(next) => { setKeys(next); if (next.length > 0) setFieldError(null); }}
               invalid={!!fieldError}
             />
             {fieldError && <span className="error" role="alert">{fieldError}</span>}
             <button className="primary" disabled={busy} aria-busy={busy}>
-              {busy ? "در حال ذخیره…" : "ذخیرهٔ پروفایل"}
+              {busy ? "در حال ذخیره…" : "ذخیرهٔ خدمات"}
             </button>
           </form>
-          <p className="hint">فهرست «خدمات درخواستی» در پذیرش از روی همین انتخاب‌ها فیلتر می‌شود.</p>
+          <p className="hint">فهرست «خدمات درخواستی» در پذیرش از روی همین انتخاب‌ها فیلتر می‌شود. برای تغییر نوع از «نوع کسب‌وکار» درخواست بدهید.</p>
+        </>
+      )}
+    </SubPage>
+  );
+}
+
+export function BusinessTypePage({ onBack, onSaved }: { onBack: () => void; onSaved: () => void }) {
+  const { notify } = useFeedback();
+  const { s, busy: settingsBusy, reload } = useBusinessSettings(onSaved);
+  const [sheet, setSheet] = useState(false);
+  const [toType, setToType] = useState("");
+  const [note, setNote] = useState("");
+  const [otherText, setOtherText] = useState("");
+  const [fieldError, setFieldError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const pending = s?.pendingTypeRequest ?? null;
+
+  async function cancelPending() {
+    setBusy(true);
+    try {
+      await api("/api/v1/settings/business/type-request", { method: "DELETE" });
+      notify("درخواست لغو شد");
+      await reload();
+      onSaved();
+    } catch (e) {
+      notify(e instanceof ApiError ? e.message : "لغو نشد", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitRequest(e: FormEvent) {
+    e.preventDefault();
+    if (!toType) { setFieldError("نوع تازه را انتخاب کنید."); return; }
+    if (toType === s?.businessType && toType !== "other") {
+      setFieldError("همین نوع الان فعال است.");
+      return;
+    }
+    if (toType === "other" && otherText.trim().length < 2) {
+      setFieldError("چه کاری انجام می‌دهید را بنویسید.");
+      return;
+    }
+    setFieldError(null);
+    setBusy(true);
+    try {
+      await api("/api/v1/settings/business/type-request", {
+        method: "POST",
+        body: {
+          toType,
+          note: note.trim() || undefined,
+          otherActivityText: toType === "other" ? otherText.trim() : undefined,
+        },
+      });
+      notify("درخواست ثبت شد");
+      setSheet(false);
+      setNote("");
+      setOtherText("");
+      setToType("");
+      await reload();
+      onSaved();
+    } catch (err) {
+      const fields = err instanceof ApiError ? err.fields : {};
+      const first = Object.values(fields)[0]?.[0];
+      setFieldError(first ?? (err instanceof ApiError ? err.message : "ثبت نشد"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <SubPage title="نوع کسب‌وکار" onBack={onBack}>
+      {!s ? <Skeleton /> : (
+        <>
+          <div className="card admin-facts">
+            <p><span className="muted">نوع فعلی:</span> <strong>{businessTypeLabel(s.businessType)}</strong></p>
+            {s.businessType === "other" && s.otherActivityText && (
+              <p className="muted small">{s.otherActivityText}</p>
+            )}
+          </div>
+          {pending ? (
+            <div className="card" role="status">
+              <p><strong>در انتظار تأیید آرته</strong></p>
+              <p className="muted small">
+                درخواست تغییر به «{businessTypeLabel(pending.toType)}»
+                {pending.note ? ` — ${pending.note}` : ""}
+              </p>
+              <button type="button" className="secondary" disabled={busy || settingsBusy} aria-busy={busy}
+                onClick={() => { void cancelPending(); }}>
+                {busy ? "در حال لغو…" : "لغو درخواست"}
+              </button>
+            </div>
+          ) : (
+            <button type="button" className="primary" onClick={() => { setSheet(true); setFieldError(null); }}>
+              درخواست تغییر نوع
+            </button>
+          )}
+          <p className="hint">تغییر نوع با تأیید آرته انجام می‌شود. خدمات خارج از نوع تازه از فهرست برداشته می‌شوند؛ پرونده‌های قبلی دست نمی‌خورند.</p>
+
+          <BottomSheet open={sheet} title="درخواست تغییر نوع" onClose={() => setSheet(false)}>
+            <form onSubmit={(e) => { void submitRequest(e); }} noValidate>
+              <span className="label">نوع تازه</span>
+              <BusinessTypeCards value={toType} onChange={(k) => { setToType(k); setFieldError(null); }} />
+              {toType === "other" && (
+                <Field label="چه کاری انجام می‌دهید؟">
+                  <input value={otherText} onChange={(e) => setOtherText(e.target.value)} maxLength={80} />
+                </Field>
+              )}
+              <Field label="توضیح کوتاه (اختیاری)">
+                <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="چرا می‌خواهید نوع را عوض کنید؟" />
+              </Field>
+              {fieldError && <span className="error" role="alert">{fieldError}</span>}
+              <div className="sheet-actions">
+                <button type="submit" className="primary" disabled={busy} aria-busy={busy}>
+                  {busy ? "در حال ثبت…" : "ثبت درخواست"}
+                </button>
+              </div>
+            </form>
+          </BottomSheet>
         </>
       )}
     </SubPage>

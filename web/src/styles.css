@@ -490,6 +490,22 @@ button.big { min-height: 52px; font-size: var(--t-md); margin-bottom: var(--sp-4
   border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface));
   color: var(--accent); font-weight: 700; box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
 }
+.business-type-cards {
+  display: flex; flex-direction: column; gap: var(--sp-2); margin-block: var(--sp-1-5);
+}
+.business-type-cards.invalid { outline: 2px solid var(--danger); outline-offset: 2px; border-radius: var(--r-sm); }
+.business-type-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-0-5);
+  min-height: 3.25rem; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md, var(--radius));
+  border: 1.5px solid var(--border); background: var(--surface); color: var(--text);
+  font: inherit; text-align: start; cursor: pointer;
+}
+.business-type-card strong { font-weight: 700; font-size: var(--t-md, var(--t-base)); }
+.business-type-card.on {
+  border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.business-type-card.on strong { color: var(--accent); }
 .intake-sms { align-items: flex-start; gap: var(--sp-3); margin: var(--sp-1) 0 var(--sp-3); }
 .intake-sms b { display: block; font-weight: 700; }
 .intake-sms small { display: block; margin-top: var(--sp-0-5); line-height: 1.4; }
@@ -1652,6 +1668,7 @@ details.inv-section > summary.inv-section-head::-webkit-details-marker { display
 .cost-line { color: var(--stage-teal); }
 .totals { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); font-size: var(--t-sm); border-top: 1px dashed var(--border); padding-top: var(--sp-2); }
 .segmented.wide { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+.segmented.wide.wrap { grid-auto-flow: row; grid-template-columns: repeat(2, 1fr); }
 .segmented.wide button { min-height: 40px; }
 .suggestions { display: flex; flex-direction: column; gap: var(--sp-1); }
 .suggestion { display: flex; justify-content: space-between; align-items: center; min-height: 44px; text-align: start; }

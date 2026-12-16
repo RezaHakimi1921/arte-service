@@ -4,7 +4,8 @@ import { ApiError, api, isServerDown, type Session } from "./api";
 import { ServerUpgrading } from "./upgrading";
 import { applyTheme } from "./App";
 import { toLatinDigits } from "./ui";
-import { OfferedServicesPicker } from "./services";
+import { BusinessTypeCards, OfferedServicesPicker } from "./services";
+import { defaultServiceKeysForBusinessType } from "./serviceCatalog";
 
 type IconName = "car" | "oil" | "alert" | "arrow" | "check" | "eye" | "eyeOff" | "lock" | "moon" | "phone" | "shield" | "sun" | "wrench" | "user" | "shop" | "gift";
 
@@ -466,10 +467,22 @@ const ACQUISITION_OPTIONS: { key: string; label: string }[] = [
   { key: "other", label: "سایر" },
 ];
 
+export type SignupPayload = {
+  ownerName: string;
+  shopName: string;
+  businessType: string;
+  otherActivityText?: string;
+  serviceKeys: string[];
+  channel: SignupChannel;
+};
+
 export function SignupView({ onCreate }: {
-  onCreate: (ownerName: string, shopName: string, serviceKeys: string[], channel: SignupChannel) => Promise<number>;
+  onCreate: (payload: SignupPayload) => Promise<number>;
 }) {
   const liveFestival = useLiveFestival();
+  const [step, setStep] = useState<1 | 2>(1);
+  const [businessType, setBusinessType] = useState("");
+  const [otherActivityText, setOtherActivityText] = useState("");
   const [serviceKeys, setServiceKeys] = useState<string[]>([]);
   const [ownerName, setOwnerName] = useState("");
   const [shopName, setShopName] = useState("");
@@ -479,10 +492,27 @@ export function SignupView({ onCreate }: {
   const [busy, setBusy] = useState(false);
   const family = ownerName.trim().split(/\s+/).pop();
 
+  function pickType(key: string) {
+    setBusinessType(key);
+    setServiceKeys(defaultServiceKeysForBusinessType(key));
+    if (key !== "other") setOtherActivityText("");
+    setError(null);
+  }
+
+  function goStep2(e: FormEvent) {
+    e.preventDefault();
+    if (ownerName.trim().length < 2) { setError({ field: "ownerName", text: "نام و نام خانوادگی را بنویسید." }); return; }
+    if (!businessType) { setError({ field: "businessType", text: "نوع کسب‌وکار را انتخاب کنید." }); return; }
+    if (businessType === "other" && otherActivityText.trim().length < 2) {
+      setError({ field: "otherActivityText", text: "چه کاری انجام می‌دهید را بنویسید." }); return;
+    }
+    setError(null);
+    setStep(2);
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (serviceKeys.length === 0) { setError({ field: "serviceKeys", text: "دست‌کم یک خدمت را انتخاب کنید." }); return; }
-    if (ownerName.trim().length < 2) { setError({ field: "ownerName", text: "نام و نام خانوادگی را بنویسید." }); return; }
     if (!acquisitionSource) { setError({ field: "acquisitionSource", text: "از کجا با آرته آشنا شدید را انتخاب کنید." }); return; }
     if (acquisitionSource === "other" && acquisitionOther.trim().length < 1) {
       setError({ field: "acquisitionOther", text: "توضیح کوتاه برای «سایر» را بنویسید." }); return;
@@ -490,19 +520,28 @@ export function SignupView({ onCreate }: {
     setBusy(true);
     setError(null);
     try {
-      await onCreate(ownerName.trim(), shopName.trim(), serviceKeys, {
-        acquisitionSource,
-        acquisitionOther: acquisitionSource === "other" ? acquisitionOther.trim() : undefined,
+      await onCreate({
+        ownerName: ownerName.trim(),
+        shopName: shopName.trim(),
+        businessType,
+        otherActivityText: businessType === "other" ? otherActivityText.trim() : undefined,
+        serviceKeys,
+        channel: {
+          acquisitionSource,
+          acquisitionOther: acquisitionSource === "other" ? acquisitionOther.trim() : undefined,
+        },
       });
     } catch (err) {
       const fields = err instanceof ApiError ? err.fields : {};
       const fieldMap: Record<string, string> = {
         serviceKeys: "serviceKeys", ownerName: "ownerName", name: "name",
+        businessType: "businessType", otherActivityText: "otherActivityText",
         acquisitionSource: "acquisitionSource", acquisitionOther: "acquisitionOther",
       };
       const rawField = Object.keys(fields)[0];
       const field = rawField ? fieldMap[rawField] ?? rawField : undefined;
       const texts = rawField ? fields[rawField] : undefined;
+      if (field === "businessType" || field === "otherActivityText" || field === "ownerName") setStep(1);
       setError({ field, text: texts?.[0] ?? message(err) });
     } finally {
       setBusy(false);
@@ -511,64 +550,96 @@ export function SignupView({ onCreate }: {
 
   return (
     <AuthLayout>
-      <Heading icon="user" over="ثبت‌نام" title="به آرته سرویس خوش آمدید">
-        {liveFestival === undefined
-          ? "شماره‌ی شما تأیید شد. فقط نامتان را بنویسید تا وارد شوید."
-          : liveFestival
-            ? `شماره‌ی شما تأیید شد. اگر هنوز جا باشد، جزو ${toFa(liveFestival.capacity)} نفر اول می‌شوید: ${festivalOfferLine(liveFestival)}.`
-            : "شماره‌ی شما تأیید شد. فقط نامتان را بنویسید تا وارد شوید؛ ۱۵ پرونده رایگان دارید."}
+      <Heading icon="user" over={step === 1 ? "ثبت‌نام · ۱ از ۲" : "ثبت‌نام · ۲ از ۲"} title="به آرته سرویس خوش آمدید">
+        {step === 1
+          ? (liveFestival === undefined
+            ? "شماره‌ی شما تأیید شد. نام و نوع کسب‌وکارتان را بگویید."
+            : liveFestival
+              ? `شماره‌ی شما تأیید شد. اگر هنوز جا باشد، جزو ${toFa(liveFestival.capacity)} نفر اول می‌شوید: ${festivalOfferLine(liveFestival)}.`
+              : "شماره‌ی شما تأیید شد. نام و نوع کسب‌وکارتان را بگویید؛ ۱۵ پرونده رایگان دارید.")
+          : "خدمات همان نوع را تأیید کنید؛ بی‌ربط‌ها را خاموش کنید."}
       </Heading>
-      <form onSubmit={submit} noValidate>
-        <label className="lg-label" htmlFor="lg-owner">نام و نام خانوادگی</label>
-        <div className={`lg-input${error?.field === "ownerName" ? " invalid" : ""}`}>
-          <span className="lg-input-icon"><Icon name="user" /></span>
-          <input id="lg-owner" className="lg-text-input" value={ownerName} onChange={(e) => { setOwnerName(e.target.value); setError(null); }}
-            maxLength={80} autoComplete="name" autoFocus={!TOUCH} />
-        </div>
-        <span className="lg-label lg-gap" id="lg-services-label">خدماتی که ارائه می‌دهید</span>
-        <OfferedServicesPicker
-          id="lg-services"
-          value={serviceKeys}
-          onChange={(keys) => { setServiceKeys(keys); if (keys.length > 0 && error?.field === "serviceKeys") setError(null); }}
-          invalid={error?.field === "serviceKeys"}
-        />
-        {error?.field === "serviceKeys" && <div className="lg-error" role="alert"><Icon name="alert" /><span>{error.text}</span></div>}
-        <span className="lg-label lg-gap" id="lg-acq-label">از کجا با آرته آشنا شدید؟</span>
-        <div className="chips" role="group" aria-labelledby="lg-acq-label">
-          {ACQUISITION_OPTIONS.map((o) => (
-            <button
-              key={o.key}
-              type="button"
-              className={`chip-button${acquisitionSource === o.key ? " active" : ""}`}
-              aria-pressed={acquisitionSource === o.key}
-              onClick={() => { setAcquisitionSource(o.key); setError(null); }}
-            >
-              {o.label}
-            </button>
-          ))}
-        </div>
-        {error?.field === "acquisitionSource" && <div className="lg-error" role="alert"><Icon name="alert" /><span>{error.text}</span></div>}
-        {acquisitionSource === "other" && (
-          <>
-            <label className="lg-label lg-gap" htmlFor="lg-acq-other">توضیح کوتاه</label>
-            <div className={`lg-input${error?.field === "acquisitionOther" ? " invalid" : ""}`}>
-              <input id="lg-acq-other" className="lg-text-input" value={acquisitionOther}
-                onChange={(e) => { setAcquisitionOther(e.target.value); setError(null); }} maxLength={80}
-                placeholder="مثلاً نمایشگاه یا معرفی حضوری" />
-            </div>
-            {error?.field === "acquisitionOther" && <div className="lg-error" role="alert"><Icon name="alert" /><span>{error.text}</span></div>}
-          </>
-        )}
-        <label className="lg-label lg-gap" htmlFor="lg-shop">نام تعمیرگاه (اختیاری)</label>
-        <div className={`lg-input${error?.field === "name" ? " invalid" : ""}`}>
-          <span className="lg-input-icon"><Icon name="shop" /></span>
-          <input id="lg-shop" className="lg-text-input" value={shopName} onChange={(e) => setShopName(e.target.value)} maxLength={120}
-            placeholder={family ? `تعمیرگاه ${family}` : "بعداً هم می‌توانید بنویسید"} />
-        </div>
-        <p className="lg-hint">اگر خالی بماند، از روی خدمات و نام خانوادگی پیشنهاد می‌شود؛ در تنظیمات ← اطلاعات کسب‌وکار قابل تغییر است.</p>
-        {error?.field !== "serviceKeys" && error?.field !== "acquisitionSource" && error?.field !== "acquisitionOther" && <ErrorBox text={error?.text ?? null} />}
-        <Submit busy={busy} label="ثبت‌نام و ورود" />
-      </form>
+      {step === 1 ? (
+        <form onSubmit={goStep2} noValidate>
+          <label className="lg-label" htmlFor="lg-owner">نام و نام خانوادگی</label>
+          <div className={`lg-input${error?.field === "ownerName" ? " invalid" : ""}`}>
+            <span className="lg-input-icon"><Icon name="user" /></span>
+            <input id="lg-owner" className="lg-text-input" value={ownerName} onChange={(e) => { setOwnerName(e.target.value); setError(null); }}
+              maxLength={80} autoComplete="name" autoFocus={!TOUCH} />
+          </div>
+          {error?.field === "ownerName" && <div className="lg-error" role="alert"><Icon name="alert" /><span>{error.text}</span></div>}
+          <span className="lg-label lg-gap" id="lg-type-label">نوع کسب‌وکار</span>
+          <BusinessTypeCards
+            id="lg-type"
+            value={businessType}
+            onChange={pickType}
+            invalid={error?.field === "businessType"}
+          />
+          {error?.field === "businessType" && <div className="lg-error" role="alert"><Icon name="alert" /><span>{error.text}</span></div>}
+          {businessType === "other" && (
+            <>
+              <label className="lg-label lg-gap" htmlFor="lg-other-activity">چه کاری انجام می‌دهید؟</label>
+              <div className={`lg-input${error?.field === "otherActivityText" ? " invalid" : ""}`}>
+                <input id="lg-other-activity" className="lg-text-input" value={otherActivityText}
+                  onChange={(e) => { setOtherActivityText(e.target.value); setError(null); }} maxLength={80}
+                  placeholder="مثلاً تعمیر دوچرخه یا خدمات سیار" />
+              </div>
+              {error?.field === "otherActivityText" && <div className="lg-error" role="alert"><Icon name="alert" /><span>{error.text}</span></div>}
+            </>
+          )}
+          <label className="lg-label lg-gap" htmlFor="lg-shop">نام تعمیرگاه (اختیاری)</label>
+          <div className={`lg-input${error?.field === "name" ? " invalid" : ""}`}>
+            <span className="lg-input-icon"><Icon name="shop" /></span>
+            <input id="lg-shop" className="lg-text-input" value={shopName} onChange={(e) => setShopName(e.target.value)} maxLength={120}
+              placeholder={family ? `تعمیرگاه ${family}` : "بعداً هم می‌توانید بنویسید"} />
+          </div>
+          <p className="lg-hint">اگر خالی بماند، از روی نوع کسب‌وکار و نام خانوادگی پیشنهاد می‌شود.</p>
+          {error && !error.field && <ErrorBox text={error.text} />}
+          <Submit busy={false} label="ادامه" />
+        </form>
+      ) : (
+        <form onSubmit={submit} noValidate>
+          <button type="button" className="link" onClick={() => { setStep(1); setError(null); }}>‹ بازگشت به نوع کسب‌وکار</button>
+          <span className="lg-label lg-gap" id="lg-services-label">خدماتی که ارائه می‌دهید</span>
+          <p className="lg-hint">پیش‌فرض‌ها روشن‌اند؛ هر کدام را که نیاز ندارید خاموش کنید.</p>
+          <OfferedServicesPicker
+            id="lg-services"
+            businessType={businessType}
+            value={serviceKeys}
+            onChange={(keys) => { setServiceKeys(keys); if (keys.length > 0 && error?.field === "serviceKeys") setError(null); }}
+            invalid={error?.field === "serviceKeys"}
+          />
+          {error?.field === "serviceKeys" && <div className="lg-error" role="alert"><Icon name="alert" /><span>{error.text}</span></div>}
+          <span className="lg-label lg-gap" id="lg-acq-label">از کجا با آرته آشنا شدید؟</span>
+          <div className="chips" role="group" aria-labelledby="lg-acq-label">
+            {ACQUISITION_OPTIONS.map((o) => (
+              <button
+                key={o.key}
+                type="button"
+                className={`chip-button${acquisitionSource === o.key ? " active" : ""}`}
+                aria-pressed={acquisitionSource === o.key}
+                onClick={() => { setAcquisitionSource(o.key); setError(null); }}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+          {error?.field === "acquisitionSource" && <div className="lg-error" role="alert"><Icon name="alert" /><span>{error.text}</span></div>}
+          {acquisitionSource === "other" && (
+            <>
+              <label className="lg-label lg-gap" htmlFor="lg-acq-other">توضیح کوتاه</label>
+              <div className={`lg-input${error?.field === "acquisitionOther" ? " invalid" : ""}`}>
+                <input id="lg-acq-other" className="lg-text-input" value={acquisitionOther}
+                  onChange={(e) => { setAcquisitionOther(e.target.value); setError(null); }} maxLength={80}
+                  placeholder="مثلاً نمایشگاه یا معرفی حضوری" />
+              </div>
+              {error?.field === "acquisitionOther" && <div className="lg-error" role="alert"><Icon name="alert" /><span>{error.text}</span></div>}
+            </>
+          )}
+          {error?.field !== "serviceKeys" && error?.field !== "acquisitionSource" && error?.field !== "acquisitionOther" && <ErrorBox text={error?.text ?? null} />}
+          <Submit busy={busy} label="ثبت‌نام و ورود" />
+        </form>
+      )}
     </AuthLayout>
   );
 }
