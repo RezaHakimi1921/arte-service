@@ -80,6 +80,8 @@ public class ArteApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Backup:RateLimitPerMinute", "100000");
         // Freshness job runs on a timer in production; tests call RunOnceAsync by hand.
         builder.UseSetting("Backup:FreshnessEnabled", "false");
+        // Signup digest / deferred welcome: tests call RunOnceAsync by hand.
+        builder.UseSetting("Signup:DigestEnabled", "false");
         Configure(builder);
     }
 

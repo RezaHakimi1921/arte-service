@@ -1,8 +1,10 @@
+using Arte.Api.Platform;
 using Arte.Api.Security;
 using Arte.Core.Common;
 using Arte.Core.Data;
 using Arte.Core.Identity;
 using Arte.Core.Messaging;
+using Arte.Core.Platform;
 using Microsoft.EntityFrameworkCore;
 
 namespace Arte.Api.Sms;
@@ -240,6 +242,56 @@ public static class SmsEndpoints
                 return Fail("invalid_catalog", error);
             audit.Record("admin.sms_catalog", null, me.RequiredUserId, "catalog");
             return Results.Ok(await SmsCatalogService.ReadAsync(db, ct));
+        });
+
+        // Platform-wide editable texts (doc 62 §3.3) — only signup.welcome for now.
+        admin.MapGet("/platform-texts/{key}", async (string key, ArteDbContext db, CancellationToken ct) =>
+        {
+            if (!SmsTemplates.IsPlatformEditable(key)) return Results.NotFound();
+            var row = await PlatformSmsTextService.FindAsync(db, key, ct);
+            var text = row?.Text ?? SmsTemplates.DefaultFor(key);
+            return Results.Ok(new
+            {
+                Key = key,
+                Text = text,
+                DefaultText = SmsTemplates.DefaultFor(key),
+                IsCustom = row is not null,
+                row?.UpdatedAt,
+                row?.UpdatedBy,
+                MaxLength = SmsTemplates.MaxLength,
+            });
+        });
+
+        admin.MapPut("/platform-texts/{key}", async (string key, TextInput req, ArteDbContext db, IClock clock, Audit audit, RequestUser me, CancellationToken ct) =>
+        {
+            if (!SmsTemplates.IsPlatformEditable(key)) return Results.NotFound();
+            var text = (req.Text ?? "").Trim();
+            if (SmsTemplates.Validate(key, text) is { } error) return Fail("invalid_text", error);
+            var row = await PlatformSmsTextService.FindAsync(db, key, ct);
+            if (row is null)
+            {
+                row = new PlatformSmsText { Key = key, Text = text, UpdatedAt = clock.UtcNow, UpdatedBy = me.RequiredUserId };
+                db.PlatformSmsTexts.Add(row);
+            }
+            else
+            {
+                row.Text = text;
+                row.UpdatedAt = clock.UtcNow;
+                row.UpdatedBy = me.RequiredUserId;
+            }
+            audit.Record("admin.sms_platform_text_saved", null, me.RequiredUserId, key);
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(Preview(key, text));
+        });
+
+        admin.MapPost("/platform-texts/{key}/reset", async (string key, ArteDbContext db, Audit audit, RequestUser me, CancellationToken ct) =>
+        {
+            if (!SmsTemplates.IsPlatformEditable(key)) return Results.NotFound();
+            var row = await PlatformSmsTextService.FindAsync(db, key, ct);
+            if (row is not null) db.PlatformSmsTexts.Remove(row);
+            audit.Record("admin.sms_platform_text_reset", null, me.RequiredUserId, key);
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(Preview(key, SmsTemplates.DefaultFor(key)));
         });
     }
 

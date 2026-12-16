@@ -4383,6 +4383,11 @@ namespace Arte.Core.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text[]");
 
+                    b.Property<int>("SignupDigestMinutes")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(30);
+
                     b.Property<string>("SupportPhone")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -4394,6 +4399,28 @@ namespace Arte.Core.Data.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("PlatformSettings");
+                });
+
+            modelBuilder.Entity("Arte.Core.Platform.PlatformSmsText", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("PlatformSmsTexts");
                 });
 
             modelBuilder.Entity("Arte.Core.Surveys.Notification", b =>
@@ -4790,6 +4817,9 @@ namespace Arte.Core.Data.Migrations
                     b.Property<bool>("RequireTransferReceipt")
                         .HasColumnType("boolean");
 
+                    b.Property<DateTimeOffset?>("SignupAlertedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<bool>("SmsOnDelivered")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -4875,6 +4905,9 @@ namespace Arte.Core.Data.Migrations
                     b.Property<string>("WebsiteUrl")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
+
+                    b.Property<DateTimeOffset?>("WelcomeSentAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
 

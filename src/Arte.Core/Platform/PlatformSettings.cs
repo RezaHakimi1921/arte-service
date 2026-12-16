@@ -13,5 +13,7 @@ public sealed class PlatformSettings
     public bool SignupAlertEnabled { get; set; }
     /// <summary>Mobiles (09xxxxxxxxx) that receive a central-panel SMS when a branch signs up.</summary>
     public string[] SignupAlertMobiles { get; set; } = [];
+    /// <summary>How often <c>SignupDigestJob</c> runs (minutes). Default 30; allowed 5–240.</summary>
+    public int SignupDigestMinutes { get; set; } = 30;
     public DateTimeOffset UpdatedAt { get; set; }
 }

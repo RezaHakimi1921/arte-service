@@ -131,6 +131,12 @@ public sealed class Tenant
     public bool FestivalDiscountUnlimited { get; set; }
     /// <summary>Product codes copied from festival settings at claim time.</summary>
     public string[] FestivalExcludedProductCodes { get; set; } = [];
+
+    // ── Signup SMS digest / welcome (doc 62 §3) ──
+    /// <summary>When Arte owners were told about this signup (digest). Null = not yet alerted.</summary>
+    public DateTimeOffset? SignupAlertedAt { get; set; }
+    /// <summary>When the owner received signup.welcome. Null = not yet sent.</summary>
+    public DateTimeOffset? WelcomeSentAt { get; set; }
 }
 
 /// <summary>Fixed keys for «از کجا با آرته آشنا شدید؟» at sign-up (doc 58 §7).</summary>

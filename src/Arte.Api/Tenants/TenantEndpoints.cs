@@ -473,8 +473,16 @@ public static class TenantEndpoints
         if (sp.GetRequiredService<IConfiguration>().GetValue("Onboarding:SampleData", true))
             await Arte.Api.Onboarding.OnboardingEndpoints.EnsureSampleAsync(db, owner, clock, ct);
 
+        // Doc 62 §3: no instant Arte-owner alert (digest job). Welcome to the owner when self sign-up.
         if (signupAlert)
-            await Arte.Api.Platform.SignupAlert.TrySendAsync(sp, tenant, ownerName, ct);
+        {
+            var ownerMobile = await db.Users.AsNoTracking()
+                .Where(u => u.Id == ownerUserId)
+                .Select(u => u.Mobile)
+                .SingleOrDefaultAsync(ct);
+            if (!string.IsNullOrWhiteSpace(ownerMobile))
+                await Arte.Api.Platform.SignupWelcome.TrySendAsync(sp, tenant, ownerName, ownerMobile, ct);
+        }
         return tenant;
     }
 
