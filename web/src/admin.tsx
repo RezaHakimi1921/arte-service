@@ -9,6 +9,8 @@ import { AdminSmsPage, BranchSms } from "./smsAdmin";
 import { AdminSmsSendLogPage } from "./smsSendLogAdmin";
 import { Field, MobileInput, NumberInput, formatNumber, toLatinDigits } from "./ui";
 import { Skeleton } from "./design";
+import { BUSINESS_TYPE_OPTIONS, businessTypeLabel } from "./serviceCatalog";
+import { BusinessTypeCards } from "./services";
 
 type Plan = { id: string; name: string; months: number; priceRials: number; isActive: boolean; sortOrder: number };
 type LicenseProductRow = { id: string; code: string; nameFa: string; monthlyPriceRials: number; isActive: boolean; sortOrder: number };
@@ -40,7 +42,7 @@ type BusinessRow = {
 type SmsAdminPending = { pendingChargeRequests?: number; pendingTemplateRequests?: number };
 type BusinessDetail = {
   id: string; name: string; phone: string | null; address: string | null; createdAt: string; isActive: boolean;
-  deactivatedReason: string | null; status: LicenseStatus; surveyEnabled: boolean; businessType: string; vehicleKinds: string[]; brandId: string | null; brand: string | null; mine: boolean;
+  deactivatedReason: string | null; status: LicenseStatus; surveyEnabled: boolean; businessType: string; otherActivityText?: string | null; vehicleKinds: string[]; brandId: string | null; brand: string | null; mine: boolean;
   excludeFromStats?: boolean;
   acquisitionSource?: string | null;
   acquisitionOther?: string | null;
@@ -123,7 +125,7 @@ function AdminPage({ title, back, onBack, children }: { title: string; back: str
 
 /** Platform admin panel: every business (branch), its subscription and switch, and the price list. */
 export function AdminPanel({ onBack }: { onBack?: () => void }) {
-  const [view, setView] = useState<{ page: "list" } | { page: "business"; id: string } | { page: "plans" } | { page: "license-catalog" } | { page: "survey" } | { page: "catalog" } | { page: "brands" } | { page: "sms"; openCharges?: boolean } | { page: "sms-logs" } | { page: "platform" } | { page: "festival" } | { page: "license-orders" }>({ page: "list" });
+  const [view, setView] = useState<{ page: "list" } | { page: "business"; id: string } | { page: "plans" } | { page: "license-catalog" } | { page: "survey" } | { page: "catalog" } | { page: "brands" } | { page: "sms"; openCharges?: boolean } | { page: "sms-logs" } | { page: "platform" } | { page: "festival" } | { page: "license-orders" } | { page: "type-requests" }>({ page: "list" });
   useEffect(() => { window.scrollTo(0, 0); }, [view]);
   if (view.page === "business") return <AdminBusiness id={view.id} onBack={() => setView({ page: "list" })} />;
   if (view.page === "license-catalog") return <AdminLicenseCatalog onBack={() => setView({ page: "list" })} onLegacyPlans={() => setView({ page: "plans" })} />;
@@ -136,6 +138,7 @@ export function AdminPanel({ onBack }: { onBack?: () => void }) {
   if (view.page === "platform") return <AdminPlatformSettings onBack={() => setView({ page: "list" })} />;
   if (view.page === "festival") return <AdminFestival onBack={() => setView({ page: "list" })} />;
   if (view.page === "license-orders") return <AdminLicenseOrders onBack={() => setView({ page: "list" })} onOpen={(id) => setView({ page: "business", id })} />;
+  if (view.page === "type-requests") return <AdminTypeRequests onBack={() => setView({ page: "list" })} onOpen={(id) => setView({ page: "business", id })} />;
   if (view.page === "survey")
     return (
       <AdminPage title="سؤال‌های نظرسنجی" back="فهرست" onBack={() => setView({ page: "list" })}>
@@ -146,7 +149,8 @@ export function AdminPanel({ onBack }: { onBack?: () => void }) {
   return <AdminList onBack={onBack} onOpen={(id) => setView({ page: "business", id })} onLicenseCatalog={() => setView({ page: "license-catalog" })} onSurvey={() => setView({ page: "survey" })}
     onCatalog={() => setView({ page: "catalog" })} onSms={() => setView({ page: "sms" })} onSmsCharges={() => setView({ page: "sms", openCharges: true })}
     onSmsLogs={() => setView({ page: "sms-logs" })} onBrands={() => setView({ page: "brands" })}
-    onPlatform={() => setView({ page: "platform" })} onFestival={() => setView({ page: "festival" })} onLicenseOrders={() => setView({ page: "license-orders" })} />;
+    onPlatform={() => setView({ page: "platform" })} onFestival={() => setView({ page: "festival" })} onLicenseOrders={() => setView({ page: "license-orders" })}
+    onTypeRequests={() => setView({ page: "type-requests" })} />;
 }
 
 function AdminMenuBadge({ count }: { count: number }) {
@@ -154,10 +158,10 @@ function AdminMenuBadge({ count }: { count: number }) {
   return <span className="admin-menu-badge font-num" aria-label={`${count} در انتظار`}>{formatNumber(count)}</span>;
 }
 
-function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSms, onSmsCharges, onSmsLogs, onBrands, onPlatform, onFestival, onLicenseOrders }: {
+function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSms, onSmsCharges, onSmsLogs, onBrands, onPlatform, onFestival, onLicenseOrders, onTypeRequests }: {
   onBack?: () => void; onOpen: (id: string) => void; onLicenseCatalog: () => void; onSurvey: () => void; onCatalog: () => void;
   onSms: () => void; onSmsCharges: () => void; onSmsLogs: () => void; onBrands: () => void;
-  onPlatform: () => void; onFestival: () => void; onLicenseOrders: () => void;
+  onPlatform: () => void; onFestival: () => void; onLicenseOrders: () => void; onTypeRequests: () => void;
 }) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -165,6 +169,7 @@ function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSm
   const [statsFilter, setStatsFilter] = useState<"all" | "in" | "out">("all");
   const [rows, setRows] = useState<BusinessRow[] | null>(null);
   const [smsPending, setSmsPending] = useState<SmsAdminPending | null>(null);
+  const [typePending, setTypePending] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const pageSize = 20;
@@ -187,6 +192,9 @@ function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSm
     api<SmsAdminPending>("/api/v1/admin/sms")
       .then((d) => setSmsPending(d))
       .catch(() => setSmsPending(null));
+    api<{ id: string }[]>("/api/v1/admin/type-requests")
+      .then((r) => setTypePending(r.length))
+      .catch(() => setTypePending(0));
   }, []);
 
   useEffect(() => { setPage(0); }, [q, filter, acqFilter, statsFilter]);
@@ -216,6 +224,10 @@ function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSm
         <button type="button" onClick={onLicenseOrders}>سفارش‌های اشتراک</button>
         <button type="button" onClick={onPlatform}>تنظیمات پلتفرم</button>
         <button type="button" onClick={onFestival}>جشنواره</button>
+        <button type="button" className="admin-menu-row" onClick={onTypeRequests}>
+          درخواست تغییر نوع
+          <AdminMenuBadge count={typePending} />
+        </button>
         <button onClick={onSurvey}>سؤال‌های نظرسنجی</button>
         <button onClick={onCatalog}>کالا و خدمات پرمصرف</button>
         <button type="button" className="admin-menu-row" onClick={onSms}>
@@ -296,9 +308,10 @@ function AdminBusiness({ id, onBack }: { id: string; onBack: () => void }) {
   const [b, setB] = useState<BusinessDetail | null>(null);
   const [packages, setPackages] = useState<LicensePackageRow[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<null | "grant" | "deactivate" | { revoke: string }>(null);
+  const [sheet, setSheet] = useState<null | "grant" | "deactivate" | "set-type" | { revoke: string }>(null);
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState("");
+  const [typeForm, setTypeForm] = useState({ type: "", other: "", reason: "" });
 
   const load = useCallback(async () => {
     try {
@@ -377,6 +390,18 @@ function AdminBusiness({ id, onBack }: { id: string; onBack: () => void }) {
             onChange={(e) => run(() => api(`/api/v1/admin/businesses/${id}`, { method: "PATCH", body: { excludeFromStats: e.target.checked } }),
               e.target.checked ? "از آمار خارج شد" : "داخل آمار قرار گرفت")} />
         </label>
+      </div>
+
+      <h3>نوع کسب‌وکار</h3>
+      <div className="card admin-facts">
+        <p><strong>{businessTypeLabel(b.businessType)}</strong>
+          {b.businessType === "other" && b.otherActivityText ? ` — ${b.otherActivityText}` : ""}
+        </p>
+        <p className="muted small">تغییر مستقیم نوع، خدمات خارج از حوزه‌های تازه را از پروفایل برمی‌دارد و درخواست در انتظار را می‌بندد.</p>
+        <button type="button" className="secondary" disabled={busy}
+          onClick={() => { setTypeForm({ type: b.businessType, other: b.otherActivityText ?? "", reason: "" }); setSheet("set-type"); }}>
+          تغییر نوع
+        </button>
       </div>
 
       <h3>وسایل قابل پذیرش</h3>
@@ -461,6 +486,131 @@ function AdminBusiness({ id, onBack }: { id: string; onBack: () => void }) {
         <p>این دوره از اعتبار شعبه کم می‌شود (برای ثبت اشتباه). در سابقه با برچسب «لغو شده» می‌ماند.</p>
         <SheetOption label={busy ? "در حال لغو…" : "بله، لغو شود"} tone="danger" disabled={busy}
           onClick={() => typeof sheet === "object" && sheet && run(() => api(`/api/v1/admin/licenses/${sheet.revoke}`, { method: "DELETE" }), "اشتراک لغو شد")} />
+      </BottomSheet>
+
+      <BottomSheet open={sheet === "set-type"} title="تغییر نوع کسب‌وکار" onClose={() => setSheet(null)}>
+        <form onSubmit={(e) => {
+          e.preventDefault();
+          if (!typeForm.type) return;
+          if (typeForm.type === "other" && typeForm.other.trim().length < 2) {
+            notify("چه کاری انجام می‌دهند را بنویسید.", "error");
+            return;
+          }
+          void run(() => api(`/api/v1/admin/tenants/${id}/business-type`, {
+            method: "PUT",
+            body: {
+              businessType: typeForm.type,
+              otherActivityText: typeForm.type === "other" ? typeForm.other.trim() : undefined,
+              reason: typeForm.reason.trim() || undefined,
+            },
+          }), "نوع ذخیره شد");
+        }} noValidate>
+          <BusinessTypeCards value={typeForm.type} onChange={(k) => setTypeForm({ ...typeForm, type: k })} />
+          {typeForm.type === "other" && (
+            <Field label="چه کاری انجام می‌دهند؟">
+              <input value={typeForm.other} onChange={(e) => setTypeForm({ ...typeForm, other: e.target.value })} maxLength={80} />
+            </Field>
+          )}
+          <Field label="دلیل (برای سابقه)">
+            <input value={typeForm.reason} onChange={(e) => setTypeForm({ ...typeForm, reason: e.target.value })} maxLength={200} />
+          </Field>
+          <button className="primary block" disabled={busy} aria-busy={busy}>{busy ? "در حال ذخیره…" : "ذخیرهٔ نوع"}</button>
+        </form>
+      </BottomSheet>
+    </AdminPage>
+  );
+}
+
+type TypeRequestRow = {
+  id: string; tenantId: string; tenantName: string; fromType: string; toType: string;
+  note: string | null; otherActivityText?: string | null; status: string; createdAt: string;
+};
+
+function AdminTypeRequests({ onBack, onOpen }: { onBack: () => void; onOpen: (id: string) => void }) {
+  const { notify } = useFeedback();
+  const [rows, setRows] = useState<TypeRequestRow[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [rejectFor, setRejectFor] = useState<TypeRequestRow | null>(null);
+  const [rejectNote, setRejectNote] = useState("");
+
+  const load = useCallback(() => {
+    api<TypeRequestRow[]>("/api/v1/admin/type-requests")
+      .then((r) => { setRows(r); setError(null); })
+      .catch((e) => setError(errorText(e)));
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  async function approve(row: TypeRequestRow) {
+    setBusyId(row.id);
+    try {
+      await api(`/api/v1/admin/type-requests/${row.id}/approve`, { method: "POST", body: {} });
+      notify("تأیید شد");
+      load();
+    } catch (e) {
+      notify(errorText(e), "error");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function reject() {
+    if (!rejectFor) return;
+    if (rejectNote.trim().length < 1) {
+      notify("دلیل رد را بنویسید.", "error");
+      return;
+    }
+    setBusyId(rejectFor.id);
+    try {
+      await api(`/api/v1/admin/type-requests/${rejectFor.id}/reject`, {
+        method: "POST", body: { decisionNote: rejectNote.trim() },
+      });
+      notify("رد شد");
+      setRejectFor(null);
+      setRejectNote("");
+      load();
+    } catch (e) {
+      notify(errorText(e), "error");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <AdminPage title="درخواست تغییر نوع" back="فهرست" onBack={onBack}>
+      <p className="muted small">درخواست‌های در انتظار مالکان شعبه‌ها برای تغییر نوع کسب‌وکار.</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      {!rows ? <Skeleton /> : rows.length === 0 ? (
+        <p className="muted">درخواستی در انتظار نیست.</p>
+      ) : (
+        <div className="settings-list">
+          {rows.map((r) => (
+            <div key={r.id} className="settings-row static">
+              <span className="settings-row-text">
+                <button type="button" className="link" onClick={() => onOpen(r.tenantId)}>{r.tenantName}</button>
+                <span className="muted small">
+                  {businessTypeLabel(r.fromType)} → {businessTypeLabel(r.toType)}
+                  {r.toType === "other" && r.otherActivityText ? ` (${r.otherActivityText})` : ""}
+                  {" · "}{jalaliDate.format(new Date(r.createdAt))}
+                </span>
+                {r.note && <span className="muted small">{r.note}</span>}
+              </span>
+              <span className="row-actions">
+                <button type="button" className="link" disabled={busyId === r.id} aria-busy={busyId === r.id}
+                  onClick={() => { void approve(r); }}>تأیید</button>
+                <button type="button" className="link danger" disabled={busyId === r.id}
+                  onClick={() => { setRejectFor(r); setRejectNote(""); }}>رد</button>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      <BottomSheet open={!!rejectFor} title="رد درخواست" onClose={() => setRejectFor(null)}>
+        <Field label="دلیل رد">
+          <input value={rejectNote} onChange={(e) => setRejectNote(e.target.value)} maxLength={200} />
+        </Field>
+        <SheetOption label={busyId ? "در حال رد…" : "رد درخواست"} tone="danger" disabled={!!busyId}
+          onClick={() => { void reject(); }} />
       </BottomSheet>
     </AdminPage>
   );
@@ -1338,10 +1488,14 @@ function AdminBrands({ onBack, onOpen }: { onBack: () => void; onOpen: (id: stri
               <input value={f.newBrand} onChange={(e) => setF({ ...f, newBrand: e.target.value })} maxLength={120} />
             </Field>
           )}
-          <div className="segmented wide" role="radiogroup" aria-label="نوع کسب‌وکار">
-            {[["motorcycle_repair", "موتورسازی"], ["car_repair", "تعمیرات خودرو"], ["quick_service", "آپاراتی"]].map(([k, l]) => (
-              <button type="button" key={k} role="radio" aria-checked={f.type === k} className={f.type === k ? "on" : ""} onClick={() => setF({ ...f, type: k })}>{l}</button>
-            ))}
+          <div className="field">
+            <span className="label">نوع کسب‌وکار</span>
+            <div className="segmented wide wrap" role="radiogroup" aria-label="نوع کسب‌وکار">
+              {BUSINESS_TYPE_OPTIONS.map((t) => (
+                <button type="button" key={t.key} role="radio" aria-checked={f.type === t.key} className={f.type === t.key ? "on" : ""}
+                  onClick={() => setF({ ...f, type: t.key })}>{t.label}</button>
+              ))}
+            </div>
           </div>
           <Field label="موبایل مدیر شعبه" error={errors.ownerMobile}><MobileInput value={f.mobile} onChange={(v) => setF({ ...f, mobile: v })} /></Field>
           <Field label="نام مدیر شعبه (اگر عضو جدید است)" error={errors.ownerName}><input value={f.owner} onChange={(e) => setF({ ...f, owner: e.target.value })} maxLength={80} /></Field>

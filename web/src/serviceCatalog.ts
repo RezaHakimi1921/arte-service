@@ -80,6 +80,50 @@ export const CATALOG_SERVICES: CatalogService[] = [
 const byKey = Object.fromEntries(CATALOG_SERVICES.map((s) => [s.key, s]));
 const domainByKey = Object.fromEntries(CATALOG_DOMAINS.map((d) => [d.key, d]));
 
+/** Doc 62 §4 — mirrors Arte.Core BusinessTypes. */
+export const BUSINESS_TYPE_OPTIONS: { key: string; label: string; hint: string }[] = [
+  { key: "motorcycle_repair", label: "موتورسازی", hint: "تعمیر و سرویس موتورسیکلت" },
+  { key: "car_repair", label: "تعمیرگاه خودرو", hint: "مکانیکی، بدنه، برق و دیاگ" },
+  { key: "quick_service", label: "تعویض روغن و آپاراتی", hint: "روغن، تایر و باتری" },
+  { key: "multi", label: "چندکاره", hint: "خودرو و موتور با هم" },
+  { key: "other", label: "سایر", hint: "اگر در چهار گزینه نبود" },
+];
+
+export function businessTypeLabel(key: string | null | undefined): string {
+  return BUSINESS_TYPE_OPTIONS.find((t) => t.key === key)?.label ?? key ?? "—";
+}
+
+/** Non-experimental domain keys allowed for a business type (doc 62 §4.3). */
+export function domainKeysForBusinessType(type: string): string[] {
+  switch (type) {
+    case "motorcycle_repair": return ["motorcycle", "oil_service", "tires"];
+    case "car_repair": return ["car_repair", "car_body", "car_electrical", "diagnostics", "tires", "ac", "oil_service"];
+    case "quick_service": return ["oil_service", "tires", "car_electrical"];
+    case "multi":
+    case "other": return CATALOG_DOMAINS.filter((d) => !d.experimental).map((d) => d.key);
+    default: return [];
+  }
+}
+
+/** All non-experimental service keys in the domains of this type (signup defaults: all on). */
+export function defaultServiceKeysForBusinessType(type: string): string[] {
+  const allowed = new Set(domainKeysForBusinessType(type));
+  return CATALOG_SERVICES.filter((s) => !s.experimental && allowed.has(s.domainKey)).map((s) => s.key);
+}
+
+export function domainsForBusinessType(type: string | null | undefined, hideExperimental = true): CatalogDomain[] {
+  if (!type) {
+    return hideExperimental ? CATALOG_DOMAINS.filter((d) => !d.experimental) : [...CATALOG_DOMAINS];
+  }
+  const allowed = new Set(domainKeysForBusinessType(type));
+  return CATALOG_DOMAINS.filter((d) => allowed.has(d.key) && (!hideExperimental || !d.experimental));
+}
+
+export function servicesForBusinessType(type: string | null | undefined, hideExperimental = true): CatalogService[] {
+  const domains = new Set(domainsForBusinessType(type, hideExperimental).map((d) => d.key));
+  return CATALOG_SERVICES.filter((s) => domains.has(s.domainKey) && (!hideExperimental || !s.experimental));
+}
+
 export function profileSummary(keys: string[]): string {
   const list = [...new Set(keys.filter((k) => byKey[k]))];
   if (list.length === 0) return "هنوز خدماتی برای این مجموعه مشخص نشده است.";

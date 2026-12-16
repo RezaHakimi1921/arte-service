@@ -13,7 +13,7 @@ import { Intro } from "./mechanic";
 import { NotificationBell } from "./survey";
 import { SmsCreditAlarm } from "./smsQueue";
 import { Tour, type TourStep } from "./tour";
-import { AuthLayout, Login, SignupView, TrialWelcome, type FoundingWelcome, type SignupChannel } from "./login";
+import { AuthLayout, Login, SignupView, TrialWelcome, type FoundingWelcome, type SignupPayload } from "./login";
 import { TrackPage } from "./track";
 import { BranchBlocked, LicenseBanner, LicensePage, type LicenseStatus } from "./license";
 import { AdminPanel } from "./admin";
@@ -21,7 +21,7 @@ import { useFeedback } from "./feedback";
 import { setBusinessKinds } from "./vehicleForm";
 import { VideoTrashPage, WorkshopListsPage } from "./workshop";
 import { FinancePage } from "./finance";
-import { AccountPage, AppearancePage, BusinessPage, ChecklistBindingsPage, CustomerPage, IntakeRulesPage, ROLE_NAMES, ServicesProfilePage, SettingsHome, SmsCreditPage, StaffPage, type SettingsPage } from "./settings";
+import { AccountPage, AppearancePage, BusinessPage, BusinessTypePage, ChecklistBindingsPage, CustomerPage, IntakeRulesPage, ROLE_NAMES, ServicesProfilePage, SettingsHome, SmsCreditPage, StaffPage, type SettingsPage } from "./settings";
 import { CatalogView, ReceivablesView } from "./billing";
 import { Customers, type CustomerProfileState } from "./customers";
 import { Skeleton } from "./design";
@@ -231,7 +231,7 @@ function ChooseBusiness({ session, onDone }: { session: Session; onDone: (s: Ses
 
   const select = (tenantId: string) => api<Session>("/api/v1/auth/select-tenant", { body: { tenantId } });
 
-  async function create(ownerName: string, shopName: string, serviceKeys: string[], channel: SignupChannel) {
+  async function create(payload: SignupPayload) {
     const params = new URLSearchParams(location.search);
     const t = await api<{
       id: string; trialCaseLimit: number; founding?: boolean;
@@ -240,11 +240,13 @@ function ChooseBusiness({ session, onDone }: { session: Session; onDone: (s: Ses
       festivalDiscountUntil?: string | null; festivalDiscountUnlimited?: boolean;
     }>("/api/v1/tenants", {
       body: {
-        ownerName,
-        name: shopName || undefined,
-        serviceKeys,
-        acquisitionSource: channel.acquisitionSource,
-        acquisitionOther: channel.acquisitionOther,
+        ownerName: payload.ownerName,
+        name: payload.shopName || undefined,
+        businessType: payload.businessType,
+        otherActivityText: payload.otherActivityText,
+        serviceKeys: payload.serviceKeys,
+        acquisitionSource: payload.channel.acquisitionSource,
+        acquisitionOther: payload.channel.acquisitionOther,
         utmSource: params.get("utm_source") || undefined,
         utmMedium: params.get("utm_medium") || undefined,
         utmCampaign: params.get("utm_campaign") || undefined,
@@ -465,6 +467,7 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
     else if (morePage === "catalog") page = <CatalogView onBack={back} canSeeCost={me.business!.role === "owner"} />;
     else if (morePage === "account") page = <AccountPage onBack={back} />;
     else if (morePage === "business") page = <BusinessPage onBack={back} onSaved={onSettingsChanged} />;
+    else if (morePage === "businessType") page = <BusinessTypePage onBack={back} onSaved={onSettingsChanged} />;
     else if (morePage === "services") page = <ServicesProfilePage onBack={back} onSaved={onSettingsChanged} />;
     else if (morePage === "intake") page = <IntakeRulesPage onBack={back} onSaved={onSettingsChanged} />;
     else if (morePage === "finance") page = <FinancePage onBack={back} />;

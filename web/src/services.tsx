@@ -1,7 +1,40 @@
 import { useEffect, useMemo, useState } from "react";
 import { formatNumber, toLatinDigits } from "./ui";
 import { serviceCategoriesFor } from "./vehicles";
-import { CATALOG_DOMAINS, CATALOG_SERVICES, filterServiceCategories, profileSummary } from "./serviceCatalog";
+import {
+  BUSINESS_TYPE_OPTIONS,
+  CATALOG_DOMAINS,
+  CATALOG_SERVICES,
+  domainsForBusinessType,
+  filterServiceCategories,
+  profileSummary,
+  servicesForBusinessType,
+} from "./serviceCatalog";
+
+/** Five large cards for choosing business type (doc 62 §4.3). */
+export function BusinessTypeCards({
+  value, onChange, invalid, id,
+}: {
+  value: string; onChange: (key: string) => void; invalid?: boolean; id?: string;
+}) {
+  return (
+    <div className={`business-type-cards${invalid ? " invalid" : ""}`} id={id} role="radiogroup" aria-label="نوع کسب‌وکار">
+      {BUSINESS_TYPE_OPTIONS.map((t) => (
+        <button
+          key={t.key}
+          type="button"
+          role="radio"
+          aria-checked={value === t.key}
+          className={`business-type-card${value === t.key ? " on" : ""}`}
+          onClick={() => onChange(t.key)}
+        >
+          <strong>{t.label}</strong>
+          <span className="muted small">{t.hint}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
 
 /**
  * Multi-select for requested services, from the categorised list only (no free text):
@@ -26,7 +59,7 @@ export function ServicePicker({
   if (categories.length === 0) {
     return (
       <p className="muted small">
-        با پروفایل کاری فعلی برای این نوع وسیله خدمتی در فهرست پذیرش نیست. از تنظیمات ← «پروفایل کاری / خدمات» حوزه‌های خود را تنظیم کنید.
+        با پروفایل کاری فعلی برای این نوع وسیله خدمتی در فهرست پذیرش نیست. از تنظیمات ← «خدمات» حوزه‌های خود را تنظیم کنید.
       </p>
     );
   }
@@ -84,41 +117,77 @@ function ExpBadge() {
   return <span className="badge warn catalog-exp">آزمایشی</span>;
 }
 
-/** Platform catalog: pick service keys at signup or in settings (domains + services, search, tags). */
+/**
+ * Platform catalog: pick service keys at signup or in settings.
+ * When `businessType` is set, only that type's domains are shown; experimental domains stay hidden.
+ */
 export function OfferedServicesPicker({
-  value, onChange, invalid, id,
-}: { value: string[]; onChange: (keys: string[]) => void; invalid?: boolean; id?: string }) {
+  value, onChange, invalid, id, businessType, hideExperimental = true,
+}: {
+  value: string[];
+  onChange: (keys: string[]) => void;
+  invalid?: boolean;
+  id?: string;
+  businessType?: string | null;
+  hideExperimental?: boolean;
+}) {
+  const catalogDomains = useMemo(
+    () => domainsForBusinessType(businessType, hideExperimental),
+    [businessType, hideExperimental],
+  );
+  const catalogServices = useMemo(
+    () => servicesForBusinessType(businessType, hideExperimental),
+    [businessType, hideExperimental],
+  );
+
   const selectedDomains = useMemo(() => {
     const fromKeys = new Set(value.map((k) => catalogServiceByKey[k]?.domainKey).filter(Boolean) as string[]);
     return fromKeys;
   }, [value]);
 
-  const [domains, setDomains] = useState<Set<string>>(() => new Set(selectedDomains));
+  const [domains, setDomains] = useState<Set<string>>(() => {
+    if (selectedDomains.size > 0) return new Set(selectedDomains);
+    return new Set(catalogDomains.map((d) => d.key));
+  });
   const [q, setQ] = useState("");
 
   useEffect(() => {
-    if (selectedDomains.size > 0) setDomains((prev) => new Set([...prev, ...selectedDomains]));
-  }, [selectedDomains]);
+    setDomains((prev) => {
+      const allowed = new Set(catalogDomains.map((d) => d.key));
+      const next = new Set([...prev].filter((k) => allowed.has(k)));
+      if (selectedDomains.size > 0) {
+        for (const k of selectedDomains) if (allowed.has(k)) next.add(k);
+      }
+      if (next.size === 0) return new Set(allowed);
+      return next;
+    });
+  }, [catalogDomains, selectedDomains]);
 
   const norm = (x: string) => toLatinDigits(x).replace(/[‌\s]/g, "").replace(/ي/g, "ی").replace(/ك/g, "ک");
   const query = q.trim();
   const searching = query.length > 0;
 
   const visibleDomains = searching
-    ? CATALOG_DOMAINS.filter((d) => {
+    ? catalogDomains.filter((d) => {
         if (norm(d.titleFa).includes(norm(query))) return true;
-        return CATALOG_SERVICES.some((s) => s.domainKey === d.key && (norm(s.titleFa).includes(norm(query)) || s.key.includes(query)));
+        return catalogServices.some((s) => s.domainKey === d.key && (norm(s.titleFa).includes(norm(query)) || s.key.includes(query)));
       })
-    : CATALOG_DOMAINS;
+    : catalogDomains;
 
   const activeDomains = searching ? new Set(visibleDomains.map((d) => d.key)) : domains;
 
   const shownServices = useMemo(() => {
-    let list = CATALOG_SERVICES;
+    let list = catalogServices;
     if (!searching && domains.size > 0) list = list.filter((s) => domains.has(s.domainKey));
-    if (searching) list = list.filter((s) => activeDomains.has(s.domainKey) && (norm(s.titleFa).includes(norm(query)) || norm(domainByKey[s.domainKey].titleFa).includes(norm(query)) || s.key.includes(query)));
+    if (searching) {
+      list = list.filter((s) =>
+        activeDomains.has(s.domainKey)
+        && (norm(s.titleFa).includes(norm(query))
+          || norm(domainByKey[s.domainKey]?.titleFa ?? "").includes(norm(query))
+          || s.key.includes(query)));
+    }
     return list;
-  }, [searching, domains, query, activeDomains]);
+  }, [searching, domains, query, activeDomains, catalogServices]);
 
   const toggleDomain = (key: string) => {
     setDomains((prev) => {
@@ -156,7 +225,7 @@ export function OfferedServicesPicker({
       </div>
       {!searching && (
         <div className="checks offered-domains" role="group" aria-label="حوزه‌های کاری (چند انتخابی)">
-          {CATALOG_DOMAINS.map((d) => (
+          {catalogDomains.map((d) => (
             <label key={d.key} className={`check-chip${domains.has(d.key) ? " on" : ""}`}>
               <input type="checkbox" checked={domains.has(d.key)} onChange={() => toggleDomain(d.key)} />
               <span className="box" aria-hidden="true">{domains.has(d.key) ? "✓" : ""}</span>
@@ -179,9 +248,9 @@ export function OfferedServicesPicker({
               <input type="checkbox" checked={value.includes(s.key)} onChange={() => toggleService(s.key)} />
               <span className="box" aria-hidden="true">{value.includes(s.key) ? "✓" : ""}</span>
               <span className="offered-domain-label">
-                <span className="muted small">{d.titleFa} · </span>
+                <span className="muted small">{d?.titleFa} · </span>
                 {s.titleFa}
-                {(d.experimental || s.experimental) && <ExpBadge />}
+                {(d?.experimental || s.experimental) && <ExpBadge />}
               </span>
             </label>
           );
