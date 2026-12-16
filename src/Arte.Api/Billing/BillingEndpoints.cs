@@ -26,7 +26,7 @@ public static class BillingEndpoints
 
     public sealed record VoidPaymentInput(string? Reason, bool? KeepForShop);
 
-    public sealed record CatalogInput(string? Kind, string? Title, long? DefaultPriceRials, long? DefaultCostRials, int? DefaultWarrantyDays, bool? IsActive);
+    public sealed record CatalogInput(string? Kind, string? Title, string? Brand, long? DefaultPriceRials, long? DefaultCostRials, int? DefaultWarrantyDays, bool? IsActive);
 
     private const long MaxRials = 1_000_000_000_000; // 100 billion toman: anything above is a typo
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -100,6 +100,8 @@ public static class BillingEndpoints
                 std = await db.StandardItems.AsNoTracking().SingleOrDefaultAsync(x => x.Id == sid && x.IsActive, ct);
                 if (std is null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["standardItemId"] = ["قلم انتخاب‌شده پیدا نشد."] });
                 cat ??= await db.CatalogItems.SingleOrDefaultAsync(x => x.StandardItemId == sid, ct);
+                if (cat is { IsActive: false })
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["standardItemId"] = ["این قلم برای مجموعه خاموش است."] });
             }
 
             var kind = req.Kind ?? cat?.Kind ?? std?.Kind ?? ItemKinds.Part;
@@ -149,7 +151,7 @@ public static class BillingEndpoints
             var memory = cat;
             if (memory is null && std is not null)
             {
-                memory = new CatalogItem { Kind = std.Kind, Title = std.Title, StandardItemId = std.Id, CreatedAt = now };
+                memory = new CatalogItem { Kind = std.Kind, Title = std.Title, Brand = std.Brand, StandardItemId = std.Id, CreatedAt = now };
                 db.CatalogItems.Add(memory);
                 item.CatalogItemId = memory.Id;
             }
@@ -456,16 +458,17 @@ public static class BillingEndpoints
         if (!string.IsNullOrEmpty(term) && term.Length <= 60)
         {
             var like = $"%{term.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
-            items = items.Where(x => EF.Functions.ILike(x.Title, like, "\\"));
+            items = items.Where(x => EF.Functions.ILike(x.Title, like, "\\")
+                || (x.Brand != null && EF.Functions.ILike(x.Brand, like, "\\")));
         }
         // Purchase prices and profit are the owner's alone, whatever permissions others were given.
         var showCost = me.RequiredMembership.Role == Roles.Owner;
         return Results.Ok(await items.OrderBy(x => x.Title).Take(50)
             .Select(x => new
             {
-                x.Id, x.Kind, x.Title, x.DefaultPriceRials,
+                x.Id, x.Kind, x.Title, x.Brand, x.DefaultPriceRials,
                 DefaultCostRials = showCost ? x.DefaultCostRials : null,
-                x.DefaultWarrantyDays, x.IsActive,
+                x.DefaultWarrantyDays, x.IsActive, x.StandardItemId,
             })
             .ToListAsync(ct));
     }
@@ -474,10 +477,12 @@ public static class BillingEndpoints
     {
         var errors = ValidateCatalog(req, isNew: true);
         if (req.DefaultCostRials is { } dc && dc > (req.DefaultPriceRials ?? 0)) errors["defaultCostRials"] = ["قیمت خرید نمی‌تواند از قیمت فروش بیشتر باشد."];
+        var brand = StandardCatalogVisibility.NormalizeBrand(req.Brand, out var brandErr);
+        if (brandErr is not null) errors["brand"] = [brandErr];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
         var item = new CatalogItem
         {
-            Kind = req.Kind!, Title = req.Title!.Trim(), DefaultPriceRials = req.DefaultPriceRials ?? 0,
+            Kind = req.Kind!, Title = req.Title!.Trim(), Brand = brand, DefaultPriceRials = req.DefaultPriceRials ?? 0,
             DefaultCostRials = me.RequiredMembership.Has(Permissions.ReportsView) ? req.DefaultCostRials : null,
             DefaultWarrantyDays = req.DefaultWarrantyDays, CreatedAt = clock.UtcNow,
         };
@@ -513,12 +518,22 @@ public static class BillingEndpoints
     private static async Task<IResult> UpdateCatalogAsync(Guid id, CatalogInput req, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct)
     {
         var errors = ValidateCatalog(req, isNew: false);
+        if (req.Brand is not null)
+        {
+            var brand = StandardCatalogVisibility.NormalizeBrand(req.Brand, out var brandErr);
+            if (brandErr is not null) errors["brand"] = [brandErr];
+            else if (errors.Count == 0)
+            {
+                // applied below after load
+            }
+        }
         if (errors.Count > 0) return Results.ValidationProblem(errors);
         var item = await db.CatalogItems.SingleOrDefaultAsync(x => x.Id == id, ct);
         if (item is null) return Results.NotFound();
         var (oldPrice, oldCost) = (item.DefaultPriceRials, item.DefaultCostRials);
         if (req.Title is not null) item.Title = req.Title.Trim();
         if (req.Kind is not null) item.Kind = req.Kind;
+        if (req.Brand is not null) item.Brand = StandardCatalogVisibility.NormalizeBrand(req.Brand, out _);
         if (req.DefaultPriceRials is not null) item.DefaultPriceRials = req.DefaultPriceRials.Value;
         if (req.DefaultCostRials is not null && me.RequiredMembership.Has(Permissions.ReportsView)) item.DefaultCostRials = req.DefaultCostRials;
         if (item.DefaultPriceRials != oldPrice || item.DefaultCostRials != oldCost)
@@ -709,6 +724,8 @@ public static class BillingEndpoints
         if (req.DefaultPriceRials is < 0 or > MaxRials) e["defaultPriceRials"] = ["قیمت نامعتبر است."];
         if (req.DefaultCostRials is < 0 or > MaxRials) e["defaultCostRials"] = ["قیمت خرید نامعتبر است."];
         if (req.DefaultWarrantyDays is < 0 or > 3650) e["defaultWarrantyDays"] = ["ضمانت نامعتبر است."];
+        if (req.Brand is { Length: > StandardCatalogVisibility.BrandMax })
+            e["brand"] = [$"برند حداکثر {StandardCatalogVisibility.BrandMax} حرف."];
         return e;
     }
 

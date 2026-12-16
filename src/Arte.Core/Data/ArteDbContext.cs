@@ -413,6 +413,7 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
             e.Property(x => x.Kind).HasMaxLength(20);
             e.Property(x => x.Title).HasMaxLength(120);
             e.Property(x => x.Category).HasMaxLength(40);
+            e.Property(x => x.Brand).HasMaxLength(40);
             e.HasIndex(x => x.SortOrder);
             e.HasData(StandardCatalogSeed.Items);
         });
@@ -750,6 +751,7 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
         {
             e.Property(x => x.Kind).HasMaxLength(20);
             e.Property(x => x.Title).HasMaxLength(120);
+            e.Property(x => x.Brand).HasMaxLength(40);
             e.HasIndex(x => new { x.TenantId, x.Kind, x.Title });
         });
 

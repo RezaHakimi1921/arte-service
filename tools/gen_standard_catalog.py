@@ -61,6 +61,7 @@ for group, cats in items.items():
             order += 1
             i = gid("item", group, t)
             item_ids[(group, t)] = i
+            # Brand left null for generic seed rows; brand_items (doc 64) are added in a later pass.
             rows.append(f'        new() {{ Id = new Guid("{i}"), Kind = {cs(kind)}, Category = {cs(cat)}, Title = {cs(t)}, VehicleKinds = VehicleGroups.{group}, SortOrder = {order} }},')
 out.append("    public static StandardItem[] Items =>")
 out.append("    [")

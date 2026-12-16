@@ -149,6 +149,8 @@ public sealed class CatalogItem : ITenantOwned
     public DateTimeOffset CreatedAt { get; set; }
     /// <summary>This business's price for a shared starter item; updated to the last price used.</summary>
     public Guid? StandardItemId { get; set; }
+    /// <summary>Optional brand on a shop-owned row (doc 64); for standard-linked rows usually copied from StandardItem.</summary>
+    public string? Brand { get; set; }
 }
 
 /// <param name="DiscountRials">Discounts actually applied on billed lines.</param>
