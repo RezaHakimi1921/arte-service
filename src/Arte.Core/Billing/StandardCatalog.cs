@@ -13,6 +13,8 @@ public sealed class StandardItem
     public required string Title { get; set; }
     /// <summary>Group heading in pickers: «روغن و فیلتر», «ترمز», «برق»…</summary>
     public required string Category { get; set; }
+    /// <summary>Optional brand label (doc 64); empty for generic starter rows.</summary>
+    public string? Brand { get; set; }
     /// <summary>Asset kinds it applies to (motorcycle, or the car kinds).</summary>
     public string[] VehicleKinds { get; set; } = [];
     public int SortOrder { get; set; }

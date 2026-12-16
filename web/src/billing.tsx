@@ -68,10 +68,10 @@ export function TechServiceBilling({ services }: { services: TechServiceBillingR
     </div>
   );
 }
-type CatalogRow = { id: string; kind: string; title: string; defaultPriceRials: number; defaultCostRials: number | null; defaultWarrantyDays: number | null; isActive: boolean };
+type CatalogRow = { id: string; kind: string; title: string; brand?: string | null; defaultPriceRials: number; defaultCostRials: number | null; defaultWarrantyDays: number | null; isActive: boolean; standardItemId?: string | null };
 type Assignable = { id: string; name: string; role: string };
 /** A shared starter item, with this business's remembered price (null until first used). */
-type StdItem = { id: string; kind: string; title: string; category: string; priceRials: number | null; costRials: number | null };
+type StdItem = { id: string; kind: string; title: string; category: string; brand?: string | null; priceRials: number | null; costRials: number | null; enabled?: boolean };
 type StdPackage = { id: string; title: string; description: string | null; lines: { item: StdItem; quantity: number; optional: boolean }[] };
 type Standard = { items: StdItem[]; packages: StdPackage[] };
 
@@ -825,6 +825,10 @@ function ItemSheet({ open, kind: initialKind, item, canSeeCost, canAssignLabor, 
     return () => clearTimeout(t);
   }, [open, item, title, kind, catalogId]);
 
+  function stdLabel(x: StdItem) {
+    return x.brand ? `${x.title} · ${x.brand}` : x.title;
+  }
+
   function pickStandard(x: StdItem) {
     setStandardId(x.id);
     setCatalogId(null);
@@ -911,18 +915,20 @@ function ItemSheet({ open, kind: initialKind, item, canSeeCost, canAssignLabor, 
           const mine = kind === "part" ? standard.filter((x) => x.kind === "part") : standard.filter((x) => x.kind !== "part");
           const q = norm(title.trim());
           const known = new Set(suggestions.map((s) => norm(s.title)));
-          const matches = q.length >= 2 ? mine.filter((x) => norm(x.title).includes(q) && !known.has(norm(x.title))).slice(0, 6) : [];
+          const matches = q.length >= 2
+            ? mine.filter((x) => (norm(x.title).includes(q) || norm(x.brand ?? "").includes(q)) && !known.has(norm(x.title))).slice(0, 6)
+            : [];
           if (suggestions.length > 0 || matches.length > 0)
             return (
               <div className="suggestions">
                 {suggestions.map((s) => (
                   <button type="button" key={s.id} className="suggestion" onClick={() => pick(s)}>
-                    <span>{s.title}</span><span className="muted small font-num">{toman(s.defaultPriceRials)}</span>
+                    <span>{s.brand ? `${s.title} · ${s.brand}` : s.title}</span><span className="muted small font-num">{toman(s.defaultPriceRials)}</span>
                   </button>
                 ))}
                 {matches.map((x) => (
                   <button type="button" key={x.id} className="suggestion" onClick={() => pickStandard(x)}>
-                    <span>{x.title}</span><span className="muted small">{x.priceRials ? toman(x.priceRials) : x.category}</span>
+                    <span>{stdLabel(x)}</span><span className="muted small">{x.priceRials ? toman(x.priceRials) : x.category}</span>
                   </button>
                 ))}
               </div>
@@ -935,7 +941,7 @@ function ItemSheet({ open, kind: initialKind, item, canSeeCost, canAssignLabor, 
               <span className="label">پرمصرف‌ها برای این وسیله</span>
               <div className="chips">
                 {shown.map((x) => (
-                  <button type="button" key={x.id} className="chip-button" onClick={() => pickStandard(x)}>{x.title}</button>
+                  <button type="button" key={x.id} className="chip-button" onClick={() => pickStandard(x)}>{stdLabel(x)}</button>
                 ))}
                 {!showAll && mine.length > 10 && <button type="button" className="chip-button" onClick={() => setShowAll(true)}>بیشتر…</button>}
               </div>
@@ -1262,14 +1268,17 @@ export function ReceivablesView({ onOpenCase, onBack }: { onOpenCase: (id: strin
 export function CatalogView({ onBack, canSeeCost }: { onBack: () => void; canSeeCost: boolean }) {
   const { notify } = useFeedback();
   const [rows, setRows] = useState<CatalogRow[]>([]);
+  const [starter, setStarter] = useState<StdItem[] | null>(null);
   const [editing, setEditing] = useState<CatalogRow | "new" | null>(null);
   const [kind, setKind] = useState("part");
   const [tab, setTab] = useState<"part" | "labor">("part");
   const [history, setHistory] = useState<{ title: string; rows: PriceLogRow[] | null } | null>(null);
   const [title, setTitle] = useState("");
+  const [brand, setBrand] = useState("");
   const [price, setPrice] = useState("");
   const [cost, setCost] = useState("");
   const [warranty, setWarranty] = useState(0);
+  const [starterBusy, setStarterBusy] = useState<string | null>(null);
 
   async function showHistory(row: CatalogRow) {
     setHistory({ title: row.title, rows: null });
@@ -1278,12 +1287,15 @@ export function CatalogView({ onBack, canSeeCost }: { onBack: () => void; canSee
   }
 
   const load = () => api<CatalogRow[]>("/api/v1/catalog?all=true").then(setRows).catch(() => {});
-  useEffect(() => { load(); }, []);
+  const loadStarter = () => api<Standard>("/api/v1/catalog/standard?manage=true")
+    .then((s) => setStarter(s.items)).catch(() => setStarter([]));
+  useEffect(() => { load(); loadStarter(); }, []);
 
   function open(row: CatalogRow | "new") {
     setEditing(row);
     setKind(row === "new" ? tab : row.kind === "service" ? "labor" : row.kind);
     setTitle(row === "new" ? "" : row.title);
+    setBrand(row === "new" ? "" : row.brand ?? "");
     setPrice(row === "new" ? "" : toTomanDigits(row.defaultPriceRials));
     setCost(row === "new" ? "" : toTomanDigits(row.defaultCostRials));
     setWarranty(row === "new" ? 0 : row.defaultWarrantyDays ?? 0);
@@ -1294,7 +1306,7 @@ export function CatalogView({ onBack, canSeeCost }: { onBack: () => void; canSee
   async function save(e: FormEvent) {
     e.preventDefault();
     if (catalogCostError) return;
-    const body: Record<string, unknown> = { kind, title, defaultPriceRials: toRials(price), defaultWarrantyDays: warranty };
+    const body: Record<string, unknown> = { kind, title, brand: brand.trim() || "", defaultPriceRials: toRials(price), defaultWarrantyDays: warranty };
     if (canSeeCost && cost) body.defaultCostRials = toRials(cost);
     try {
       if (editing === "new") await api("/api/v1/catalog", { body });
@@ -1313,6 +1325,23 @@ export function CatalogView({ onBack, canSeeCost }: { onBack: () => void; canSee
     await load();
   }
 
+  async function toggleStarter(item: StdItem) {
+    const enabled = item.enabled !== false;
+    setStarterBusy(item.id);
+    try {
+      await api(`/api/v1/catalog/standard/${item.id}/visibility`, { method: "PUT", body: { enabled: !enabled } });
+      notify(enabled ? "از پیشنهادها برداشته شد" : "دوباره در پیشنهادها هست");
+      await loadStarter();
+      await load();
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : "خطا", "error");
+    } finally {
+      setStarterBusy(null);
+    }
+  }
+
+  const starterForTab = (starter ?? []).filter((r) => (r.kind === "service" ? "labor" : r.kind) === tab);
+
   return (
     <section>
       <button className="link back" onClick={onBack}>→ تنظیمات</button>
@@ -1329,7 +1358,7 @@ export function CatalogView({ onBack, canSeeCost }: { onBack: () => void; canSee
         {rows.filter((r) => (r.kind === "service" ? "labor" : r.kind) === tab).map((r) => (
           <li key={r.id} className={`row-static${r.isActive ? "" : " inactive"}`}>
             <button className="link" onClick={() => open(r)} style={{ textAlign: "start" }}>
-              {r.title}
+              {r.brand ? `${r.title} · ${r.brand}` : r.title}
               <span className="muted small font-num"> · {toman(r.defaultPriceRials)}</span>
             </button>
             <button type="button" onClick={() => showHistory(r)}>تاریخچه</button>
@@ -1337,6 +1366,32 @@ export function CatalogView({ onBack, canSeeCost }: { onBack: () => void; canSee
           </li>
         ))}
       </ul>
+
+      <h3>فهرست مشترک آرته</h3>
+      <p className="muted small">قلم‌های پیش‌فرض را برای این شعبه خاموش کنید؛ قیمت قبلی‌شان می‌ماند و روی شعبه‌های دیگر اثر ندارد.</p>
+      {starter == null ? <Skeleton variant="lines" count={3} /> : starterForTab.length === 0 ? (
+        <p className="muted small">برای پروفایل فعلی قلم مشترکی نیست.</p>
+      ) : (
+        <ul className="list">
+          {starterForTab.map((s) => {
+            const on = s.enabled !== false;
+            return (
+              <li key={s.id} className={`row-static${on ? "" : " inactive"}`}>
+                <span style={{ flex: 1, textAlign: "start" }}>
+                  {s.brand ? `${s.title} · ${s.brand}` : s.title}
+                  <span className="muted small"> · {s.category}</span>
+                  {s.priceRials != null && <span className="muted small font-num"> · {toman(s.priceRials)}</span>}
+                </span>
+                <button type="button" disabled={starterBusy === s.id} aria-busy={starterBusy === s.id}
+                  onClick={() => { void toggleStarter(s); }}>
+                  {starterBusy === s.id ? "…" : on ? "خاموش" : "روشن"}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
       <BottomSheet open={!!editing} title={editing === "new" ? "قلم جدید" : "ویرایش قلم"} onClose={() => setEditing(null)}>
         <form onSubmit={save}>
           <div className="segmented wide" role="radiogroup" aria-label="نوع">
@@ -1345,6 +1400,7 @@ export function CatalogView({ onBack, canSeeCost }: { onBack: () => void; canSee
             ))}
           </div>
           <Field label="عنوان"><input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} required /></Field>
+          <Field label="برند (اختیاری)"><input value={brand} onChange={(e) => setBrand(e.target.value)} maxLength={40} placeholder="مثلاً ایرانول" /></Field>
           {canSeeCost && <Field label="قیمت خرید"><NumberInput value={cost} onChange={setCost} max={11} suffix="تومان" /></Field>}
           <Field label="قیمت فروش" error={catalogCostError}><NumberInput value={price} onChange={setPrice} max={11} suffix="تومان" /></Field>
           <div className="chips">

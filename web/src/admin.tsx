@@ -1167,7 +1167,7 @@ function SurveyQuestions({ tenantId }: { tenantId?: string }) {
   );
 }
 
-type StdRow = { id: string; kind: string; title: string; category: string; vehicleKinds: string[]; sortOrder: number; isActive: boolean };
+type StdRow = { id: string; kind: string; title: string; category: string; brand?: string | null; vehicleKinds: string[]; sortOrder: number; isActive: boolean };
 type PkgRow = { id: string; title: string; description: string | null; vehicleKinds: string[]; sortOrder: number; isActive: boolean };
 type PkgLine = { id: string; packageId: string; standardItemId: string; quantity: number; optional: boolean; sortOrder: number };
 
@@ -1187,7 +1187,7 @@ function AdminStandardCatalog({ onBack }: { onBack: () => void }) {
   const [group, setGroup] = useState("moto");
   const [editing, setEditing] = useState<StdRow | "new" | null>(null);
   const [pkg, setPkg] = useState<PkgRow | "new" | null>(null);
-  const [form, setForm] = useState({ kind: "part", title: "", category: "", active: true });
+  const [form, setForm] = useState({ kind: "part", title: "", category: "", brand: "", active: true });
   const [pkgForm, setPkgForm] = useState<{ title: string; description: string; active: boolean; lines: { id: string; qty: string; optional: boolean }[] }>(
     { title: "", description: "", active: true, lines: [] });
   const [picking, setPicking] = useState(false);
@@ -1206,7 +1206,9 @@ function AdminStandardCatalog({ onBack }: { onBack: () => void }) {
   function openItem(row: StdRow | "new") {
     setEditing(row);
     setError(null);
-    setForm(row === "new" ? { kind: "part", title: "", category: categories[0] ?? "", active: true } : { kind: row.kind, title: row.title, category: row.category, active: row.isActive });
+    setForm(row === "new"
+      ? { kind: "part", title: "", category: categories[0] ?? "", brand: "", active: true }
+      : { kind: row.kind, title: row.title, category: row.category, brand: row.brand ?? "", active: row.isActive });
   }
   function openPkg(row: PkgRow | "new") {
     setPkg(row);
@@ -1233,7 +1235,7 @@ function AdminStandardCatalog({ onBack }: { onBack: () => void }) {
 
   function saveItem(e: FormEvent) {
     e.preventDefault();
-    const body = { kind: form.kind, title: form.title.trim(), category: form.category.trim(), vehicleKinds: kinds, isActive: form.active };
+    const body = { kind: form.kind, title: form.title.trim(), category: form.category.trim(), brand: form.brand.trim() || "", vehicleKinds: kinds, isActive: form.active };
     void save(() => editing === "new" ? api("/api/v1/admin/standard-catalog/items", { body })
       : api(`/api/v1/admin/standard-catalog/items/${(editing as StdRow).id}`, { method: "PATCH", body }), () => setEditing(null));
   }
@@ -1280,7 +1282,7 @@ function AdminStandardCatalog({ onBack }: { onBack: () => void }) {
                 {items.filter((i) => i.category === cat).map((i) => (
                   <button type="button" key={i.id} className={`settings-row${i.isActive ? "" : " inactive"}`} onClick={() => openItem(i)}>
                     <span className="settings-row-text">
-                      <span>{i.title}{!i.isActive && <span className="muted small"> · غیرفعال</span>}</span>
+                      <span>{i.brand ? `${i.title} · ${i.brand}` : i.title}{!i.isActive && <span className="muted small"> · غیرفعال</span>}</span>
                       <span className="muted small">{i.kind === "part" ? "کالا" : "اجرت و خدمات"}</span>
                     </span>
                     <span className="muted" aria-hidden="true">‹</span>
@@ -1301,6 +1303,7 @@ function AdminStandardCatalog({ onBack }: { onBack: () => void }) {
             ))}
           </div>
           <Field label="عنوان"><input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} maxLength={120} /></Field>
+          <Field label="برند (اختیاری)"><input value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} maxLength={40} placeholder="مثلاً ایرانول" /></Field>
           <Field label="گروه">
             <input value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} maxLength={40} list="std-categories" />
           </Field>
