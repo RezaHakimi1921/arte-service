@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Arte.Tests;
 
-/// <summary>Doc 64 §4–§6: branded starter items (high/medium car brands only); generics and packages stay put.</summary>
+/// <summary>Doc 64 §4–§6: branded starter items; generics and packages stay put.</summary>
 [Collection(ApiCollection.Name)]
 public sealed class StandardCatalogBrandSeedTests(ArteApiFactory api)
 {
@@ -17,7 +17,7 @@ public sealed class StandardCatalogBrandSeedTests(ArteApiFactory api)
     public async Task Branded_car_items_seed_with_stable_ids_and_generics_untouched()
     {
         var (owner, _) = await api.NewBusinessAsync(businessType: "car_repair",
-            serviceKeys: ["oil.engine", "oil.filters", "elec.battery", "tire.replace", "car.engine"]);
+            serviceKeys: ["oil.engine", "oil.filters", "elec.battery", "tire.replace", "car.engine", "car.brakes"]);
         var list = await Json(await owner.GetAsync("/api/v1/catalog/standard?vehicleKind=car"));
         var items = list.GetProperty("items").EnumerateArray().ToList();
         Assert.Equal(items.Count, items.Select(i => i.GetProperty("id").GetGuid()).Distinct().Count());
@@ -32,6 +32,10 @@ public sealed class StandardCatalogBrandSeedTests(ArteApiFactory api)
             && i.GetProperty("title").GetString()!.StartsWith("فیلتر روغن"));
         Assert.Contains(items, i => i.GetProperty("brand").GetString() == "صبا باتری");
         Assert.Contains(items, i => i.GetProperty("brand").GetString() == "بارز");
+        Assert.Contains(items, i => i.GetProperty("brand").GetString() == "NGK"
+            && i.GetProperty("title").GetString()!.StartsWith("شمع"));
+        Assert.Contains(items, i => i.GetProperty("brand").GetString() == "پارس لنت"
+            && i.GetProperty("title").GetString()!.Contains("لنت ترمز جلو"));
 
         // Packages still point at generic lines, not branded siblings.
         var oilPkg = list.GetProperty("packages").EnumerateArray()
@@ -42,18 +46,20 @@ public sealed class StandardCatalogBrandSeedTests(ArteApiFactory api)
     }
 
     [Fact]
-    public async Task Motorcycle_shop_does_not_see_car_brand_rows()
+    public async Task Motorcycle_seed_brands_and_hides_car_only_rows()
     {
         var (owner, _) = await api.NewBusinessAsync();
         var moto = await Json(await owner.GetAsync("/api/v1/catalog/standard?vehicleKind=motorcycle"));
-        Assert.DoesNotContain(moto.GetProperty("items").EnumerateArray(),
-            i => i.GetProperty("brand").ValueKind == JsonValueKind.String
-                 && i.GetProperty("brand").GetString() == "ایرانول");
-        Assert.Contains(moto.GetProperty("items").EnumerateArray(),
-            i => i.GetProperty("title").GetString() == "روغن موتور");
-        // Seeded car brand rows stay on car VehicleKinds (doc 64 §4 — no low-confidence moto brands).
-        Assert.DoesNotContain(moto.GetProperty("items").EnumerateArray(),
-            i => i.GetProperty("brand").GetString() is "بارز" or "صبا باتری" or "سرکان");
+        var items = moto.GetProperty("items").EnumerateArray().ToList();
+        Assert.DoesNotContain(items, i => i.GetProperty("brand").GetString() == "ایرانول");
+        Assert.DoesNotContain(items, i => i.GetProperty("brand").GetString() == "بارز");
+        Assert.Contains(items, i => i.GetProperty("title").GetString() == "روغن موتور"
+            && i.GetProperty("brand").ValueKind == JsonValueKind.Null);
+        Assert.Contains(items, i => i.GetProperty("brand").GetString() == "اسپیدی");
+        Assert.Contains(items, i => i.GetProperty("brand").GetString() == "ایران یاسا");
+        Assert.Contains(items, i => i.GetProperty("brand").GetString() == "DID"
+            && i.GetProperty("title").GetString()!.StartsWith("زنجیر"));
+        Assert.Contains(items, i => i.GetProperty("brand").GetString() == "NGK");
     }
 
     [Fact]

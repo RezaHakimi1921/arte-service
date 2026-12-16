@@ -2660,6 +2660,501 @@ namespace Arte.Core.Data.Migrations
                             SortOrder = 127,
                             Title = "لاستیک بریجستون",
                             VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("1695827c-a97e-5c0a-b6a9-a3ddc09c0e28"),
+                            Brand = "NGK",
+                            Category = "موتور",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 128,
+                            Title = "شمع NGK",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("19156c97-0589-5fde-a2ee-264021687616"),
+                            Brand = "بوش",
+                            Category = "موتور",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 129,
+                            Title = "شمع بوش",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("b987a4e4-6880-5573-bb61-253e3ef694e7"),
+                            Brand = "دنسو",
+                            Category = "موتور",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 130,
+                            Title = "شمع دنسو",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("85018181-51b4-57c2-9395-acb6259ad37e"),
+                            Brand = "نور",
+                            Category = "موتور",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 131,
+                            Title = "شمع نور",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("b1c4a7ad-a6ee-59ea-aac5-2ef18a37d4f0"),
+                            Brand = "عظام",
+                            Category = "موتور",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 132,
+                            Title = "شمع عظام",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("ba9de41e-b1e0-556c-b628-6ad731385939"),
+                            Brand = "پارس لنت",
+                            Category = "ترمز",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 133,
+                            Title = "لنت ترمز جلو پارس لنت",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("83598569-092a-5a30-aee2-5c73d796db57"),
+                            Brand = "امکو",
+                            Category = "ترمز",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 134,
+                            Title = "لنت ترمز جلو امکو",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("f0b7af63-bfb9-5493-a188-531863e58b0d"),
+                            Brand = "ایساکو",
+                            Category = "ترمز",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 135,
+                            Title = "لنت ترمز جلو ایساکو",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("d39fb336-0b19-5020-82d5-13c625676e0b"),
+                            Brand = "تکستار",
+                            Category = "ترمز",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 136,
+                            Title = "لنت ترمز جلو تکستار",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("96001463-6e20-59fc-9730-51152b665e29"),
+                            Brand = "های‌کیو",
+                            Category = "ترمز",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 137,
+                            Title = "لنت ترمز جلو های‌کیو",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("86fe1478-ff88-5bef-96a4-5854f7dd9530"),
+                            Brand = "پارس لنت",
+                            Category = "ترمز",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 138,
+                            Title = "لنت ترمز عقب پارس لنت",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("56708779-81d9-5c3b-8ee2-8bc09bbaaa4b"),
+                            Brand = "امکو",
+                            Category = "ترمز",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 139,
+                            Title = "لنت ترمز عقب امکو",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("cc7ee203-d0c6-5ad5-9e9e-086632df5913"),
+                            Brand = "ایساکو",
+                            Category = "ترمز",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 140,
+                            Title = "لنت ترمز عقب ایساکو",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("97e7b832-c02e-5703-a517-3c61f07fcd5f"),
+                            Brand = "تکستار",
+                            Category = "ترمز",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 141,
+                            Title = "لنت ترمز عقب تکستار",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("8579e2a9-ae85-57b2-8748-f1e9038207df"),
+                            Brand = "های‌کیو",
+                            Category = "ترمز",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 142,
+                            Title = "لنت ترمز عقب های‌کیو",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("f27ccce3-de53-5304-9a24-5d39d09333ba"),
+                            Brand = "بهران",
+                            Category = "روغن و فیلتر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 143,
+                            Title = "روغن موتور بهران",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("28c3b013-261c-554a-b779-e6d385870bc2"),
+                            Brand = "اسپیدی",
+                            Category = "روغن و فیلتر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 144,
+                            Title = "روغن موتور اسپیدی",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("c0b7578f-16b6-50e7-b56c-6d254fd97bca"),
+                            Brand = "اچ‌تی‌سی",
+                            Category = "روغن و فیلتر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 145,
+                            Title = "روغن موتور اچ‌تی‌سی",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("bb1f923a-7cc2-567a-8588-ec6a2c70cf97"),
+                            Brand = "یزد تایر",
+                            Category = "چرخ",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 146,
+                            Title = "لاستیک جلو یزد تایر",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("5b6200a2-c7b1-5bea-b608-dc3064f436c6"),
+                            Brand = "ایران یاسا",
+                            Category = "چرخ",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 147,
+                            Title = "لاستیک جلو ایران یاسا",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("da964e28-f9e5-5e11-83d8-3eae16280e76"),
+                            Brand = "یزد تایر",
+                            Category = "چرخ",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 148,
+                            Title = "لاستیک عقب یزد تایر",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("94667c74-1a60-536d-b27e-931454ccd69c"),
+                            Brand = "ایران یاسا",
+                            Category = "چرخ",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 149,
+                            Title = "لاستیک عقب ایران یاسا",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("421b2a11-04cd-50ff-9e57-64a680881fa2"),
+                            Brand = "صبا باتری",
+                            Category = "برق",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 150,
+                            Title = "باتری صبا باتری",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("31112b38-7afd-5d5d-8a70-a15497cad9c9"),
+                            Brand = "ولتا",
+                            Category = "برق",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 151,
+                            Title = "باتری ولتا",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("431425f1-21af-5ba1-a344-9bddd025da11"),
+                            Brand = "سیلور",
+                            Category = "برق",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 152,
+                            Title = "باتری سیلور",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("60edb845-1fe2-57ba-9ee1-dc65ed5dfc7a"),
+                            Brand = "PMS",
+                            Category = "برق",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 153,
+                            Title = "باتری PMS",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("d8666e42-d2c1-57d9-ac96-5ea3425c6cd6"),
+                            Brand = "MTV",
+                            Category = "برق",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 154,
+                            Title = "باتری MTV",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("bd9af3c0-8b12-51b9-a567-5e0b448fa497"),
+                            Brand = "NGK",
+                            Category = "موتور",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 155,
+                            Title = "شمع NGK",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("7c2a1021-18ef-5fdf-941b-1c680ccf2167"),
+                            Brand = "امکو",
+                            Category = "ترمز",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 156,
+                            Title = "لنت ترمز جلو امکو",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("34607fb9-72b1-5335-8147-a0f3847f7dcb"),
+                            Brand = "پارس لنت",
+                            Category = "ترمز",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 157,
+                            Title = "لنت ترمز جلو پارس لنت",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("c3cf4ccd-6126-5ada-b583-a0f8ebd7f23e"),
+                            Brand = "های‌کیو",
+                            Category = "ترمز",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 158,
+                            Title = "لنت ترمز جلو های‌کیو",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("c6bedf07-7a0d-59f0-b2dd-76a3c73d98cd"),
+                            Brand = "امکو",
+                            Category = "ترمز",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 159,
+                            Title = "لنت ترمز عقب امکو",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("eb95e868-74ed-5958-b44a-70bc8e617738"),
+                            Brand = "پارس لنت",
+                            Category = "ترمز",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 160,
+                            Title = "لنت ترمز عقب پارس لنت",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("34451758-eb4a-55ec-a930-b6292d950520"),
+                            Brand = "های‌کیو",
+                            Category = "ترمز",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 161,
+                            Title = "لنت ترمز عقب های‌کیو",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("c120f087-b5a5-5c9f-bc78-ad20a5ddda09"),
+                            Brand = "DID",
+                            Category = "انتقال قدرت",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 162,
+                            Title = "زنجیر DID",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("bd74c76e-391b-5cca-9677-c45956d27a12"),
+                            Brand = "RK",
+                            Category = "انتقال قدرت",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 163,
+                            Title = "زنجیر RK",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("8038af15-1f1a-5190-a6e9-6d5b2069040d"),
+                            Brand = "کوکما",
+                            Category = "انتقال قدرت",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 164,
+                            Title = "زنجیر کوکما",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("700b79d6-84cc-5e7d-9e5a-09fa08e80c1f"),
+                            Brand = "DID",
+                            Category = "انتقال قدرت",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 165,
+                            Title = "دنده جلو (گیربکس) DID",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("15722432-5cf2-5b9a-bf44-abf82d9d2710"),
+                            Brand = "RK",
+                            Category = "انتقال قدرت",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 166,
+                            Title = "دنده جلو (گیربکس) RK",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("121cf408-5725-5721-9012-8e6e3cd36fa4"),
+                            Brand = "JT",
+                            Category = "انتقال قدرت",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 167,
+                            Title = "دنده جلو (گیربکس) JT",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("392e80d0-8482-5b45-9c11-ba5e4c2517cd"),
+                            Brand = "DID",
+                            Category = "انتقال قدرت",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 168,
+                            Title = "طبق‌دنده عقب DID",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("80543db0-0349-5e97-aa8c-76b6400dd15d"),
+                            Brand = "RK",
+                            Category = "انتقال قدرت",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 169,
+                            Title = "طبق‌دنده عقب RK",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("d05abc37-185f-56e4-be36-0e3ab2a147b1"),
+                            Brand = "JT",
+                            Category = "انتقال قدرت",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 170,
+                            Title = "طبق‌دنده عقب JT",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("ec59b93c-573f-5440-8188-e33569142c46"),
+                            Brand = "کیه‌ین",
+                            Category = "موتور",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 171,
+                            Title = "کاربراتور کیه‌ین",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("2777f04b-d057-5e84-95cd-c5fa9a6ac751"),
+                            Brand = "میکونی",
+                            Category = "موتور",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 172,
+                            Title = "کاربراتور میکونی",
+                            VehicleKinds = new[] { "motorcycle" }
                         });
                 });
 
