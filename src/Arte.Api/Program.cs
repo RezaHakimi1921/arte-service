@@ -264,6 +264,7 @@ app.MapAuth();
 app.MapOpenMode();
 app.MapAccount();
 app.MapTenants();
+Arte.Api.Tenants.BusinessTypeAdminEndpoints.MapBusinessTypeAdmin(app);
 Arte.Api.Tenants.BranchEndpoints.MapBranches(app);
 app.MapStaff();
 app.MapCustomers();
@@ -413,6 +414,22 @@ if (config.GetValue("Database:MigrateOnStartup", false))
         var now = scope.ServiceProvider.GetRequiredService<Arte.Core.Common.IClock>().UtcNow;
         var gifted = await Arte.Api.Licensing.LicenseService.BackfillSurveyGiftsAsync(db, now, CancellationToken.None);
         app.Logger.LogInformation("Granted a 12-month survey gift to {Count} branches", gifted);
+    }
+    // Doc 62 §4.4: shops whose offered services fall outside their type move to multi.
+    if (await db.Database.ExecuteSqlRawAsync("INSERT INTO \"DataFixes\" (\"Key\") VALUES ('business-type-multi-mismatch-v1') ON CONFLICT DO NOTHING") > 0)
+    {
+        var tenants = await db.Tenants.IgnoreQueryFilters([ArteDbContext.TenantFilter]).ToListAsync();
+        var n = 0;
+        foreach (var t in tenants)
+        {
+            if (t.OfferedServiceKeys is null || t.OfferedServiceKeys.Length == 0) continue;
+            if (!ServiceCatalog.OfferedOutsideBusinessType(t.BusinessType, t.OfferedServiceKeys)) continue;
+            t.BusinessType = BusinessTypes.Multi;
+            t.OtherActivityText = null;
+            n++;
+        }
+        if (n > 0) await db.SaveChangesAsync();
+        app.Logger.LogInformation("Applied data fix business-type-multi-mismatch-v1 for {Count} branches", n);
     }
 }
 

@@ -106,7 +106,7 @@ public sealed class CaseServiceTests(ArteApiFactory api)
     [Fact]
     public async Task Two_catalog_services_snapshot_shared_template_and_keep_independent_status()
     {
-        var (owner, tenantId) = await api.NewBusinessAsync();
+        var (owner, tenantId) = await api.NewBusinessAsync(businessType: "multi");
         await owner.PutAsJsonAsync("/api/v1/settings/business", new
         {
             requireFinalReview = false,
@@ -867,7 +867,7 @@ public sealed class CaseServiceTests(ArteApiFactory api)
     [Fact]
     public async Task Same_performer_two_work_types_use_different_agreements()
     {
-        var (owner, tenantId) = await api.NewBusinessAsync();
+        var (owner, tenantId) = await api.NewBusinessAsync(businessType: "multi");
         await owner.PutAsJsonAsync("/api/v1/settings/business", new
         {
             requireFinalReview = false,

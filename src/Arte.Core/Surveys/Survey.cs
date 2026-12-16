@@ -124,4 +124,6 @@ public static class NotificationTypes
 {
     public const string SurveyAnswered = "survey.answered";
     public const string ServiceAssigned = "service.assigned";
+    /// <summary>In-app notice when Arte changes the shop's business type (doc 62 §4.3).</summary>
+    public const string BusinessTypeChanged = "business_type.changed";
 }

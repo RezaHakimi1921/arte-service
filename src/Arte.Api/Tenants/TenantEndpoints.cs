@@ -15,9 +15,11 @@ namespace Arte.Api.Tenants;
 public static class TenantEndpoints
 {
     public sealed record CreateTenant(
-        string? Name, string? Phone, string? InviteCode, string? OwnerName, string? BusinessType = null, string[]? ServiceKeys = null,
+        string? Name, string? Phone, string? InviteCode, string? OwnerName, string? BusinessType = null, string? OtherActivityText = null,
+        string[]? ServiceKeys = null,
         string? UtmSource = null, string? UtmMedium = null, string? UtmCampaign = null, string? ReferrerHost = null,
         string? AcquisitionSource = null, string? AcquisitionOther = null);
+    public sealed record TypeRequestInput(string? ToType, string? Note, string? OtherActivityText = null);
     public sealed record BusinessSettings(string? Name, string? Phone, string? Address, bool? RequireAssigneeOnIntake,
         bool? RequireCustomerApproval, bool? RequireFinalReview, string? BusinessType = null, string[]? VehicleKinds = null,
         bool? CustomerSmsEnabled = null, bool? SmsOnOpened = null, bool? SmsOnReady = null, bool? SmsOnDelivered = null,
@@ -117,6 +119,7 @@ public static class TenantEndpoints
                                    select o.Name).FirstOrDefaultAsync(ct),
                     tenant.RequireAssigneeOnIntake,
                     tenant.BusinessType,
+                    tenant.OtherActivityText,
                     tenant.VehicleKinds,
                     OfferedServiceKeys = tenant.OfferedServiceKeys,
                     ServiceProfile = ServiceCatalog.ProfileDto(tenant.OfferedServiceKeys),
@@ -142,7 +145,12 @@ public static class TenantEndpoints
             return Results.Ok(new
             {
                 t.Name, t.Phone, t.Address, t.RequireAssigneeOnIntake, t.RequireCustomerApproval, t.RequireFinalReview,
-                t.BusinessType, t.VehicleKinds, t.OfferedServiceKeys, ServiceProfile = ServiceCatalog.ProfileDto(t.OfferedServiceKeys),
+                t.BusinessType, t.OtherActivityText, t.VehicleKinds, t.OfferedServiceKeys, ServiceProfile = ServiceCatalog.ProfileDto(t.OfferedServiceKeys),
+                PendingTypeRequest = await db.BusinessTypeRequests.AsNoTracking()
+                    .Where(r => r.TenantId == t.Id && r.Status == BusinessTypeRequestStatuses.Pending)
+                    .Select(r => new { r.Id, r.FromType, r.ToType, r.Note, r.CreatedAt })
+                    .FirstOrDefaultAsync(ct),
+                AllowedDomainKeys = BusinessTypes.DomainKeysFor(t.BusinessType),
                 t.CustomerSmsEnabled, t.SmsOnOpened, t.SmsOnReady, t.SmsOnDelivered,
                 t.TrackShowStages, t.TrackShowItems, t.TrackShowAmounts, t.PhotosVisibleByDefault,
                 t.SurveyEnabled, t.SurveySendOn, t.SurveyDelayMinutes, t.SurveyAlertBelow, t.RequireTransferReceipt, t.RequirePaymentBeforeWork, t.TrackShowPhone, t.InstagramId, t.MapNeshanUrl, t.MapGoogleUrl, t.MapWazeUrl, t.MapBaladUrl, t.WebsiteUrl, t.SmsOnWaitingPart, t.SmsToMasterOnFinished, HasLogo = t.LogoPath != null,
@@ -191,18 +199,21 @@ public static class TenantEndpoints
 
         app.MapPut("/api/v1/settings/business", async (BusinessSettings req, RequestUser me, ArteDbContext db, Audit audit, IClock clock, CancellationToken ct) =>
         {
-            // The business type and the vehicles it accepts are set by the platform admin only
-            // (except when the owner updates offered services — those derive VehicleKinds / BusinessType).
-            if (req.BusinessType is not null || req.VehicleKinds is not null)
-                return Results.Problem(statusCode: 403, title: "نوع کسب‌وکار و وسایل قابل پذیرش فقط توسط مدیر سامانه تغییر می‌کند.");
+            // Business type: owner uses POST .../type-request; direct change is admin-only (doc 62 §4.5).
+            if (req.BusinessType is not null)
+                return Results.Problem(statusCode: 403, title: "برای تغییر نوع کسب‌وکار از «درخواست تغییر» استفاده کنید.");
+            if (req.VehicleKinds is not null)
+                return Results.Problem(statusCode: 403, title: "وسایل قابل پذیرش از روی خدمات ارائه‌شده تنظیم می‌شود.");
             var errors = new Dictionary<string, string[]>();
             if (req.Name is not null && (string.IsNullOrWhiteSpace(req.Name) || req.Name.Length > 120)) errors["name"] = ["نام ۱ تا ۱۲۰ حرف."];
             if (req.Phone is { Length: > 20 }) errors["phone"] = ["حداکثر ۲۰ کاراکتر."];
             if (req.Address is { Length: > 300 }) errors["address"] = ["حداکثر ۳۰۰ حرف."];
             IReadOnlyList<string>? offered = null;
+            var experimentalRemoved = false;
             if (req.OfferedServiceKeys is not null)
             {
-                offered = ServiceCatalog.NormalizeKeys(req.OfferedServiceKeys, out var offeredErr);
+                var stripped = ServiceCatalog.StripExperimental(req.OfferedServiceKeys, out experimentalRemoved);
+                offered = ServiceCatalog.NormalizeKeys(stripped, out var offeredErr);
                 if (offeredErr is not null) errors["offeredServiceKeys"] = [offeredErr];
             }
             if (req.SurveyDelayMinutes is < Arte.Core.Surveys.SurveyRules.MinDelayMinutes or > Arte.Core.Surveys.SurveyRules.MaxDelayMinutes)
@@ -227,6 +238,14 @@ public static class TenantEndpoints
             if (errors.Count > 0) return Results.ValidationProblem(errors);
 
             var t = await db.Tenants.SingleAsync(x => x.Id == me.RequiredMembership.TenantId, ct);
+            if (offered is not null)
+            {
+                if (ServiceCatalog.ValidateKeysForBusinessType(t.BusinessType, offered) is { } typeErr)
+                {
+                    errors["offeredServiceKeys"] = [typeErr];
+                    return Results.ValidationProblem(errors);
+                }
+            }
             if (req.Name is not null) t.Name = req.Name.Trim();
             if (req.Phone is not null) t.Phone = string.IsNullOrWhiteSpace(req.Phone) ? null : req.Phone.Trim();
             if (req.Address is not null) t.Address = string.IsNullOrWhiteSpace(req.Address) ? null : req.Address.Trim();
@@ -277,11 +296,68 @@ public static class TenantEndpoints
             return Results.Ok(new
             {
                 t.Name, t.Phone, t.Address, t.RequireAssigneeOnIntake, t.RequireCustomerApproval, t.RequireFinalReview,
-                t.BusinessType, t.VehicleKinds, t.OfferedServiceKeys, ServiceProfile = ServiceCatalog.ProfileDto(t.OfferedServiceKeys),
+                t.BusinessType, t.OtherActivityText, t.VehicleKinds, t.OfferedServiceKeys, ServiceProfile = ServiceCatalog.ProfileDto(t.OfferedServiceKeys),
+                AllowedDomainKeys = BusinessTypes.DomainKeysFor(t.BusinessType),
+                Notice = experimentalRemoved ? "خدمات حوزه‌های آزمایشی از فهرست حذف شدند." : null,
                 t.CustomerSmsEnabled, t.SmsOnOpened, t.SmsOnReady, t.SmsOnDelivered,
                 t.TrackShowStages, t.TrackShowItems, t.TrackShowAmounts, t.PhotosVisibleByDefault,
                     t.SurveyEnabled, t.SurveySendOn, t.SurveyDelayMinutes, t.SurveyAlertBelow, t.RequireTransferReceipt, t.RequirePaymentBeforeWork, t.TrackShowPhone, t.InstagramId, t.MapNeshanUrl, t.MapGoogleUrl, t.MapWazeUrl, t.MapBaladUrl, t.WebsiteUrl, t.SmsOnWaitingPart, t.SmsToMasterOnFinished,
             });
+        }).RequirePermission(Permissions.SettingsManage);
+
+        app.MapPost("/api/v1/settings/business/type-request", async (TypeRequestInput req, RequestUser me, ArteDbContext db,
+            Audit audit, IClock clock, CancellationToken ct) =>
+        {
+            var tenantId = me.RequiredMembership.TenantId;
+            var toType = req.ToType?.Trim() ?? "";
+            if (!BusinessTypes.IsValid(toType))
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["toType"] = ["نوع کسب‌وکار نامعتبر است."] });
+            var note = req.Note?.Trim() ?? "";
+            if (note.Length > BusinessTypeService.RequestNoteMax)
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["note"] = [$"توضیح حداکثر {BusinessTypeService.RequestNoteMax} حرف."] });
+            if (BusinessTypeService.ValidateOtherActivity(toType, req.OtherActivityText, out var otherText) is { } otherErr)
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["otherActivityText"] = [otherErr] });
+
+            var t = await db.Tenants.SingleAsync(x => x.Id == tenantId, ct);
+            if (t.BusinessType == toType && (toType != BusinessTypes.Other || t.OtherActivityText == otherText))
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["toType"] = ["نوع انتخاب‌شده با نوع فعلی یکی است."] });
+
+            var pending = await db.BusinessTypeRequests.AnyAsync(r => r.TenantId == tenantId && r.Status == BusinessTypeRequestStatuses.Pending, ct);
+            if (pending)
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["toType"] = ["یک درخواست در انتظار تأیید آرته دارید."] });
+
+            var row = new BusinessTypeRequest
+            {
+                TenantId = tenantId,
+                FromType = t.BusinessType,
+                ToType = toType,
+                Note = string.IsNullOrEmpty(note) ? null : note,
+                OtherActivityText = otherText,
+                Status = BusinessTypeRequestStatuses.Pending,
+                CreatedAt = clock.UtcNow,
+                CreatedBy = me.RequiredUserId,
+            };
+            db.BusinessTypeRequests.Add(row);
+            audit.Record("business_type.request_created", tenantId, me.RequiredUserId, $"{t.BusinessType}→{toType}");
+            await db.SaveChangesAsync(ct);
+            return Results.Created($"/api/v1/settings/business/type-request", new { row.Id, row.FromType, row.ToType, row.Note, row.Status, row.CreatedAt });
+        }).RequirePermission(Permissions.SettingsManage);
+
+        app.MapDelete("/api/v1/settings/business/type-request", async (RequestUser me, ArteDbContext db, Audit audit, IClock clock, CancellationToken ct) =>
+        {
+            var tenantId = me.RequiredMembership.TenantId;
+            var row = await db.BusinessTypeRequests
+                .Where(r => r.TenantId == tenantId && r.Status == BusinessTypeRequestStatuses.Pending)
+                .SingleOrDefaultAsync(ct);
+            if (row is null) return Results.NotFound();
+            // No hard delete (doc 62 §4.4): cancel keeps the row as rejected.
+            row.Status = BusinessTypeRequestStatuses.Rejected;
+            row.DecidedAt = clock.UtcNow;
+            row.DecidedBy = me.RequiredUserId;
+            row.DecisionNote = "لغو توسط مالک شعبه";
+            audit.Record("business_type.request_cancelled", tenantId, me.RequiredUserId, row.Id.ToString());
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
         }).RequirePermission(Permissions.SettingsManage);
 
         app.MapPost("/api/v1/tenants", async (CreateTenant req, RequestUser me, IServiceScopeFactory scopes,
@@ -301,13 +377,18 @@ public static class TenantEndpoints
             if (offeredErr is not null) errors["serviceKeys"] = [offeredErr];
             else if (offered is null) errors["serviceKeys"] = ["دست‌کم یک خدمت را انتخاب کنید."];
 
-            // Optional BusinessType is accepted only as a legacy hint when services were not sent (should not happen).
-            string? businessType = null;
-            if (req.BusinessType is not null)
-            {
-                if (!BusinessTypes.All.Contains(req.BusinessType)) errors["businessType"] = ["نوع کسب‌وکار نامعتبر است."];
-                else businessType = req.BusinessType;
-            }
+            var businessType = req.BusinessType?.Trim();
+            if (string.IsNullOrEmpty(businessType))
+                errors["businessType"] = ["نوع کسب‌وکار را انتخاب کنید."];
+            else if (!BusinessTypes.IsValid(businessType))
+                errors["businessType"] = ["نوع کسب‌وکار نامعتبر است."];
+            else if (offered is not null && ServiceCatalog.ValidateKeysForBusinessType(businessType, offered) is { } typeKeyErr)
+                errors["serviceKeys"] = [typeKeyErr];
+
+            string? otherActivity = null;
+            if (businessType is not null && BusinessTypes.IsValid(businessType)
+                && BusinessTypeService.ValidateOtherActivity(businessType, req.OtherActivityText, out otherActivity) is { } otherErr)
+                errors["otherActivityText"] = [otherErr];
 
             // The business name is optional at sign-up; it can be changed later in Settings.
             var name = req.Name?.Trim();
@@ -317,7 +398,7 @@ public static class TenantEndpoints
             if (string.IsNullOrEmpty(name) && !string.IsNullOrEmpty(ownerName) && offered is not null)
                 name = $"{ServiceCatalog.DefaultShopPrefix(offered)} {ownerName.Split(' ', StringSplitOptions.RemoveEmptyEntries)[^1]}";
             else if (string.IsNullOrEmpty(name) && !string.IsNullOrEmpty(ownerName))
-                name = $"{(businessType ?? BusinessTypes.MotorcycleRepair) switch { BusinessTypes.MotorcycleRepair => "موتورسازی", BusinessTypes.QuickService => "آپاراتی", _ => "تعمیرگاه" }} {ownerName.Split(' ', StringSplitOptions.RemoveEmptyEntries)[^1]}";
+                name = $"{BusinessTypes.TitlesFa.GetValueOrDefault(businessType ?? "", "تعمیرگاه")} {ownerName.Split(' ', StringSplitOptions.RemoveEmptyEntries)[^1]}";
             if (string.IsNullOrEmpty(name) || name.Length > 120) errors["name"] = ["نام کسب‌وکار حداکثر ۱۲۰ حرف."];
             string? phone = null;
             if (!string.IsNullOrWhiteSpace(req.Phone))
@@ -338,18 +419,16 @@ public static class TenantEndpoints
             if (await db.Memberships.IgnoreQueryFilters().AnyAsync(m => m.UserId == me.RequiredUserId && m.IsActive && !m.IsSupport, ct))
                 return Results.Problem(statusCode: 403, title: "ساخت شعبه‌ی جدید با پشتیبانی آرته است.");
 
-            // Operational BusinessType only when non-experimental services derive one; otherwise keep the
-            // workflow seed default (MotorcycleRepair) without inventing car_repair for experimental-only.
-            var derivedBt = ServiceCatalog.TryBusinessTypeFor(offered!);
             var tenant = await ProvisionAsync(scopes, me.RequiredUserId, name!, phone, ownerName, ct,
-                businessType ?? derivedBt ?? BusinessTypes.MotorcycleRepair, organizationId: null, offeredServiceKeys: offered!.ToArray(),
+                businessType!, organizationId: null, offeredServiceKeys: offered!.ToArray(),
                 signupAlert: true, excludeFromStats: false,
                 utmSource: SignupChannel.Clip(req.UtmSource, 80),
                 utmMedium: SignupChannel.Clip(req.UtmMedium, 80),
                 utmCampaign: SignupChannel.Clip(req.UtmCampaign, 120),
                 referrerHost: SignupChannel.ReferrerHost(req.ReferrerHost),
                 acquisitionSource: acquisitionSource,
-                acquisitionOther: acquisitionOther);
+                acquisitionOther: acquisitionOther,
+                otherActivityText: otherActivity);
 
             var festivalRow = tenant.FoundingAt is null
                 ? null
@@ -377,9 +456,8 @@ public static class TenantEndpoints
     {
         t.OfferedServiceKeys = keys.ToArray();
         // Empty VehicleKinds when only experimental/profile keys — never invent motorcycle (doc 40).
+        // BusinessType is chosen by the owner (doc 62); do not re-derive it from services.
         t.VehicleKinds = ServiceCatalog.VehicleKindsFor(keys);
-        if (ServiceCatalog.TryBusinessTypeFor(keys) is { } bt)
-            t.BusinessType = bt;
     }
 
     /// <summary>Creates a business with the motorcycle workflow and makes the user its owner.</summary>
@@ -391,7 +469,7 @@ public static class TenantEndpoints
         Guid? organizationId = null, string[]? offeredServiceKeys = null, bool signupAlert = false,
         bool excludeFromStats = true,
         string? utmSource = null, string? utmMedium = null, string? utmCampaign = null, string? referrerHost = null,
-        string? acquisitionSource = null, string? acquisitionOther = null)
+        string? acquisitionSource = null, string? acquisitionOther = null, string? otherActivityText = null)
     {
         // A fresh scope so the new tenant becomes the tenant of this unit of work only.
         await using var scope = scopes.CreateAsyncScope();
@@ -402,6 +480,7 @@ public static class TenantEndpoints
         {
             Name = name, Phone = phone, Vertical = WorkflowTemplates.MotorcycleRepair, CreatedAt = clock.UtcNow,
             BusinessType = businessType, VehicleKinds = BusinessTypes.DefaultVehicleKinds(businessType),
+            OtherActivityText = businessType == BusinessTypes.Other ? otherActivityText : null,
             OrganizationId = organizationId,
             // The free 14-day licence includes the customer survey; the platform admin can still switch it.
             SurveyEnabled = true,

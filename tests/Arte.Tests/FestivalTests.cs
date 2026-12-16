@@ -77,7 +77,7 @@ public sealed class FestivalTests(ArteApiFactory api)
         var res = await client.PostAsJsonAsync("/api/v1/tenants", new
         {
             ownerName = "برنده جشنواره",
-            serviceKeys = new[] { "moto.periodic" },
+            businessType = "motorcycle_repair", serviceKeys = new[] { "moto.periodic" },
             acquisitionSource = "instagram",
         });
         Assert.Equal(HttpStatusCode.Created, res.StatusCode);

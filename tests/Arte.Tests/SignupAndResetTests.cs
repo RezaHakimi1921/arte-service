@@ -24,7 +24,7 @@ public sealed class SignupAndResetTests(ArteApiFactory api)
         var res = await client.PostAsJsonAsync("/api/v1/tenants", new
         {
             ownerName = "علی رضایی",
-            serviceKeys = new[] { "moto.periodic", "moto.brakes" },
+            businessType = "motorcycle_repair", serviceKeys = new[] { "moto.periodic", "moto.brakes" },
             acquisitionSource = "friend",
             utmSource = "instagram",
             utmCampaign = "festival100",
@@ -51,7 +51,7 @@ public sealed class SignupAndResetTests(ArteApiFactory api)
         {
             ownerName = "علی رضایی",
             name = "فروشگاه https://evil.com",
-            serviceKeys = new[] { "moto.periodic" },
+            businessType = "motorcycle_repair", serviceKeys = new[] { "moto.periodic" },
             acquisitionSource = "google",
         });
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
@@ -65,7 +65,7 @@ public sealed class SignupAndResetTests(ArteApiFactory api)
         var res = await client.PostAsJsonAsync("/api/v1/tenants", new
         {
             ownerName = "علی رضایی",
-            serviceKeys = new[] { "moto.periodic" },
+            businessType = "motorcycle_repair", serviceKeys = new[] { "moto.periodic" },
         });
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
         Assert.Contains("acquisitionSource", await res.Content.ReadAsStringAsync());

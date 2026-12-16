@@ -1,19 +1,47 @@
 namespace Arte.Core.Tenancy;
 
-/// <summary>What kind of shop this is; it picks the vehicle kinds offered at intake (changeable in Settings).</summary>
+/// <summary>What kind of shop this is (doc 62 §4). Owner picks it; domains/services follow.</summary>
 public static class BusinessTypes
 {
     public const string MotorcycleRepair = "motorcycle_repair";   // موتورسازی
-    public const string CarRepair = "car_repair";                 // تعمیرات خودرو
-    public const string QuickService = "quick_service";           // آپاراتی و تعویض روغن
-    public static readonly IReadOnlySet<string> All = new HashSet<string> { MotorcycleRepair, CarRepair, QuickService };
+    public const string CarRepair = "car_repair";                 // تعمیرگاه خودرو
+    public const string QuickService = "quick_service";           // تعویض روغن و آپاراتی
+    public const string Multi = "multi";                           // چندکاره
+    public const string Other = "other";                           // سایر
+
+    public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
+    {
+        MotorcycleRepair, CarRepair, QuickService, Multi, Other,
+    };
+
+    public static readonly IReadOnlyDictionary<string, string> TitlesFa = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [MotorcycleRepair] = "موتورسازی",
+        [CarRepair] = "تعمیرگاه خودرو",
+        [QuickService] = "تعویض روغن و آپاراتی",
+        [Multi] = "چندکاره",
+        [Other] = "سایر",
+    };
+
+    /// <summary>Non-experimental service-catalog domain keys allowed for this business type (doc 62 §4.3).</summary>
+    public static IReadOnlyList<string> DomainKeysFor(string type) => type switch
+    {
+        MotorcycleRepair => ["motorcycle", "oil_service", "tires"],
+        CarRepair => ["car_repair", "car_body", "car_electrical", "diagnostics", "tires", "ac", "oil_service"],
+        QuickService => ["oil_service", "tires", "car_electrical"],
+        Multi or Other => ServiceCatalog.Domains.Where(d => !d.Experimental).Select(d => d.Key).ToArray(),
+        _ => [],
+    };
 
     public static string[] DefaultVehicleKinds(string type) => type switch
     {
         MotorcycleRepair => ["motorcycle"],
         CarRepair => ["car", "suv", "van", "pickup"],
+        QuickService => ["car", "suv", "van", "pickup", "motorcycle"],
         _ => ["car", "suv", "van", "pickup", "motorcycle"],
     };
+
+    public static bool IsValid(string? type) => type is not null && All.Contains(type);
 }
 
 /// <summary>
@@ -50,6 +78,8 @@ public sealed class Tenant
     public Guid? OrganizationId { get; set; }
 
     public string BusinessType { get; set; } = BusinessTypes.MotorcycleRepair;
+    /// <summary>Free text when <see cref="BusinessType"/> is <see cref="BusinessTypes.Other"/> (≤ ۸۰).</summary>
+    public string? OtherActivityText { get; set; }
     /// <summary>Vehicle kinds this shop takes in (asset kinds); intake offers only these.</summary>
     public string[] VehicleKinds { get; set; } = ["car", "suv", "van", "pickup", "motorcycle"];
     /// <summary>

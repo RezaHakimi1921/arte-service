@@ -20,10 +20,10 @@ public sealed class SampleVehicleKindsTests
         return await res.Content.ReadFromJsonAsync<JsonElement>();
     }
 
-    private async Task<(HttpClient Client, Guid TenantId)> SignUpAsync(string[] serviceKeys, string ownerName = "مالک نمونه")
+    private async Task<(HttpClient Client, Guid TenantId)> SignUpAsync(string[] serviceKeys, string businessType, string ownerName = "مالک نمونه")
     {
         var (client, _) = await _api.LoginAsync(ArteApiFactory.NewMobile());
-        var created = await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName, serviceKeys, acquisitionSource = "instagram" });
+        var created = await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName, businessType, serviceKeys, acquisitionSource = "instagram" });
         created.EnsureSuccessStatusCode();
         var tenantId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         await ArteApiFactory.SelectAsync(client, tenantId);
@@ -53,26 +53,18 @@ public sealed class SampleVehicleKindsTests
         var session = await (await client.PostAsJsonAsync("/api/v1/auth/otp/verify", new { mobile, code })).Content.ReadFromJsonAsync<JsonElement>();
         client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", session.GetProperty("accessToken").GetString());
 
-        var created = await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "رضا آزمایشی", serviceKeys = new[] { "glass.replace" }, acquisitionSource = "other", acquisitionOther = "نمایشگاه" });
-        created.EnsureSuccessStatusCode();
-        var tenantId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        await ArteApiFactory.SelectAsync(client, tenantId);
-
-        var me = await client.GetFromJsonAsync<JsonElement>("/api/v1/me");
-        Assert.Equal(JsonValueKind.Null, me.GetProperty("business").GetProperty("sampleCaseId").ValueKind);
-        Assert.Empty(me.GetProperty("business").GetProperty("vehicleKinds").EnumerateArray());
-        Assert.True(me.GetProperty("business").GetProperty("serviceProfile").GetProperty("configured").GetBoolean());
-
-        var sample = await Json(await client.PostAsync("/api/v1/onboarding/sample", null));
-        Assert.Equal(JsonValueKind.Null, sample.GetProperty("caseId").ValueKind);
-
-        Assert.Equal(0, (await client.GetFromJsonAsync<JsonElement>("/api/v1/cases")).GetArrayLength());
+        var created = await client.PostAsJsonAsync("/api/v1/tenants", new
+        {
+            ownerName = "رضا آزمایشی", businessType = "multi",
+            serviceKeys = new[] { "glass.replace" }, acquisitionSource = "other", acquisitionOther = "نمایشگاه",
+        });
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, created.StatusCode);
     }
 
     [Fact]
     public async Task Sample_asset_kind_is_motorcycle_for_moto_profile()
     {
-        var (owner, _) = await SignUpAsync(["moto.periodic", "moto.brakes"]);
+        var (owner, _) = await SignUpAsync(["moto.periodic", "moto.brakes"], "motorcycle_repair");
         var id = (await Json(await owner.PostAsync("/api/v1/onboarding/sample", null))).GetProperty("caseId").GetGuid();
         var c = await Json(await owner.GetAsync($"/api/v1/cases/{id}"));
         Assert.Equal(AssetKinds.Motorcycle, c.GetProperty("asset").GetProperty("kind").GetString());
@@ -82,7 +74,7 @@ public sealed class SampleVehicleKindsTests
     [Fact]
     public async Task Sample_asset_kind_is_car_for_car_profile()
     {
-        var (owner, _) = await SignUpAsync(["car.engine", "car.brakes"]);
+        var (owner, _) = await SignUpAsync(["car.engine", "car.brakes"], "car_repair");
         var id = (await Json(await owner.PostAsync("/api/v1/onboarding/sample", null))).GetProperty("caseId").GetGuid();
         var c = await Json(await owner.GetAsync($"/api/v1/cases/{id}"));
         Assert.Equal(AssetKinds.Car, c.GetProperty("asset").GetProperty("kind").GetString());
@@ -92,7 +84,7 @@ public sealed class SampleVehicleKindsTests
     [Fact]
     public async Task Sample_asset_kind_stays_inside_multi_vehicle_kinds()
     {
-        var (owner, _) = await SignUpAsync(["car.engine", "moto.periodic", "oil.periodic"]);
+        var (owner, _) = await SignUpAsync(["car.engine", "moto.periodic", "oil.periodic"], "multi");
         var me = await owner.GetFromJsonAsync<JsonElement>("/api/v1/me");
         var allowed = me.GetProperty("business").GetProperty("vehicleKinds").EnumerateArray().Select(x => x.GetString()!).ToHashSet();
         var id = (await Json(await owner.PostAsync("/api/v1/onboarding/sample", null))).GetProperty("caseId").GetGuid();

@@ -21,10 +21,10 @@ public sealed class SampleMultiserviceTests
         return await res.Content.ReadFromJsonAsync<JsonElement>();
     }
 
-    private async Task<(HttpClient Client, Guid TenantId)> SignUpAsync(string[] serviceKeys, string ownerName = "مالک چندخدمت")
+    private async Task<(HttpClient Client, Guid TenantId)> SignUpAsync(string[] serviceKeys, string businessType = "motorcycle_repair", string ownerName = "مالک چندخدمت")
     {
         var (client, _) = await _api.LoginAsync(ArteApiFactory.NewMobile());
-        var created = await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName, serviceKeys, acquisitionSource = "instagram" });
+        var created = await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName, businessType, serviceKeys, acquisitionSource = "instagram" });
         created.EnsureSuccessStatusCode();
         var tenantId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         await ArteApiFactory.SelectAsync(client, tenantId);
@@ -56,7 +56,7 @@ public sealed class SampleMultiserviceTests
     public async Task Sample_lists_multiple_compatible_car_catalog_titles()
     {
         var keys = new[] { "car.engine", "car.brakes", "oil.engine" };
-        var (owner, _) = await SignUpAsync(keys);
+        var (owner, _) = await SignUpAsync(keys, "car_repair");
         var id = (await Json(await owner.PostAsync("/api/v1/onboarding/sample", null))).GetProperty("caseId").GetGuid();
         var c = await Json(await owner.GetAsync($"/api/v1/cases/{id}"));
         Assert.Equal(AssetKinds.Car, c.GetProperty("asset").GetProperty("kind").GetString());
@@ -90,7 +90,7 @@ public sealed class SampleMultiserviceTests
     [Fact]
     public async Task Multi_kind_sample_only_uses_services_compatible_with_picked_kind()
     {
-        var (owner, _) = await SignUpAsync(["car.engine", "moto.periodic", "oil.periodic"]);
+        var (owner, _) = await SignUpAsync(["car.engine", "moto.periodic", "oil.periodic"], "multi");
         var me = await owner.GetFromJsonAsync<JsonElement>("/api/v1/me");
         var allowed = me.GetProperty("business").GetProperty("vehicleKinds").EnumerateArray().Select(x => x.GetString()!).ToHashSet();
         Assert.Contains(AssetKinds.Car, allowed);
@@ -111,46 +111,34 @@ public sealed class SampleMultiserviceTests
     [Fact]
     public async Task Scarcity_one_compatible_service_does_not_invent_a_second()
     {
-        var (owner, _) = await SignUpAsync(["car.brakes"]);
+        var (owner, _) = await SignUpAsync(["car.brakes"], "car_repair");
         var id = (await Json(await owner.PostAsync("/api/v1/onboarding/sample", null))).GetProperty("caseId").GetGuid();
         var requested = Requested(await Json(await owner.GetAsync($"/api/v1/cases/{id}")));
         Assert.Equal(["ترمز"], requested);
     }
 
     [Fact]
-    public async Task Experimental_only_profile_keeps_signup_but_hides_vehicle_sample()
+    public async Task Experimental_keys_are_rejected_at_signup()
     {
-        var (owner, _) = await SignUpAsync(["glass.replace", "appl.repair"]);
-        var me = await owner.GetFromJsonAsync<JsonElement>("/api/v1/me");
-        Assert.Equal(JsonValueKind.Null, me.GetProperty("business").GetProperty("sampleCaseId").ValueKind);
-        Assert.Empty(me.GetProperty("business").GetProperty("vehicleKinds").EnumerateArray());
-        Assert.True(me.GetProperty("business").GetProperty("serviceProfile").GetProperty("configured").GetBoolean());
-        Assert.Equal(2, me.GetProperty("business").GetProperty("offeredServiceKeys").GetArrayLength());
-
-        var sample = await Json(await owner.PostAsync("/api/v1/onboarding/sample", null));
-        Assert.Equal(JsonValueKind.Null, sample.GetProperty("caseId").ValueKind);
-        Assert.Equal(0, (await owner.GetFromJsonAsync<JsonElement>("/api/v1/cases")).GetArrayLength());
+        var (client, _) = await _api.LoginAsync(ArteApiFactory.NewMobile());
+        var created = await client.PostAsJsonAsync("/api/v1/tenants", new
+        {
+            ownerName = "مالک آزمایشی", businessType = "multi",
+            serviceKeys = new[] { "glass.replace", "appl.repair" }, acquisitionSource = "instagram",
+        });
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, created.StatusCode);
     }
 
     [Fact]
-    public async Task Switching_to_experimental_only_soft_hides_existing_sample()
+    public async Task Saving_services_strips_experimental_and_keeps_real_ones()
     {
         var (owner, _) = await SignUpAsync(["moto.periodic", "moto.brakes"]);
-        var id = (await Json(await owner.PostAsync("/api/v1/onboarding/sample", null))).GetProperty("caseId").GetGuid();
-        var me = await owner.GetFromJsonAsync<JsonElement>("/api/v1/me");
-        Assert.Equal(id, me.GetProperty("business").GetProperty("sampleCaseId").GetGuid());
-
-        (await owner.PutAsJsonAsync("/api/v1/settings/business", new { offeredServiceKeys = new[] { "glass.replace" } })).EnsureSuccessStatusCode();
-
-        me = await owner.GetFromJsonAsync<JsonElement>("/api/v1/me");
-        Assert.Empty(me.GetProperty("business").GetProperty("vehicleKinds").EnumerateArray());
-        Assert.Equal(JsonValueKind.Null, me.GetProperty("business").GetProperty("sampleCaseId").ValueKind);
-
-        var sample = await Json(await owner.PostAsync("/api/v1/onboarding/sample", null));
-        Assert.Equal(JsonValueKind.Null, sample.GetProperty("caseId").ValueKind);
-
-        // Soft-deleted: not in the live case list / detail; never hard-deleted into a recreate clash.
-        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await owner.GetAsync($"/api/v1/cases/{id}")).StatusCode);
-        Assert.Equal(0, (await owner.GetFromJsonAsync<JsonElement>("/api/v1/cases")).GetArrayLength());
+        var res = await owner.PutAsJsonAsync("/api/v1/settings/business",
+            new { offeredServiceKeys = new[] { "moto.periodic", "glass.replace" } });
+        res.EnsureSuccessStatusCode();
+        var saved = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("خدمات حوزه‌های آزمایشی از فهرست حذف شدند.", saved.GetProperty("notice").GetString());
+        Assert.Equal(1, saved.GetProperty("offeredServiceKeys").GetArrayLength());
+        Assert.Equal("moto.periodic", saved.GetProperty("offeredServiceKeys")[0].GetString());
     }
 }

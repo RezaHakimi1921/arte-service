@@ -116,16 +116,29 @@ public class ArteApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// New owner with a new business, already selected. Most tests open cases without an assignee,
     /// so the "assignee required at intake" setting is switched off unless asked for.
     /// </summary>
-    public async Task<(HttpClient Client, Guid TenantId)> NewBusinessAsync(string? mobile = null, bool requireAssignee = false)
+    public async Task<(HttpClient Client, Guid TenantId)> NewBusinessAsync(
+        string? mobile = null, bool requireAssignee = false, string businessType = "motorcycle_repair", string[]? serviceKeys = null)
     {
         var (client, _) = await LoginAsync(mobile ?? NewMobile());
-        var res = await client.PostAsJsonAsync("/api/v1/tenants", new
+        var keys = serviceKeys ?? (businessType switch
         {
-            name = "تعمیرگاه تست",
-            ownerName = "مالک تست",
-            serviceKeys = new[] { "moto.periodic", "moto.brakes", "moto.engine" },
-            acquisitionSource = "instagram",
+            "car_repair" => new[] { "car.engine", "car.brakes", "oil.engine" },
+            "quick_service" => new[] { "oil.engine", "tire.replace", "elec.battery" },
+            "multi" or "other" => new[] { "moto.periodic", "car.engine", "oil.engine" },
+            _ => new[] { "moto.periodic", "moto.brakes", "moto.engine" },
         });
+        var payload = businessType == "other"
+            ? (object)new
+            {
+                name = "تعمیرگاه تست", ownerName = "مالک تست", businessType,
+                otherActivityText = "خدمات متفرقه", serviceKeys = keys, acquisitionSource = "instagram",
+            }
+            : new
+            {
+                name = "تعمیرگاه تست", ownerName = "مالک تست", businessType,
+                serviceKeys = keys, acquisitionSource = "instagram",
+            };
+        var res = await client.PostAsJsonAsync("/api/v1/tenants", payload);
         res.EnsureSuccessStatusCode();
         var tenantId = (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         await SelectAsync(client, tenantId);
