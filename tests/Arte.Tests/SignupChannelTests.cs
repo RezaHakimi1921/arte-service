@@ -19,7 +19,7 @@ public sealed class SignupChannelTests(ArteApiFactory api)
         var res = await client.PostAsJsonAsync("/api/v1/tenants", new
         {
             ownerName = "مریم کانالی",
-            serviceKeys = new[] { "moto.periodic" },
+            businessType = "motorcycle_repair", serviceKeys = new[] { "moto.periodic" },
             acquisitionSource = "other",
             acquisitionOther = "نمایشگاه موتور",
             utmSource = "instagram",
@@ -121,7 +121,7 @@ public sealed class SignupChannelTests(ArteApiFactory api)
         var res = await client.PostAsJsonAsync("/api/v1/tenants", new
         {
             ownerName = "بدون کانال",
-            serviceKeys = new[] { "moto.periodic" },
+            businessType = "motorcycle_repair", serviceKeys = new[] { "moto.periodic" },
         });
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
         var body = await res.Content.ReadAsStringAsync();

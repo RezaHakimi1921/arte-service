@@ -26,6 +26,7 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
     public Guid? CurrentTenantId => tenant.TenantId;
 
     public DbSet<Tenant> Tenants => Set<Tenant>();
+    public DbSet<BusinessTypeRequest> BusinessTypeRequests => Set<BusinessTypeRequest>();
     public DbSet<Organization> Organizations => Set<Organization>();
     public DbSet<User> Users => Set<User>();
     public DbSet<Membership> Memberships => Set<Membership>();
@@ -367,8 +368,24 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
         b.Entity<Tenant>().HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Tenant>().HasIndex(x => x.OrganizationId);
         b.Entity<Tenant>().Property(x => x.BusinessType).HasMaxLength(32).HasDefaultValue(BusinessTypes.MotorcycleRepair);
+        b.Entity<Tenant>().Property(x => x.OtherActivityText).HasMaxLength(80);
         b.Entity<Tenant>().Property(x => x.VehicleKinds).HasDefaultValueSql("'{car,suv,van,pickup,motorcycle}'::text[]");
         b.Entity<Tenant>().Property(x => x.OfferedServiceKeys);
+        b.Entity<BusinessTypeRequest>(e =>
+        {
+            e.Property(x => x.FromType).HasMaxLength(32);
+            e.Property(x => x.ToType).HasMaxLength(32);
+            e.Property(x => x.Note).HasMaxLength(200);
+            e.Property(x => x.OtherActivityText).HasMaxLength(80);
+            e.Property(x => x.Status).HasMaxLength(16);
+            e.Property(x => x.DecisionNote).HasMaxLength(200);
+            e.HasIndex(x => x.TenantId);
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.TenantId)
+                .IsUnique()
+                .HasFilter($"\"Status\" = '{BusinessTypeRequestStatuses.Pending}'");
+            e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Cascade);
+        });
         foreach (var flag in new[] { nameof(Tenant.SmsOnOpened), nameof(Tenant.SmsOnReady), nameof(Tenant.SmsOnDelivered),
                      nameof(Tenant.TrackShowStages), nameof(Tenant.TrackShowItems), nameof(Tenant.TrackShowAmounts) })
             b.Entity<Tenant>().Property<bool>(flag).HasDefaultValue(true);

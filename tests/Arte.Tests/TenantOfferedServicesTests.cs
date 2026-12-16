@@ -32,11 +32,11 @@ public sealed class TenantOfferedServicesTests
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "علی رضایی" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "علی رضایی", serviceKeys = Array.Empty<string>() })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "علی رضایی", serviceKeys = new[] { "not.a.key" } })).StatusCode);
-        var dupSignup = await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "علی رضایی", serviceKeys = new[] { "moto.periodic", "moto.periodic" } });
+        var dupSignup = await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "علی رضایی", businessType = "motorcycle_repair", serviceKeys = new[] { "moto.periodic", "moto.periodic" } });
         Assert.Equal(HttpStatusCode.BadRequest, dupSignup.StatusCode);
         Assert.Contains("تکراری", await dupSignup.Content.ReadAsStringAsync(), StringComparison.Ordinal);
 
-        var created = await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "علی رضایی", serviceKeys = MotoKeys, acquisitionSource = "instagram" });
+        var created = await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "علی رضایی", businessType = "motorcycle_repair", serviceKeys = MotoKeys, acquisitionSource = "instagram" });
         created.EnsureSuccessStatusCode();
         var tenantId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         await ArteApiFactory.SelectAsync(client, tenantId);
@@ -56,7 +56,7 @@ public sealed class TenantOfferedServicesTests
         var (owner, tenantA) = await _api.NewBusinessAsync();
         var (other, _) = await _api.NewBusinessAsync();
 
-        var denied = await other.PutAsJsonAsync("/api/v1/settings/business", new { offeredServiceKeys = CarKeys });
+        var denied = await other.PutAsJsonAsync("/api/v1/settings/business", new { offeredServiceKeys = MotoKeys });
         // other already has settings.manage on their own tenant — changing their own keys is OK; isolation is about reading A's data.
         denied.EnsureSuccessStatusCode();
 
@@ -66,15 +66,18 @@ public sealed class TenantOfferedServicesTests
 
         var noPerm = await owner.PutAsJsonAsync("/api/v1/settings/business", new { offeredServiceKeys = Array.Empty<string>() });
         Assert.Equal(HttpStatusCode.BadRequest, noPerm.StatusCode);
-        var dupSettings = await owner.PutAsJsonAsync("/api/v1/settings/business", new { offeredServiceKeys = new[] { "car.engine", "car.engine" } });
+        var dupSettings = await owner.PutAsJsonAsync("/api/v1/settings/business", new { offeredServiceKeys = new[] { "moto.periodic", "moto.periodic" } });
         Assert.Equal(HttpStatusCode.BadRequest, dupSettings.StatusCode);
         Assert.Contains("تکراری", await dupSettings.Content.ReadAsStringAsync(), StringComparison.Ordinal);
 
-        var ok = await owner.PutAsJsonAsync("/api/v1/settings/business", new { offeredServiceKeys = CarKeys.Concat(MotoKeys).ToArray() });
+        // motorcycle_repair shop cannot add car-only services (doc 62).
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await owner.PutAsJsonAsync("/api/v1/settings/business", new { offeredServiceKeys = CarKeys })).StatusCode);
+
+        var ok = await owner.PutAsJsonAsync("/api/v1/settings/business", new { offeredServiceKeys = MotoKeys.Concat(["moto.tires"]).ToArray() });
         ok.EnsureSuccessStatusCode();
         var saved = await ok.Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(saved.GetProperty("serviceProfile").GetProperty("configured").GetBoolean());
-        Assert.Contains("car", saved.GetProperty("vehicleKinds").EnumerateArray().Select(x => x.GetString()));
         Assert.Contains("motorcycle", saved.GetProperty("vehicleKinds").EnumerateArray().Select(x => x.GetString()));
 
         // Staff without settings.manage cannot change the catalog.
@@ -110,23 +113,21 @@ public sealed class TenantOfferedServicesTests
         Assert.Null(ServiceCatalog.TryBusinessTypeFor(["glass.replace"]));
         Assert.Null(ServiceCatalog.TryBusinessTypeFor(["appl.repair"]));
 
+        // Doc 62: experimental domain keys are rejected at signup (400).
         var (client, _) = await _api.LoginAsync(ArteApiFactory.NewMobile());
-        var glass = await client.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "رضا شیشه‌ای", serviceKeys = new[] { "glass.replace" }, acquisitionSource = "friend" });
-        glass.EnsureSuccessStatusCode();
-        var glassId = (await glass.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        await ArteApiFactory.SelectAsync(client, glassId);
-        var glassMe = await (await client.GetAsync("/api/v1/me")).Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Empty(glassMe.GetProperty("business").GetProperty("vehicleKinds").EnumerateArray());
-        // Workflow seed default only — not derived from experimental catalog (open product decision if this should stay).
-        Assert.Equal(BusinessTypes.MotorcycleRepair, glassMe.GetProperty("business").GetProperty("businessType").GetString());
+        var glass = await client.PostAsJsonAsync("/api/v1/tenants", new
+        {
+            ownerName = "رضا شیشه‌ای", businessType = "motorcycle_repair",
+            serviceKeys = new[] { "glass.replace" }, acquisitionSource = "friend",
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, glass.StatusCode);
 
         var (client2, _) = await _api.LoginAsync(ArteApiFactory.NewMobile());
-        var appl = await client2.PostAsJsonAsync("/api/v1/tenants", new { ownerName = "سارا لوازم", serviceKeys = new[] { "appl.repair" }, acquisitionSource = "sms" });
-        appl.EnsureSuccessStatusCode();
-        var applId = (await appl.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        await ArteApiFactory.SelectAsync(client2, applId);
-        var applMe = await (await client2.GetAsync("/api/v1/me")).Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Empty(applMe.GetProperty("business").GetProperty("vehicleKinds").EnumerateArray());
-        Assert.Equal(BusinessTypes.MotorcycleRepair, applMe.GetProperty("business").GetProperty("businessType").GetString());
+        var appl = await client2.PostAsJsonAsync("/api/v1/tenants", new
+        {
+            ownerName = "سارا لوازم", businessType = "multi",
+            serviceKeys = new[] { "appl.repair" }, acquisitionSource = "sms",
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, appl.StatusCode);
     }
 }

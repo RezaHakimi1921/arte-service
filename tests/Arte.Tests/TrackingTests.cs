@@ -221,6 +221,7 @@ public sealed class TrackingTests(ArteApiFactory api)
         var tenant = await Json(await client.PostAsJsonAsync("/api/v1/tenants", new
         {
             ownerName = "رضا نوری",
+            businessType = "car_repair",
             serviceKeys = new[] { "car.engine", "car.brakes", "elec.battery" },
             acquisitionSource = "google",
         }));
@@ -230,7 +231,8 @@ public sealed class TrackingTests(ArteApiFactory api)
         Assert.Equal("car_repair", me.GetProperty("business").GetProperty("businessType").GetString());
         Assert.DoesNotContain("motorcycle", me.GetProperty("business").GetProperty("vehicleKinds").EnumerateArray().Select(k => k.GetString()));
 
-        // The vehicles a business accepts are the platform admin's to change, not the owner's.
+        // Direct type/vehicle change by owner is forbidden (doc 62: use type-request).
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync("/api/v1/settings/business", new { businessType = "multi" })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync("/api/v1/settings/business", new { vehicleKinds = new[] { "car", "motorcycle" } })).StatusCode);
     }
 

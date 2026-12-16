@@ -44,6 +44,7 @@ public sealed class BranchTests(ArteApiFactory api)
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync("/api/v1/tenants", new
         {
             ownerName = "مالک تست",
+            businessType = "motorcycle_repair",
             serviceKeys = new[] { "moto.periodic" },
             acquisitionSource = "instagram",
         })).StatusCode);

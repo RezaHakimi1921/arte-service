@@ -132,6 +132,59 @@ public static class ServiceCatalog
     }
 
     /// <summary>
+    /// Validates offered keys for a chosen business type (doc 62 §4.5): no experimental domains,
+    /// every key's domain must be allowed for the type.
+    /// </summary>
+    public static string? ValidateKeysForBusinessType(string businessType, IReadOnlyList<string> keys)
+    {
+        if (!BusinessTypes.IsValid(businessType)) return "نوع کسب‌وکار نامعتبر است.";
+        var allowed = BusinessTypes.DomainKeysFor(businessType).ToHashSet(StringComparer.Ordinal);
+        foreach (var key in keys)
+        {
+            if (!ByKey.TryGetValue(key, out var s)) return "یکی از خدمات انتخاب‌شده معتبر نیست.";
+            var domain = DomainByKey[s.DomainKey];
+            if (domain.Experimental) return "حوزه‌های آزمایشی فعلاً قابل انتخاب نیستند.";
+            if (!allowed.Contains(s.DomainKey)) return "این خدمت با نوع کسب‌وکار انتخاب‌شده سازگار نیست.";
+        }
+        return null;
+    }
+
+    /// <summary>Drops experimental keys; keeps order of the rest. Returns whether anything was removed.</summary>
+    public static List<string> StripExperimental(IEnumerable<string> keys, out bool removed)
+    {
+        var list = new List<string>();
+        removed = false;
+        foreach (var key in keys)
+        {
+            if (!ByKey.TryGetValue(key, out var s)) continue;
+            if (DomainByKey[s.DomainKey].Experimental) { removed = true; continue; }
+            list.Add(key);
+        }
+        return list;
+    }
+
+    /// <summary>Keeps only keys whose domain is allowed for <paramref name="businessType"/>.</summary>
+    public static List<string> FilterKeysForBusinessType(string businessType, IEnumerable<string> keys)
+    {
+        var allowed = BusinessTypes.DomainKeysFor(businessType).ToHashSet(StringComparer.Ordinal);
+        return keys.Where(k => ByKey.TryGetValue(k, out var s) && allowed.Contains(s.DomainKey)).ToList();
+    }
+
+    /// <summary>True when any non-experimental offered domain is outside the type's allowed set.</summary>
+    public static bool OfferedOutsideBusinessType(string businessType, IEnumerable<string>? offeredKeys)
+    {
+        if (offeredKeys is null) return false;
+        var allowed = BusinessTypes.DomainKeysFor(businessType).ToHashSet(StringComparer.Ordinal);
+        foreach (var key in offeredKeys)
+        {
+            if (!ByKey.TryGetValue(key, out var s)) continue;
+            if (DomainByKey[s.DomainKey].Experimental) continue;
+            if (!allowed.Contains(s.DomainKey)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
     /// Offered, non-experimental catalog services compatible with <paramref name="assetKind"/> for the
     /// intro sample. Catalog order; capped at <see cref="MaxSampleRequestedServices"/>.
     /// Fewer than two is fine — never invent unselected or incompatible services (ARTE-19 / doc 40).
