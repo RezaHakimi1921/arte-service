@@ -14,6 +14,7 @@ import { NotificationBell } from "./survey";
 import { SmsCreditAlarm } from "./smsQueue";
 import { Tour, type TourStep } from "./tour";
 import { AuthLayout, Login, SignupView, TrialWelcome, type FoundingWelcome, type SignupPayload } from "./login";
+import { track } from "./siteEvents";
 import { TrackPage } from "./track";
 import { BranchBlocked, LicenseBanner, LicensePage, type LicenseStatus } from "./license";
 import { AdminPanel } from "./admin";
@@ -264,6 +265,7 @@ function ChooseBusiness({ session, onDone }: { session: Session; onDone: (s: Ses
           unlimited: !!t.festivalDiscountUnlimited,
         }
       : null;
+    track("signup_completed");
     setWelcome({ session: await select(t.id), freeCases: t.trialCaseLimit, founding });
     return t.trialCaseLimit;
   }

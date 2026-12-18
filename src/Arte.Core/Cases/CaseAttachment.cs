@@ -11,6 +11,14 @@ public static class AttachmentPurposes
     public const string CustomerReceipt = "customer_receipt";
 }
 
+/// <summary>Video pipeline status (doc 63). Photos stay null. Legacy videos without a value are treated as ready.</summary>
+public static class MediaProcessingStatus
+{
+    public const string Processing = "processing";
+    public const string Ready = "ready";
+    public const string Failed = "failed";
+}
+
 /// <summary>A photo on a case (work done, delivery, damage). The file lives on disk, never publicly reachable.</summary>
 public sealed class CaseAttachment : ITenantOwned, ISoftDeletable
 {
@@ -30,6 +38,10 @@ public sealed class CaseAttachment : ITenantOwned, ISoftDeletable
     public string Purpose { get; set; } = AttachmentPurposes.Photo;
     /// <summary>When set, media belongs to a customer damage report on the case.</summary>
     public Guid? DamageReportId { get; set; }
+    /// <summary>processing / ready / failed for videos; null for photos and pre-pipeline rows.</summary>
+    public string? ProcessingStatus { get; set; }
+    public int ProcessingAttempts { get; set; }
+    public DateTimeOffset? ProcessingUpdatedAt { get; set; }
     public Guid CreatedBy { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }

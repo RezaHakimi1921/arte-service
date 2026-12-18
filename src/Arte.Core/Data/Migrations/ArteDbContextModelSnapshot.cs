@@ -3366,6 +3366,16 @@ namespace Arte.Core.Data.Migrations
                     b.Property<Guid?>("DeletedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("ProcessingAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ProcessingStatus")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset?>("ProcessingUpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Purpose")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -3397,6 +3407,9 @@ namespace Arte.Core.Data.Migrations
                     b.HasIndex("CaseId");
 
                     b.HasIndex("DamageReportId");
+
+                    b.HasIndex("ProcessingStatus", "ProcessingUpdatedAt")
+                        .HasFilter("\"ProcessingStatus\" IN ('processing', 'failed')");
 
                     b.HasIndex("TenantId", "CaseId");
 
