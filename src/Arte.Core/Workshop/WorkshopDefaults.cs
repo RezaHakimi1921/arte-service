@@ -52,7 +52,29 @@ public static class WorkshopDefaults
         ("انتقال قدرت", "روغن گیربکس (در مدل‌هایی که دارند)"),
     ];
 
-    /// <summary>The default checklist for a motor type, in the order the people at the desk walk around the motorcycle.</summary>
-    public static IReadOnlyList<(string Group, string Title)> Checklist(string motorType) =>
-        [.. Common, .. (motorType == MotorTypes.Automatic ? AutomaticOnly : GearedOnly)];
+    /// <summary>Default car intake rows (doc 59 §8). None are required.</summary>
+    private static readonly (string Group, string Title)[] CarRows =
+    [
+        ("پذیرش خودرو", "مدارک خودرو"),
+        ("پذیرش خودرو", "سوئیچ و ریموت"),
+        ("پذیرش خودرو", "لاستیک زاپاس"),
+        ("پذیرش خودرو", "جک و آچار چرخ"),
+        ("پذیرش خودرو", "ضبط و پخش"),
+        ("پذیرش خودرو", "وسایل شخصی داخل خودرو"),
+        ("پذیرش خودرو", "خط‌وخش و ضربه‌ی بدنه"),
+        ("پذیرش خودرو", "شیشه‌ها و آینه‌ها"),
+        ("پذیرش خودرو", "چراغ‌های هشدار داشبورد"),
+        ("پذیرش خودرو", "وضعیت لاستیک‌ها"),
+    ];
+
+    /// <summary>The default checklist for a template key (motorcycle geared/automatic or car).</summary>
+    public static IReadOnlyList<(string Group, string Title)> Checklist(string motorType) => motorType switch
+    {
+        MotorTypes.Car => CarRows,
+        MotorTypes.Automatic => [.. Common, .. AutomaticOnly],
+        _ => [.. Common, .. GearedOnly],
+    };
+
+    /// <summary>Car defaults are optional ticks; motorcycle defaults stay required.</summary>
+    public static bool DefaultRequired(string motorType) => motorType != MotorTypes.Car;
 }

@@ -73,11 +73,13 @@ type Draft = {
   assigneeId: string; servicesAssigneeId?: string; step: 1 | 2 | 3; acceptanceSub: AcceptanceSub; requestTypes: string[]; motorType: string | null;
 };
 
-export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKinds, offeredServiceKeys, onCreated, onCancel, onOpenStaff, seedMobile }: {
+export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKinds, offeredServiceKeys, carChecklistEnabled, onCreated, onCancel, onOpenStaff, seedMobile }: {
   /** Person + branch: the unfinished form is kept under this key while moving around the app. */
   draftScope: string;
   canAssign: boolean; requireAssignee: boolean; vehicleKinds: string[];
   offeredServiceKeys?: string[] | null;
+  /** Doc 59 §8: non-motorcycle full intake can snapshot the car checklist template. */
+  carChecklistEnabled?: boolean;
   onCreated: (id: string) => void; onCancel: () => void; onOpenStaff: () => void;
   /** Set when intake is opened from a customer profile. A saved draft still wins. */
   seedMobile?: string | null;
@@ -297,8 +299,9 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
     || shopMotoOnly
     || ((assetKindRaw === "vehicle" || assetKindRaw == null) && kind === "motorcycle");
   const custom = useIntakeOptions();
-  const needsMotorcycleChecklist = requestTypes.some((k) =>
+  const needsMotorcycleChecklist = !isMoto ? false : requestTypes.some((k) =>
     bindings.some((b) => b.requestTypeKey === k && b.source === "motorcycle"));
+  const needsCarChecklist = !!carChecklistEnabled && !isMoto && !!vehicleKind;
   const wantsProblems = requestTypes.some((k) => WORK_REQUEST_TYPES.has(k));
   const wantsOther = requestTypes.includes("other");
   const wantsServices = wantsProblems;
@@ -423,7 +426,7 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
             : undefined,
           requestTypes,
           reportedProblems: problems,
-          motorType: needsMotorcycleChecklist && motorType ? motorType : undefined,
+          motorType: needsCarChecklist ? "car" : (needsMotorcycleChecklist && motorType ? motorType : undefined),
           sendCustomerSms,
           requestedServices: services,
           request: notes.trim(),
@@ -758,7 +761,6 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
       {acceptanceSub === "details" && (<>
       {needsMotorcycleChecklist && (
         <Section icon="gauge" title="نوع موتور">
-          {!isMoto && <p className="hint">برای چک‌لیست موتورسیکلت، نوع موتور را مشخص کنید.</p>}
           <div className="actions" role="radiogroup" aria-label="نوع موتور">
             <button type="button" role="radio" aria-checked={motorType === "geared"}
               className={`toggle${motorType === "geared" ? " on" : ""}`}
@@ -768,6 +770,11 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
               onClick={() => { setMotorType("automatic"); setErrors((e) => ({ ...e, motorType: "" })); }}>اتومات</button>
           </div>
           {errors.motorType && <span className="error">{errors.motorType}</span>}
+        </Section>
+      )}
+      {needsCarChecklist && (
+        <Section icon="gauge" title="چک‌لیست خودرو">
+          <p className="hint">ردیف‌های بازدید خودرو بعد از ثبت پذیرش روی پرونده قابل تیک‌زدن هستند. هیچ‌کدام اجباری نیست.</p>
         </Section>
       )}
 

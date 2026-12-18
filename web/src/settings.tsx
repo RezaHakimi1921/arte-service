@@ -97,7 +97,7 @@ export function SettingsHome({ name, mobile, role, can, onOpen, onSignOut, openM
             onClick={() => onOpen("services")} />
           <Row icon="license" title="اشتراک" sub={licenseText} onClick={() => onOpen("license")} />
           <Row icon="credit" title="مالی: کارتخوان و کارت‌ها" sub="انتخاب کارتخوان در پرداخت، کارت نمایشی برای مشتری" onClick={() => onOpen("finance")} />
-          <Row icon="rules" title="فهرست‌ها و چک‌لیست" sub="ایراد، خدمات و چک‌لیست بازدید موتور" onClick={() => onOpen("workshop")} />
+          <Row icon="rules" title="فهرست‌ها و چک‌لیست" sub="ایراد، خدمات و چک‌لیست موتور و خودرو" onClick={() => onOpen("workshop")} />
           <Row icon="rules" title="چک‌لیست نوع درخواست" sub="سرویس و بازدید، عیب‌یابی و تعمیر" onClick={() => onOpen("checklistBindings")} />
           <Row icon="rules" title="فیلم‌های حذف‌شده" sub="تا ۳ روز قابل دیدن و بازگردانی" onClick={() => onOpen("videotrash")} />
           <Row icon="credit" title="شارژ پیامک" sub={smsCreditSub} onClick={() => onOpen("smsCredit")} />
@@ -332,7 +332,7 @@ type BusinessSettings = {
   customerSmsEnabled: boolean; smsOnOpened: boolean; smsOnReady: boolean; smsOnDelivered: boolean;
   trackShowStages: boolean; trackShowItems: boolean; trackShowAmounts: boolean; photosVisibleByDefault: boolean;
   surveyEnabled: boolean; surveySendOn: boolean; surveyDelayMinutes: number; surveyAlertBelow: number; requireTransferReceipt: boolean;
-  requirePaymentBeforeWork: boolean; trackShowPhone: boolean; instagramId: string | null; hasLogo?: boolean;
+  requirePaymentBeforeWork: boolean; carChecklistEnabled?: boolean; trackShowPhone: boolean; instagramId: string | null; hasLogo?: boolean;
   mapNeshanUrl: string | null; mapGoogleUrl: string | null; mapWazeUrl: string | null; mapBaladUrl: string | null; websiteUrl: string | null;
   smsOnWaitingPart: boolean; smsToMasterOnFinished: boolean;
 };

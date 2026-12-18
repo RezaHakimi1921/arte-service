@@ -13,6 +13,12 @@ export const MOTOR_TYPES = [
   { key: "automatic", label: "اتوماتیک" },
 ] as const;
 
+/** All checklist template keys editable in Settings (motorcycle + car). */
+export const CHECKLIST_TYPES = [
+  ...MOTOR_TYPES,
+  { key: "car", label: "خودرو" },
+] as const;
+
 export type IntakeOption = { id: string; kind: "problem" | "service" | "category" | "service_category"; group: string | null; title: string; sortOrder: number; isActive: boolean };
 export type TemplateRow = { id: string; group: string | null; title: string; isRequired: boolean; sortOrder: number; isActive: boolean };
 export type CaseChecklistRow = { id: string; group: string | null; title: string; isRequired: boolean; isChecked: boolean; note: string | null; checkedAt: string | null; checkedByName: string | null };
@@ -151,7 +157,7 @@ export function CaseChecklistBlock({ caseId, checklist, motorType, canEdit, onCh
   if (framed) return <div className="case-step-nested">{body}</div>;
   return (
     <details className="case-section" open={done < checklist.length}>
-      <summary>چک‌لیست بازدید{motorType ? ` · ${MOTOR_TYPES.find((t) => t.key === motorType)?.label ?? ""}` : ""} <span className="badge font-num">{formatNumber(done)}/{formatNumber(checklist.length)}</span></summary>
+      <summary>چک‌لیست بازدید{motorType ? ` · ${CHECKLIST_TYPES.find((t) => t.key === motorType)?.label ?? ""}` : ""} <span className="badge font-num">{formatNumber(done)}/{formatNumber(checklist.length)}</span></summary>
       {body}
     </details>
   );
@@ -503,10 +509,10 @@ function CategoryListEditor({ kind, hint, newLabel, follow, existing, onChanged 
   );
 }
 
-/** Checklist categories: reordering them reorders the rows of both checklists, so the intake form shows the same order. */
+/** Checklist categories: reordering them reorders the rows of all checklists, so the intake form shows the same order. */
 function ChecklistCategoryEditor({ onChanged }: { onChanged: () => void }) {
   async function follow(orderedNames: string[]) {
-    for (const t of MOTOR_TYPES) {
+    for (const t of CHECKLIST_TYPES) {
       const items = await api<TemplateRow[]>(`/api/v1/checklist-templates/${t.key}?includeInactive=true`);
       if (items.length === 0) continue;
       const rank = (g: string | null) => { const i = g ? orderedNames.indexOf(g) : -1; return i >= 0 ? i : 1e6; };
@@ -516,7 +522,7 @@ function ChecklistCategoryEditor({ onChanged }: { onChanged: () => void }) {
   }
   async function existing() {
     const names = new Set<string>();
-    for (const t of MOTOR_TYPES) (await api<TemplateRow[]>(`/api/v1/checklist-templates/${t.key}?includeInactive=true`)).forEach((x) => x.group && names.add(x.group));
+    for (const t of CHECKLIST_TYPES) (await api<TemplateRow[]>(`/api/v1/checklist-templates/${t.key}?includeInactive=true`)).forEach((x) => x.group && names.add(x.group));
     return [...names];
   }
   return <CategoryListEditor kind="category" newLabel="دسته‌ی جدید" onChanged={onChanged} follow={follow} existing={existing}
@@ -540,19 +546,38 @@ function ServiceCategoryEditor({ onChanged }: { onChanged: () => void }) {
     hint="دسته‌های خدمات را یک بار این‌جا بسازید؛ هر خدمت یکی از آن‌ها را انتخاب می‌کند. با کشیدن، ترتیب دسته‌ها در فرم پذیرش هم عوض می‌شود." />;
 }
 
-/** Settings → «فهرست‌ها و چک‌لیست»: five branches, each closed until tapped. */
+/** Settings → «فهرست‌ها و چک‌لیست»: branches for services, goods, and checklists. */
 export function WorkshopListsPage({ onBack, onOpenCatalog }: { onBack: () => void; onOpenCatalog: () => void }) {
+  const { notify } = useFeedback();
   const [cats, setCats] = useState<IntakeOption[]>([]);
   const [svcCats, setSvcCats] = useState<IntakeOption[]>([]);
   const [version, setVersion] = useState(0);
+  const [carOn, setCarOn] = useState<boolean | null>(null);
+  const [carBusy, setCarBusy] = useState(false);
   const loadCats = () => {
     api<IntakeOption[]>("/api/v1/intake-options?kind=category").then(setCats).catch(() => {});
     api<IntakeOption[]>("/api/v1/intake-options?kind=service_category").then(setSvcCats).catch(() => {});
   };
   useEffect(() => { loadCats(); }, []);
+  useEffect(() => {
+    api<{ carChecklistEnabled?: boolean }>("/api/v1/settings/business")
+      .then((s) => setCarOn(!!s.carChecklistEnabled))
+      .catch(() => setCarOn(false));
+  }, []);
   const names = cats.map((c) => c.title);
   const svcNames = svcCats.map((c) => c.title);
   const changed = () => { loadCats(); setVersion((v) => v + 1); };
+  async function toggleCar(next: boolean) {
+    setCarBusy(true);
+    try {
+      await api("/api/v1/settings/business", { method: "PUT", body: { carChecklistEnabled: next } });
+      setCarOn(next);
+      if (next) setVersion((v) => v + 1);
+      notify(next ? "چک‌لیست خودرو روشن شد" : "چک‌لیست خودرو خاموش شد");
+    } catch (e) {
+      notify(e instanceof ApiError ? e.message : "ذخیره نشد", "error");
+    } finally { setCarBusy(false); }
+  }
   return (
     <SubPage title="فهرست‌ها و چک‌لیست" onBack={onBack}>
       <p className="hint">روی هر بخش بزنید تا باز شود. ردیف‌ها را با گرفتن آیکن شش‌نقطه و کشیدن جابه‌جا کنید؛ تغییرها فقط پذیرش‌های بعدی را عوض می‌کنند.</p>
@@ -568,6 +593,16 @@ export function WorkshopListsPage({ onBack, onOpenCatalog }: { onBack: () => voi
       {MOTOR_TYPES.map((t) => (
         <Branch key={t.key} title={`چک‌لیست ${t.label}`}><TemplateEditor key={`${t.key}-${version}`} motorType={t.key} categories={names} /></Branch>
       ))}
+      <Branch title="چک‌لیست خودرو">
+        <p className="hint">برای وسیلهٔ غیر موتورسیکلت در پذیرش کامل. پیش‌فرض خاموش است؛ در ثبت سریع استفاده نمی‌شود.</p>
+        {carOn === null ? <Skeleton /> : (
+          <label className="check">
+            <input type="checkbox" checked={carOn} disabled={carBusy} onChange={(e) => void toggleCar(e.target.checked)} />
+            <span>چک‌لیست خودرو روشن است</span>
+          </label>
+        )}
+        {carOn && <TemplateEditor key={`car-${version}`} motorType="car" categories={names} />}
+      </Branch>
       <Branch title="دسته‌بندی اصلی چک‌لیست" count={cats.length}><ChecklistCategoryEditor onChanged={changed} /></Branch>
     </SubPage>
   );
