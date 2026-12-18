@@ -138,7 +138,7 @@ public sealed class CaseTests(ArteApiFactory api)
         {
             scope.ServiceProvider.GetRequiredService<Arte.Core.Tenancy.TenantContext>().Set(tenantId);
             var db = scope.ServiceProvider.GetRequiredService<Arte.Core.Data.ArteDbContext>();
-            var wf = await db.Workflows.Include(w => w.Stages).SingleAsync();
+            var wf = await db.Workflows.Include(w => w.Stages).SingleAsync(w => w.IsDefault);
             var testing = new Arte.Core.Workflows.Stage { WorkflowId = wf.Id, Key = "testing", Name = "تست", Category = "active", Order = 5 };
             db.Stages.Add(testing);
             // The old template had no "review" stage at all: remove it, as production had it.

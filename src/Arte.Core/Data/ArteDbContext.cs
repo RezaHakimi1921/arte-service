@@ -368,6 +368,7 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
         b.Entity<Tenant>().HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Tenant>().HasIndex(x => x.OrganizationId);
         b.Entity<Tenant>().Property(x => x.BusinessType).HasMaxLength(32).HasDefaultValue(BusinessTypes.MotorcycleRepair);
+        b.Entity<Tenant>().Property(x => x.PrimaryIntake).HasMaxLength(16).HasDefaultValue(PrimaryIntakes.Auto);
         b.Entity<Tenant>().Property(x => x.OtherActivityText).HasMaxLength(80);
         b.Entity<Tenant>().Property(x => x.VehicleKinds).HasDefaultValueSql("'{car,suv,van,pickup,motorcycle}'::text[]");
         b.Entity<Tenant>().Property(x => x.OfferedServiceKeys);
@@ -563,6 +564,11 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
             e.HasIndex(x => new { x.TenantId, x.CustomerId });
             e.HasIndex(x => new { x.TenantId, x.AssetId });
             e.Property(x => x.Request).HasMaxLength(2000);
+            e.Property(x => x.Flow).HasMaxLength(16).HasDefaultValue(CaseFlows.Full);
+            e.Property(x => x.IdempotencyKey).HasMaxLength(64);
+            e.HasIndex(x => new { x.TenantId, x.IdempotencyKey })
+                .IsUnique()
+                .HasFilter("\"IdempotencyKey\" IS NOT NULL AND \"DeletedAt\" IS NULL");
             e.Property(x => x.Diagnosis).HasMaxLength(4000);
             e.Property(x => x.CustodyStatus).HasMaxLength(20);
             e.Property(x => x.BodyStatus).HasMaxLength(20);

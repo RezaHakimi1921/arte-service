@@ -1,0 +1,14 @@
+{
+  "key": "quick_service",
+  "name": "ثبت سریع",
+  "stages": [
+    { "key": "in_progress", "name": "در حال انجام", "category": "active",    "color": "blue" },
+    { "key": "delivered",   "name": "تحویل شد",     "category": "done",      "color": "teal", "terminal": true },
+    { "key": "cancelled",   "name": "انصراف",       "category": "cancelled", "color": "red",  "terminal": true }
+  ],
+  "transitions": [
+    { "from": "in_progress", "to": "delivered",   "label": "تحویل",    "primary": true, "permission": "cases.create" },
+    { "from": "in_progress", "to": "cancelled",   "label": "انصراف",   "reason": true,  "permission": "cases.create" },
+    { "from": "delivered",   "to": "in_progress", "label": "بازگشایی", "reason": true,  "permission": "cases.create" }
+  ]
+}

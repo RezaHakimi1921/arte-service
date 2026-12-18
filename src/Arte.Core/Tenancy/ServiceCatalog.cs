@@ -114,6 +114,15 @@ public static class ServiceCatalog
     public static readonly IReadOnlyDictionary<string, Domain> DomainByKey =
         Domains.ToDictionary(d => d.Key, StringComparer.Ordinal);
 
+    /// <summary>
+    /// Quick intake (doc 59): every <c>oil_service</c> and <c>tires</c> key, plus only <c>elec.battery</c> from electrical.
+    /// </summary>
+    public static bool IsQuickServiceKey(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key) || !ByKey.TryGetValue(key.Trim(), out var service)) return false;
+        return service.DomainKey is "oil_service" or "tires" || service.Key == "elec.battery";
+    }
+
     public static IReadOnlyList<string>? NormalizeKeys(IEnumerable<string>? keys, out string? error)
     {
         error = null;
