@@ -14,9 +14,12 @@ COPY --from=build /app .
 ENV ASPNETCORE_URLS=http://+:8080 \
     ASPNETCORE_ENVIRONMENT=Production \
     DOTNET_gcServer=0
-# Photos live in a volume; the folder exists in the image owned by the app user,
-# so a fresh named volume inherits that ownership.
-RUN mkdir -p /app/uploads && chown $APP_UID /app/uploads
+# ffmpeg for phone-video transcode (doc 63). Install before dropping to the app user.
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /app/uploads && chown $APP_UID /app/uploads
 ENV Storage__Root=/app/uploads
 # Built-in non-root user of the .NET images.
 USER $APP_UID
