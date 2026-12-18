@@ -297,6 +297,7 @@ app.MapGet("/api/v1/public/info", async (ArteDbContext db, IConfiguration c, Can
 }).AllowAnonymous();
 Arte.Api.Licensing.FestivalEndpoints.MapFestival(app);
 Arte.Api.Licensing.PublicPricingEndpoints.MapPublicPricing(app);
+Arte.Api.Usage.SiteEventsEndpoints.MapSiteEvents(app);
 Arte.Api.Licensing.LicenseEndpoints.MapLicensing(app);
 Arte.Api.Licensing.LicenseOrderEndpoints.MapLicenseOrders(app);
 Arte.Api.Licensing.LicenseCatalogEndpoints.MapLicenseCatalog(app);
