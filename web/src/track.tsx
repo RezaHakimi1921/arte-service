@@ -3,7 +3,7 @@ import { ApiError, api } from "./api";
 import { applyTheme } from "./App";
 import { WAIT_REASONS, caseCode } from "./labels";
 import { formatNumber } from "./ui";
-import { compress } from "./photos";
+import { compress, COMPRESS_RECEIPT } from "./photos";
 import { BottomSheet } from "./sheet";
 import { ItemIcon, matchesIcon } from "./itemIcons";
 import { Skeleton } from "./design";
@@ -118,7 +118,7 @@ function PaySheet({ open, onClose, code, pay, owe, onSent }: { open: boolean; on
     if (!draft || busy) return;
     setBusy(true); setMsg(null);
     try {
-      const blob = await compress(draft.file);
+      const blob = await compress(draft.file, COMPRESS_RECEIPT);
       const form = new FormData();
       form.append("file", blob, "receipt.jpg");
       await api(`/api/v1/track/${code}/receipts`, { body: form });

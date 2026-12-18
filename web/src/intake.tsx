@@ -3,7 +3,7 @@ import { FuelGauge } from "./fuel";
 import { SelectField, SelectSheet } from "./sheet";
 import { ROLE_NAMES } from "./labels";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { compress } from "./photos";
+import { compress, COMPRESS_WORK, videoRejectReason, VideoLimitHint } from "./photos";
 import { useFeedback } from "./feedback";
 import { api, ApiError } from "./api";
 import { trackFlow } from "./usage";
@@ -169,9 +169,10 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
       const made: { blob: Blob; url: string; video?: boolean }[] = [];
       for (const f of Array.from(files).slice(0, 6)) {
         if (f.type.startsWith("video/")) {
-          if (f.size > 200 * 1024 * 1024) { notify("فیلم بزرگ‌تر از ۲۰۰ مگابایت است.", "error"); continue; }
+          const reject = await videoRejectReason(f);
+          if (reject) { notify(reject, "error"); continue; }
           made.push({ blob: f, url: URL.createObjectURL(f), video: true });
-        } else { const blob = await compress(f); made.push({ blob, url: URL.createObjectURL(blob) }); }
+        } else { const blob = await compress(f, COMPRESS_WORK); made.push({ blob, url: URL.createObjectURL(blob) }); }
       }
       setShots((cur) => cur.concat(made).slice(0, 6));
     } finally {
@@ -820,6 +821,7 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
             </button>
           </div>
         )}
+        {shots.length < 6 && <VideoLimitHint />}
         <p className="hint">وضعیت ظاهری هنگام تحویل؛ بعد از ثبت در پرونده می‌ماند. فیلم فقط برای کارگاه است.</p>
       </Section>
       </>)}

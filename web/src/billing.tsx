@@ -3,7 +3,7 @@ import { api, apiBlob, ApiError } from "./api";
 import { useFeedback } from "./feedback";
 import { BottomSheet, SelectField, SelectSheet, SheetOption } from "./sheet";
 import { Skeleton } from "./design";
-import { compress } from "./photos";
+import { compress, COMPRESS_RECEIPT } from "./photos";
 import { Field, NumberInput, formatNumber, toLatinDigits } from "./ui";
 import { CustomerReceipts } from "./finance";
 
@@ -1112,7 +1112,7 @@ function PaymentSheet({ open, caseId, requireReceipt, terminals, cards, suggeste
     setUploading(true);
     setError(null);
     try {
-      const blob = await compress(file);
+      const blob = await compress(file, COMPRESS_RECEIPT);
       const form = new FormData();
       form.append("file", blob, "receipt.jpg");
       form.append("purpose", "receipt");

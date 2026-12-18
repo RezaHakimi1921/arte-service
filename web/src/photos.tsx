@@ -7,7 +7,15 @@ import { MediaLockNote } from "./license";
 
 export type CasePhoto = { id: string; stageKey: string; caption: string | null; createdAt: string; visibleToCustomer: boolean; isVideo?: boolean };
 
-const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
+export const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
+export const MAX_VIDEO_SECONDS = 90;
+
+/** Case / damage / intake work photos (doc 63). */
+export const COMPRESS_WORK = { maxSide: 1280, quality: 0.72 } as const;
+/** Receipts: customer, case payment, license, SMS top-up (doc 63). */
+export const COMPRESS_RECEIPT = { maxSide: 1600, quality: 0.80 } as const;
+
+export type CompressOpts = { maxSide: number; quality: number };
 
 /** True when this browser can decode the clip (phone clips in H.265 often cannot be played by other browsers). */
 function playable(file: File): Promise<boolean> {
@@ -23,22 +31,54 @@ function playable(file: File): Promise<boolean> {
   });
 }
 
+/** Duration in seconds from metadata, or null if the browser cannot read it (upload still allowed). */
+export function videoDurationSeconds(file: File): Promise<number | null> {
+  return new Promise((resolve) => {
+    const v = document.createElement("video");
+    const url = URL.createObjectURL(file);
+    const done = (sec: number | null) => { URL.revokeObjectURL(url); resolve(sec); };
+    v.preload = "metadata"; v.muted = true;
+    v.onloadedmetadata = () => {
+      const d = v.duration;
+      done(Number.isFinite(d) && d > 0 ? d : null);
+    };
+    v.onerror = () => done(null);
+    setTimeout(() => done(null), 6000);
+    v.src = url;
+  });
+}
+
+/** Persian error if the clip is too big or longer than 90s; null when OK (or duration unknown). */
+export async function videoRejectReason(file: File): Promise<string | null> {
+  if (file.size > MAX_VIDEO_BYTES)
+    return "فیلم بزرگ‌تر از ۲۰۰ مگابایت است. کیفیت دوربین را روی ۱۰۸۰p بگذارید.";
+  const sec = await videoDurationSeconds(file);
+  if (sec != null && sec > MAX_VIDEO_SECONDS)
+    return "این فیلم بیشتر از ۹۰ ثانیه است. کوتاه‌تر بگیرید.";
+  return null;
+}
+
 const STAGE_HINT: Record<string, string> = {
   received: "پذیرش", diagnosing: "عیب‌یابی", awaiting_approval: "تأیید", awaiting_parts: "انتظار قطعه",
   repairing: "حین تعمیر", review: "بازبینی", ready: "آماده تحویل", delivered: "تحویل",
 };
 
-/** Shrink to at most 1600px on the long side and re-encode as JPEG; also strips the camera's metadata. */
-export async function compress(file: File): Promise<Blob> {
+/** Shrink and re-encode as JPEG (no WebP); strips camera metadata. Caller must pass work or receipt opts. */
+export async function compress(file: File, opts: CompressOpts): Promise<Blob> {
   const bitmap = await createImageBitmap(file).catch(() => null);
   if (!bitmap) return file;
-  const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+  const scale = Math.min(1, opts.maxSide / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(bitmap.width * scale);
   canvas.height = Math.round(bitmap.height * scale);
   canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
-  return new Promise((resolve) => canvas.toBlob((b) => resolve(b ?? file), "image/jpeg", 0.82));
+  return new Promise((resolve) => canvas.toBlob((b) => resolve(b ?? file), "image/jpeg", opts.quality));
+}
+
+/** Shown under camera/gallery actions wherever video can be picked (doc 63). */
+export function VideoLimitHint() {
+  return <p className="hint muted small">فیلم تا ۹۰ ثانیه باشد.</p>;
 }
 
 /** Loads a protected photo with the bearer token and shows it from a blob URL. */
@@ -90,10 +130,11 @@ export function PhotoSection({ caseId, photos, stageKey, canAdd, onChange, visib
       for (const file of Array.from(files).slice(0, 6)) {
         const form = new FormData();
         if (file.type.startsWith("video/")) {
-          if (file.size > MAX_VIDEO_BYTES) { notify("فیلم بزرگ‌تر از ۲۰۰ مگابایت است.", "error"); continue; }
+          const reject = await videoRejectReason(file);
+          if (reject) { notify(reject, "error"); continue; }
           if (!(await playable(file))) notify("این فیلم در همه‌ی مرورگرها پخش نمی‌شود (احتمالاً فرمت H.265). در تنظیمات دوربین حالت «سازگارترین» را انتخاب کنید.", "error");
           form.append("file", file, file.name || "video.mp4");
-        } else form.append("file", await compress(file), "photo.jpg");
+        } else form.append("file", await compress(file, COMPRESS_WORK), "photo.jpg");
         form.append("visibleToCustomer", share ? "true" : "false");
         await api(`/api/v1/cases/${caseId}/attachments`, { body: form });
       }
@@ -146,16 +187,19 @@ export function PhotoSection({ caseId, photos, stageKey, canAdd, onChange, visib
   const videoCount = photos.filter((p) => !!p.isVideo).length;
   const locked = mediaLocked || lockText;
   const addButtons = canAdd && !locked && (
-    <div className={`photo-add-row${bare ? " stacked" : ""}`}>
-      <button type="button" className={bare ? "secondary block case-step-cta" : undefined}
-        onClick={() => cameraInput.current?.click()} disabled={uploading} aria-busy={uploading}>
-        {uploading ? "در حال بارگذاری…" : "گرفتن عکس / فیلم"}
-      </button>
-      <button type="button" className={bare ? "secondary block case-step-cta" : undefined}
-        onClick={() => galleryInput.current?.click()} disabled={uploading} aria-busy={uploading}>
-        {uploading ? "در حال بارگذاری…" : "انتخاب از گالری"}
-      </button>
-    </div>
+    <>
+      <div className={`photo-add-row${bare ? " stacked" : ""}`}>
+        <button type="button" className={bare ? "secondary block case-step-cta" : undefined}
+          onClick={() => cameraInput.current?.click()} disabled={uploading} aria-busy={uploading}>
+          {uploading ? "در حال بارگذاری…" : "گرفتن عکس / فیلم"}
+        </button>
+        <button type="button" className={bare ? "secondary block case-step-cta" : undefined}
+          onClick={() => galleryInput.current?.click()} disabled={uploading} aria-busy={uploading}>
+          {uploading ? "در حال بارگذاری…" : "انتخاب از گالری"}
+        </button>
+      </div>
+      <VideoLimitHint />
+    </>
   );
 
   const body = (

@@ -5,7 +5,7 @@ import { formatNumber } from "./ui";
 import { Skeleton } from "./design";
 import { PricingBoard, type ComparisonRow, type PricingPackage } from "./pricing";
 import { BottomSheet, SheetOption } from "./sheet";
-import { compress } from "./photos";
+import { compress, COMPRESS_RECEIPT } from "./photos";
 
 export type LicenseStatus = {
   state: "active" | "expiring" | "expired";
@@ -197,7 +197,7 @@ export function LicensePage({ onBack }: { onBack: () => void }) {
     if (!file) { setError("عکس رسید را انتخاب کنید."); return; }
     const form = new FormData();
     try {
-      const blob = await compress(file);
+      const blob = await compress(file, COMPRESS_RECEIPT);
       form.append("file", blob, file.name || "receipt.jpg");
     } catch {
       form.append("file", file, file.name || "receipt.jpg");
