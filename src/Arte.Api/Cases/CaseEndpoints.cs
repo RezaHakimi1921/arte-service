@@ -476,8 +476,10 @@ public static class CaseEndpoints
         var useCarChecklist = carChecklistOn && assetKind is not null && assetKind != AssetKinds.Motorcycle;
 
         var bindings = await WorkshopEndpoints.EnsureRequestTypeBindingsAsync(db, clock, ct);
+        // Car/suv/van/pickup never use the motorcycle geared/automatic template (doc 59 §8).
+        var isCarFamily = assetKind is AssetKinds.Car or AssetKinds.Suv or AssetKinds.Van or AssetKinds.Pickup;
         // Explicit types → settings bindings. Legacy omit → keep old intake: checklist when motorType is sent.
-        var useMotorcycleChecklist = !useCarChecklist && (requestTypesOmitted
+        var useMotorcycleChecklist = !useCarChecklist && !isCarFamily && (requestTypesOmitted
             ? motorType is not null && MotorTypes.Motorcycle.Contains(motorType)
             : WorkshopEndpoints.NeedsMotorcycleChecklist(requestTypes, requestTypesOmitted: false, bindings));
         if (useCarChecklist)
