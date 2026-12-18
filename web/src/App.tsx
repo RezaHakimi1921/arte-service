@@ -5,6 +5,8 @@ import { CaseDetail, CasesView, type CaseFilter } from "./cases";
 import { FeedbackProvider } from "./feedback";
 import { HomeView } from "./home";
 import { NewCaseView } from "./intake";
+import { QuickCaseView, intakeActionLabel } from "./quickIntake";
+import { intakeButtons } from "./serviceCatalog";
 import { ReportsPage } from "./reports";
 import { BranchSmsSendLogPage } from "./smsSendLog";
 import { hasDraft } from "./draft";
@@ -39,6 +41,7 @@ type Me = {
     tourDone: boolean; sampleCaseId: string | null; isActive: boolean; license: LicenseStatus; surveyEnabled: boolean; brand: string | null;
     support: boolean;
     businessType: string; vehicleKinds: string[];
+    primaryIntake: string;
     offeredServiceKeys: string[] | null;
     serviceProfile: { configured: boolean; summary: string | null };
   } | null;
@@ -299,6 +302,7 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
   // Opened from a notification: the case page scrolls to the customer's feedback.
   const [surveyCase, setSurveyCase] = useState<string | null>(null);
   const [newCase, setNewCase] = useState(false);
+  const [newCaseMode, setNewCaseMode] = useState<"full" | "quick">("full");
   const [intakeSeed, setIntakeSeed] = useState<string | null>(null);
   const [caseFilter, setCaseFilter] = useState<CaseFilter>({});
   const [undoCase, setUndoCase] = useState<{ id: string; number: number } | null>(null);
@@ -391,9 +395,9 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
   ];
 
   // A new page starts at the top, not at the previous page's scroll position.
-  useEffect(() => { window.scrollTo(0, 0); }, [tab, caseId, newCase, morePage]);
+  useEffect(() => { window.scrollTo(0, 0); }, [tab, caseId, newCase, newCaseMode, morePage]);
 
-  const screen = tab === "cases" && newCase ? "intake"
+  const screen = tab === "cases" && newCase ? (newCaseMode === "quick" ? "quick_intake" : "intake")
     : (tab === "cases" || tab === "customers") && caseId ? "case"
     : tab === "settings" && morePage ? `settings_${morePage.toLowerCase()}`
     : tab;
@@ -412,16 +416,14 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
     setCaseFilter(filter);
     go("cases");
   }
-  function startNewCase() {
-    setIntakeSeed(null);
+  const intakeChoice = intakeButtons(me.business!.primaryIntake, me.business!.offeredServiceKeys);
+  function startIntake(mode: "full" | "quick", mobile?: string | null) {
+    setIntakeSeed(mobile ?? null);
+    setNewCaseMode(mode);
     setTab("cases");
     setCaseId(null);
-    setNewCase(true);
-  }
-  function startIntakeFor(mobile: string) {
-    setIntakeSeed(mobile);
-    setTab("cases");
-    setCaseId(null);
+    setSurveyCase(null);
+    setMorePage(null);
     setNewCase(true);
   }
   async function restoreCase() {
@@ -443,7 +445,10 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
   const wide = (tab === "home" && !caseId && !newCase) || (tab === "cases" && !caseId && !newCase) || (tab === "customers" && !caseId);
 
   let page;
-  if (tab === "cases" && newCase)
+  if (tab === "cases" && newCase && newCaseMode === "quick")
+    page = <QuickCaseView canAssign={can("cases.assign")} canPay={can("payments.record")} vehicleKinds={me.business!.vehicleKinds} offeredServiceKeys={me.business!.offeredServiceKeys} selfName={me.displayName} selfMobile={me.mobile} onCreated={(id) => { setNewCase(false); setCaseId(id); }} onCancel={() => setNewCase(false)} onOpenFull={(mobile) => { setIntakeSeed(mobile.length === 11 ? mobile : null); setNewCaseMode("full"); }}
+      onOpenStaff={() => { go("settings"); if (can("staff.manage")) setMorePage("staff"); }} />;
+  else if (tab === "cases" && newCase)
     page = <NewCaseView draftScope={`${me.id}:${me.business!.tenantId}`} canAssign={can("cases.assign")} requireAssignee={me.business!.requireAssigneeOnIntake} vehicleKinds={me.business!.vehicleKinds} offeredServiceKeys={me.business!.offeredServiceKeys} seedMobile={intakeSeed} onCreated={(id) => { setNewCase(false); setCaseId(id); }} onCancel={() => setNewCase(false)}
       onOpenStaff={() => { go("settings"); if (can("staff.manage")) setMorePage("staff"); }} />;
   else if (tab === "cases" && caseId)
@@ -451,15 +456,15 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
       onBuyAddon={can("settings.manage") ? () => { go("settings"); setMorePage("license"); } : undefined}
       focusSurvey={surveyCase === caseId} onBack={() => { setCaseId(null); setSurveyCase(null); }} onDeleted={(number) => { setUndoCase({ id: caseId, number }); setCaseId(null); }} />;
   else if (tab === "cases")
-    page = <CasesView key={JSON.stringify(caseFilter)} initialFilter={caseFilter} onOpen={setCaseId} onNewCase={startNewCase} canCreate={canIntake}
-      draft={hasDraft(`${me.id}:${me.business!.tenantId}`)} onDraft={startNewCase} />;
+    page = <CasesView key={JSON.stringify(caseFilter)} initialFilter={caseFilter} onOpen={setCaseId} intake={intakeChoice} onStartIntake={startIntake} canCreate={canIntake}
+      draft={hasDraft(`${me.id}:${me.business!.tenantId}`)} onDraft={() => startIntake("full")} />;
   else if (tab === "customers" && caseId)
     page = <CaseDetail key={caseId} id={caseId} offeredServiceKeys={me.business!.offeredServiceKeys} license={me.business!.license}
       onBuyAddon={can("settings.manage") ? () => { go("settings"); setMorePage("license"); } : undefined} focusSurvey={false}
       onBack={() => setCaseId(null)}
       onDeleted={(number) => { setUndoCase({ id: caseId, number }); setCaseId(null); }} />;
   else if (tab === "customers")
-    page = <Customers canEdit={can("cases.create")} onNewCase={canIntake ? startIntakeFor : undefined}
+    page = <Customers canEdit={can("cases.create")} newCaseLabel={intakeActionLabel(intakeChoice.primary, !intakeChoice.secondary)} onNewCase={canIntake ? (mobile) => startIntake(intakeChoice.primary, mobile) : undefined}
       profile={customerProfile} onProfileChange={setCustomerProfile} onOpenCase={setCaseId} />;
   else if (tab === "settings") {
     const back = () => setMorePage(null);
@@ -506,7 +511,7 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
     license={!me.openMode && can("settings.manage") ? { status: me.business!.license, open: () => { go("settings"); setMorePage("license"); } } : null}
     canReports={can("reports.view")} onOpen={(id) => { setTab("cases"); setCaseId(id); }}
     onOpenSurvey={(id) => { setTab("cases"); setCaseId(id); setSurveyCase(id); }} surveyEnabled={me.business!.surveyEnabled}
-    brand={me.branchCount > 1 ? { name: me.business!.brand, count: me.branchCount, open: onBranches } : null} onOpenCases={openCases} onNewCase={startNewCase} canCreate={canIntake} />;
+    brand={me.branchCount > 1 ? { name: me.business!.brand, count: me.branchCount, open: onBranches } : null} onOpenCases={openCases} intake={intakeChoice} onStartIntake={startIntake} draft={hasDraft(`${me.id}:${me.business!.tenantId}`)} canCreate={canIntake} />;
 
   return (
     <div className={`shell app2${wide ? " wide-page" : ""}`}>
