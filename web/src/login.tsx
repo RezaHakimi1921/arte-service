@@ -6,6 +6,7 @@ import { applyTheme } from "./App";
 import { toLatinDigits } from "./ui";
 import { BusinessTypeCards, OfferedServicesPicker } from "./services";
 import { defaultServiceKeysForBusinessType } from "./serviceCatalog";
+import { track, visitorId } from "./siteEvents";
 
 type IconName = "car" | "oil" | "alert" | "arrow" | "check" | "eye" | "eyeOff" | "lock" | "moon" | "phone" | "shield" | "sun" | "wrench" | "user" | "shop" | "gift";
 
@@ -225,6 +226,10 @@ export function Login({ onDone }: { onDone: (s: Session) => void }) {
   const [mode, setMode] = useState<"phone" | "password" | "code" | "reset" | "reset-code">("phone");
   const boot = typeof location !== "undefined" ? new URLSearchParams(location.search) : null;
   const [signup, setSignup] = useState(() => boot?.get("signup") === "1");
+  useEffect(() => {
+    try { visitorId(); } catch { /* ignore */ }
+    if (signup) track("signup_open");
+  }, [signup]);
   const [supportPhone, setSupportPhone] = useState<string | null>(null);
   // The server is being replaced (a deploy): show the upgrading screen instead of a connection error.
   const [down, setDown] = useState(false);
@@ -265,6 +270,7 @@ export function Login({ onDone }: { onDone: (s: Session) => void }) {
     setError(null);
     try {
       const r = await api<OtpSent>("/api/v1/auth/otp/request", { body: { mobile: phone } });
+      if (signup && nextMode === "code") track("otp_requested");
       setSent({ codeLength: r.codeLength ?? 5, resendInSeconds: r.resendInSeconds ?? 60 });
       setSendKey((k) => k + 1);
       setCode("");

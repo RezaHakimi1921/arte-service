@@ -740,8 +740,11 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
             e.Property(x => x.ContentType).HasMaxLength(40);
             e.Property(x => x.StoragePath).HasMaxLength(200);
             e.Property(x => x.Caption).HasMaxLength(200);
+            e.Property(x => x.ProcessingStatus).HasMaxLength(16);
             e.HasIndex(x => new { x.TenantId, x.CaseId });
             e.HasIndex(x => new { x.TenantId, x.DamageReportId });
+            e.HasIndex(x => new { x.ProcessingStatus, x.ProcessingUpdatedAt })
+                .HasFilter("\"ProcessingStatus\" IN ('processing', 'failed')");
             e.HasOne<Case>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<CustomerDamageReport>().WithMany().HasForeignKey(x => x.DamageReportId).OnDelete(DeleteBehavior.Restrict);
         });

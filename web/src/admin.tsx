@@ -125,7 +125,7 @@ function AdminPage({ title, back, onBack, children }: { title: string; back: str
 
 /** Platform admin panel: every business (branch), its subscription and switch, and the price list. */
 export function AdminPanel({ onBack }: { onBack?: () => void }) {
-  const [view, setView] = useState<{ page: "list" } | { page: "business"; id: string } | { page: "plans" } | { page: "license-catalog" } | { page: "survey" } | { page: "catalog" } | { page: "brands" } | { page: "sms"; openCharges?: boolean } | { page: "sms-logs" } | { page: "platform" } | { page: "festival" } | { page: "license-orders" } | { page: "type-requests" }>({ page: "list" });
+  const [view, setView] = useState<{ page: "list" } | { page: "business"; id: string } | { page: "plans" } | { page: "license-catalog" } | { page: "survey" } | { page: "catalog" } | { page: "brands" } | { page: "sms"; openCharges?: boolean } | { page: "sms-logs" } | { page: "platform" } | { page: "festival" } | { page: "site-events" } | { page: "license-orders" } | { page: "type-requests" }>({ page: "list" });
   useEffect(() => { window.scrollTo(0, 0); }, [view]);
   if (view.page === "business") return <AdminBusiness id={view.id} onBack={() => setView({ page: "list" })} />;
   if (view.page === "license-catalog") return <AdminLicenseCatalog onBack={() => setView({ page: "list" })} onLegacyPlans={() => setView({ page: "plans" })} />;
@@ -137,6 +137,7 @@ export function AdminPanel({ onBack }: { onBack?: () => void }) {
   if (view.page === "catalog") return <AdminStandardCatalog onBack={() => setView({ page: "list" })} />;
   if (view.page === "platform") return <AdminPlatformSettings onBack={() => setView({ page: "list" })} />;
   if (view.page === "festival") return <AdminFestival onBack={() => setView({ page: "list" })} />;
+  if (view.page === "site-events") return <AdminSiteEvents onBack={() => setView({ page: "list" })} />;
   if (view.page === "license-orders") return <AdminLicenseOrders onBack={() => setView({ page: "list" })} onOpen={(id) => setView({ page: "business", id })} />;
   if (view.page === "type-requests") return <AdminTypeRequests onBack={() => setView({ page: "list" })} onOpen={(id) => setView({ page: "business", id })} />;
   if (view.page === "survey")
@@ -149,7 +150,8 @@ export function AdminPanel({ onBack }: { onBack?: () => void }) {
   return <AdminList onBack={onBack} onOpen={(id) => setView({ page: "business", id })} onLicenseCatalog={() => setView({ page: "license-catalog" })} onSurvey={() => setView({ page: "survey" })}
     onCatalog={() => setView({ page: "catalog" })} onSms={() => setView({ page: "sms" })} onSmsCharges={() => setView({ page: "sms", openCharges: true })}
     onSmsLogs={() => setView({ page: "sms-logs" })} onBrands={() => setView({ page: "brands" })}
-    onPlatform={() => setView({ page: "platform" })} onFestival={() => setView({ page: "festival" })} onLicenseOrders={() => setView({ page: "license-orders" })}
+    onPlatform={() => setView({ page: "platform" })} onFestival={() => setView({ page: "festival" })} onSiteEvents={() => setView({ page: "site-events" })}
+    onLicenseOrders={() => setView({ page: "license-orders" })}
     onTypeRequests={() => setView({ page: "type-requests" })} />;
 }
 
@@ -158,10 +160,10 @@ function AdminMenuBadge({ count }: { count: number }) {
   return <span className="admin-menu-badge font-num" aria-label={`${count} در انتظار`}>{formatNumber(count)}</span>;
 }
 
-function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSms, onSmsCharges, onSmsLogs, onBrands, onPlatform, onFestival, onLicenseOrders, onTypeRequests }: {
+function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSms, onSmsCharges, onSmsLogs, onBrands, onPlatform, onFestival, onSiteEvents, onLicenseOrders, onTypeRequests }: {
   onBack?: () => void; onOpen: (id: string) => void; onLicenseCatalog: () => void; onSurvey: () => void; onCatalog: () => void;
   onSms: () => void; onSmsCharges: () => void; onSmsLogs: () => void; onBrands: () => void;
-  onPlatform: () => void; onFestival: () => void; onLicenseOrders: () => void; onTypeRequests: () => void;
+  onPlatform: () => void; onFestival: () => void; onSiteEvents: () => void; onLicenseOrders: () => void; onTypeRequests: () => void;
 }) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -224,6 +226,7 @@ function AdminList({ onBack, onOpen, onLicenseCatalog, onSurvey, onCatalog, onSm
         <button type="button" onClick={onLicenseOrders}>سفارش‌های اشتراک</button>
         <button type="button" onClick={onPlatform}>تنظیمات پلتفرم</button>
         <button type="button" onClick={onFestival}>جشنواره</button>
+        <button type="button" onClick={onSiteEvents}>قیف بازدید سایت</button>
         <button type="button" className="admin-menu-row" onClick={onTypeRequests}>
           درخواست تغییر نوع
           <AdminMenuBadge count={typePending} />
@@ -1728,6 +1731,95 @@ function AdminPlatformSettings({ onBack }: { onBack: () => void }) {
                 </button>
               </div>
             </form>
+          )}
+        </>
+      )}
+    </AdminPage>
+  );
+}
+
+type FunnelSlot = { count: number; visitors: number };
+type SiteEventsSummary = {
+  from: string; to: string;
+  funnel: {
+    pageView: FunnelSlot;
+    pricingView?: FunnelSlot;
+    festivalView?: FunnelSlot;
+    ctaClick: FunnelSlot;
+    signupOpen: FunnelSlot;
+    otpRequested: FunnelSlot;
+    signupCompleted: FunnelSlot;
+  };
+  bySource: { source: string; events: { name: string; count: number; visitors: number }[] }[];
+};
+
+function slotPair(v: FunnelSlot | undefined): FunnelSlot {
+  return v ?? { count: 0, visitors: 0 };
+}
+
+const FUNNEL_STEPS: { key: keyof SiteEventsSummary["funnel"]; label: string }[] = [
+  { key: "pageView", label: "بازدید صفحه" },
+  { key: "pricingView", label: "دیدن قیمت" },
+  { key: "festivalView", label: "دیدن جشنواره" },
+  { key: "ctaClick", label: "کلیک شروع" },
+  { key: "signupOpen", label: "باز شدن ثبت‌نام" },
+  { key: "otpRequested", label: "درخواست کد" },
+  { key: "signupCompleted", label: "ساخت کسب‌وکار" },
+];
+
+const EVENT_LABELS: Record<string, string> = {
+  page_view: "بازدید", pricing_view: "قیمت", festival_view: "جشنواره", cta_click: "کلیک",
+  signup_open: "ثبت‌نام", otp_requested: "کد", signup_completed: "تکمیل",
+};
+
+function AdminSiteEvents({ onBack }: { onBack: () => void }) {
+  const [row, setRow] = useState<SiteEventsSummary | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api<SiteEventsSummary>("/api/v1/admin/site-events/summary")
+      .then((r) => { setRow(r); setError(null); })
+      .catch((e) => setError(errorText(e)));
+  }, []);
+
+  return (
+    <AdminPage title="قیف بازدید سایت" back="فهرست" onBack={onBack}>
+      <p className="muted small">رویدادهای ناشناس سایت معرفی و مسیر ثبت‌نام — بدون IP و بدون شماره موبایل. بازهٔ پیش‌فرض ۳۰ روز اخیر.</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      {!row && !error && <Skeleton />}
+      {row && (
+        <>
+          <div className="admin-tiles">
+            {FUNNEL_STEPS.map((s) => {
+              const pair = slotPair(row.funnel[s.key]);
+              return (
+                <div key={s.key} className="admin-tile">
+                  <span className="muted small">{s.label}</span>
+                  <strong className="font-num">{formatNumber(pair.count)}</strong>
+                  <span className="muted small font-num">{formatNumber(pair.visitors)} بازدیدکننده</span>
+                </div>
+              );
+            })}
+          </div>
+          <p className="muted small">به تفکیک منبع (utm_source)</p>
+          {row.bySource.length === 0 ? (
+            <p className="muted">هنوز رویدادی ثبت نشده.</p>
+          ) : (
+            row.bySource.map((src) => (
+              <div key={src.source} className="card admin-facts">
+                <strong dir="ltr">{src.source === "(none)" ? "بدون منبع" : src.source}</strong>
+                {src.events.map((e) => (
+                  <p key={e.name} className="muted small">
+                    {EVENT_LABELS[e.name] ?? e.name}
+                    {" · "}
+                    <span className="font-num">{formatNumber(e.count)}</span>
+                    {" رویداد · "}
+                    <span className="font-num">{formatNumber(e.visitors)}</span>
+                    {" نفر"}
+                  </p>
+                ))}
+              </div>
+            ))
           )}
         </>
       )}

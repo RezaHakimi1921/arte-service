@@ -123,7 +123,10 @@ public static class AttachmentEndpoints
 
         var stageKey = await db.Stages.Where(s => s.Id == c.StageId).Select(s => s.Key).SingleAsync(ct);
         var id = Guid.CreateVersion7();
-        var relative = Path.Combine(c.TenantId.ToString("N"), c.Id.ToString("N"), $"{id:N}.{kind.Ext}");
+        var queueVideo = video is not null && VideoStorage.TranscodeEnabled(config);
+        var relative = queueVideo
+            ? VideoStorage.IncomingRelative(c.TenantId, c.Id, id, kind.Ext)
+            : Path.Combine(c.TenantId.ToString("N"), c.Id.ToString("N"), $"{id:N}.{kind.Ext}");
         var full = Path.Combine(Root(config, env), relative);
 
         if (!receipt && !c.IsSample)
@@ -137,28 +140,40 @@ public static class AttachmentEndpoints
                 return blocked;
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
             await File.WriteAllBytesAsync(full, bytes, ct);
-            var saved = RememberUpload(db, c, me, clock, id, stageKey, kind, bytes, relative, caption, visible, receipt: false, video is not null);
+            var saved = RememberUpload(db, c, me, clock, id, stageKey, kind, bytes, relative, caption, visible, receipt: false, video is not null, queueVideo);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
-            return Results.Created($"/api/v1/attachments/{id}", new { saved.Id, saved.StageKey, saved.CreatedAt, saved.Caption, saved.VisibleToCustomer });
+            return Results.Created($"/api/v1/attachments/{id}", new
+            {
+                saved.Id, saved.StageKey, saved.CreatedAt, saved.Caption, saved.VisibleToCustomer,
+                ProcessingStatus = saved.ProcessingStatus,
+            });
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
         await File.WriteAllBytesAsync(full, bytes, ct);
 
-        var attachment = RememberUpload(db, c, me, clock, id, stageKey, kind, bytes, relative, caption, visible, receipt, video is not null);
+        var attachment = RememberUpload(db, c, me, clock, id, stageKey, kind, bytes, relative, caption, visible, receipt, video is not null, queueVideo);
         await db.SaveChangesAsync(ct);
-        return Results.Created($"/api/v1/attachments/{id}", new { attachment.Id, attachment.StageKey, attachment.CreatedAt, attachment.Caption, attachment.VisibleToCustomer });
+        return Results.Created($"/api/v1/attachments/{id}", new
+        {
+            attachment.Id, attachment.StageKey, attachment.CreatedAt, attachment.Caption, attachment.VisibleToCustomer,
+            ProcessingStatus = attachment.ProcessingStatus,
+        });
     }
 
     private static CaseAttachment RememberUpload(ArteDbContext db, Case c, RequestUser me, IClock clock, Guid id, string stageKey,
-        (string Type, string Ext) kind, byte[] bytes, string relative, string caption, bool visible, bool receipt, bool isVideo)
+        (string Type, string Ext) kind, byte[] bytes, string relative, string caption, bool visible, bool receipt, bool isVideo, bool queued)
     {
         var attachment = new CaseAttachment
         {
             Id = id, CaseId = c.Id, StageKey = stageKey, ContentType = kind.Type, SizeBytes = bytes.Length,
             StoragePath = relative.Replace('\\', '/'), Caption = caption.Length == 0 ? null : caption, VisibleToCustomer = visible,
             Purpose = receipt ? AttachmentPurposes.Receipt : AttachmentPurposes.Photo,
+            ProcessingStatus = isVideo
+                ? (queued ? MediaProcessingStatus.Processing : MediaProcessingStatus.Ready)
+                : null,
+            ProcessingUpdatedAt = isVideo ? clock.UtcNow : null,
             CreatedBy = me.RequiredUserId, CreatedAt = clock.UtcNow,
         };
         db.CaseAttachments.Add(attachment);
@@ -180,6 +195,11 @@ public static class AttachmentEndpoints
         // Seeing the case via a service assignment must not open payment receipts by id.
         if (CaseServiceAccess.IsSensitiveAttachmentPurpose(a.Purpose) && !CaseServiceAccess.CanAccessSensitiveAttachment(m, c))
             return Results.NotFound();
+
+        if (a.ProcessingStatus == MediaProcessingStatus.Processing)
+            return Results.Problem(statusCode: 409, title: "فیلم در حال آماده‌سازی است.");
+        if (a.ProcessingStatus == MediaProcessingStatus.Failed)
+            return Results.Problem(statusCode: 409, title: "آماده‌سازی فیلم ناموفق بود؛ دوباره بارگذاری کنید.");
 
         var root = Root(config, env);
         var full = Path.GetFullPath(Path.Combine(root, a.StoragePath));

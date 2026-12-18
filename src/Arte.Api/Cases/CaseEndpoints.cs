@@ -359,7 +359,12 @@ public static class CaseEndpoints
             Photos = await db.CaseAttachments.AsNoTracking()
                 .Where(a => a.CaseId == c.Id && a.Purpose == AttachmentPurposes.Photo && a.DamageReportId == null)
                 .OrderBy(a => a.CreatedAt)
-                .Select(a => new { a.Id, a.StageKey, a.Caption, a.CreatedAt, a.VisibleToCustomer, IsVideo = a.ContentType.StartsWith("video/") }).ToListAsync(ct),
+                .Select(a => new
+                {
+                    a.Id, a.StageKey, a.Caption, a.CreatedAt, a.VisibleToCustomer,
+                    IsVideo = a.ContentType.StartsWith("video/"),
+                    ProcessingStatus = a.ProcessingStatus,
+                }).ToListAsync(ct),
             Survey = fullDetail ? await Arte.Api.Surveys.SurveyEndpoints.CaseViewAsync(db, c, ct) : null,
             CanFollowUp = CaseServiceAccess.CanManageOnCase(me, c),
             Transitions = allowed,

@@ -5,7 +5,10 @@ import { BottomSheet, SheetOption } from "./sheet";
 import { formatNumber } from "./ui";
 import { MediaLockNote } from "./license";
 
-export type CasePhoto = { id: string; stageKey: string; caption: string | null; createdAt: string; visibleToCustomer: boolean; isVideo?: boolean };
+export type CasePhoto = {
+  id: string; stageKey: string; caption: string | null; createdAt: string; visibleToCustomer: boolean;
+  isVideo?: boolean; processingStatus?: string | null;
+};
 
 export const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
 export const MAX_VIDEO_SECONDS = 90;
@@ -85,17 +88,25 @@ export function VideoLimitHint() {
 function Thumb({ photo, onOpen }: { photo: CasePhoto; onOpen: (url: string) => void }) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const preparing = photo.isVideo && photo.processingStatus === "processing";
+  const prepFailed = photo.isVideo && photo.processingStatus === "failed";
   useEffect(() => {
     let alive = true;
     let made: string | null = null;
+    if (preparing || prepFailed) { setUrl(null); setFailed(!!prepFailed); return; }
     apiBlob(`/api/v1/attachments/${photo.id}`)
       .then((b) => { made = URL.createObjectURL(b); if (alive) setUrl(made); else URL.revokeObjectURL(made); })
       .catch(() => alive && setFailed(true));
     return () => { alive = false; if (made) URL.revokeObjectURL(made); };
-  }, [photo.id]);
+  }, [photo.id, preparing, prepFailed]);
   return (
-    <button type="button" className="photo-thumb" onClick={() => url && onOpen(url)} aria-label={`${photo.isVideo ? "فیلم" : "عکس"} ${STAGE_HINT[photo.stageKey] ?? ""}`} aria-busy={!url && !failed}>
-      {url ? (photo.isVideo ? <video src={url} muted playsInline preload="metadata" /> : <img src={url} alt="" />) : <span className="muted small">{failed ? "!" : ""}</span>}
+    <button type="button" className="photo-thumb" onClick={() => url && onOpen(url)}
+      aria-label={`${photo.isVideo ? "فیلم" : "عکس"} ${STAGE_HINT[photo.stageKey] ?? ""}`}
+      aria-busy={preparing || (!url && !failed && !prepFailed)} disabled={preparing || prepFailed}>
+      {preparing ? <span className="muted small">در حال آماده‌سازی</span>
+        : prepFailed ? <span className="muted small">آماده‌سازی ناموفق</span>
+        : url ? (photo.isVideo ? <video src={url} muted playsInline preload="metadata" /> : <img src={url} alt="" />)
+          : <span className="muted small">{failed ? "!" : ""}</span>}
       {photo.visibleToCustomer && <span className="photo-shared" title="مشتری این عکس را می‌بیند">مشتری</span>}
       <span className="photo-tag small">{STAGE_HINT[photo.stageKey] ?? ""}</span>
     </button>

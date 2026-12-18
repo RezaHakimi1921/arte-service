@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { track, visitorId } from "./siteEvents";
 
 const SERVICE = "https://service.artepersia.com";
 const API = import.meta.env.VITE_API_BASE ?? SERVICE;
@@ -87,7 +88,15 @@ function signupUrl(opts?: { mobile?: string; packageId?: string }) {
       if (host) q.set("ref", host);
     } catch { /* ignore bad referrer */ }
   }
+  try { q.set("vid", visitorId()); } catch { /* ignore */ }
   return `${SERVICE}/?${q.toString()}`;
+}
+
+function cta(href: string, placement: string) {
+  return {
+    href,
+    onClick: () => track("cta_click", placement),
+  };
 }
 
 type IconName =
@@ -247,6 +256,27 @@ function App() {
   }, []);
 
   useEffect(() => {
+    track("page_view");
+  }, []);
+
+  useEffect(() => {
+    const seen = new Set<string>();
+    const sectionObs = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const id = (entry.target as HTMLElement).id;
+        if (id === "pricing" && !seen.has("pricing_view")) { seen.add("pricing_view"); track("pricing_view"); }
+        if (id === "festival" && !seen.has("festival_view")) { seen.add("festival_view"); track("festival_view"); }
+      }
+    }, { threshold: 0.35 });
+    const pricing = document.getElementById("pricing");
+    const festivalEl = document.getElementById("festival");
+    if (pricing) sectionObs.observe(pricing);
+    if (festivalEl) sectionObs.observe(festivalEl);
+    return () => sectionObs.disconnect();
+  }, [festival.phase]);
+
+  useEffect(() => {
     // rootMargin so tall blocks light up before the whole card is on screen.
     const observer = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
@@ -279,8 +309,8 @@ function App() {
           <div className="festival-bar">
             <div className="container">
               <p>{faNum(live.capacity)} نفر اول: {faNum(live.freeMonths)} ماه رایگان + {faNum(live.discountPercent)}٪ تخفیف · {faNum(live.remaining)} جای باقی‌مانده</p>
-              <a className="festival-bar-long" href={signupUrl()}>ثبت‌نام در جشنواره</a>
-              <a className="festival-bar-short" href={signupUrl()}>ثبت‌نام</a>
+              <a className="festival-bar-long" {...cta(signupUrl(), "festival_bar")}>ثبت‌نام در جشنواره</a>
+              <a className="festival-bar-short" {...cta(signupUrl(), "festival_bar")}>ثبت‌نام</a>
             </div>
           </div>
         )}
@@ -294,7 +324,7 @@ function App() {
           </nav>
           <div className="header-actions">
             <a className="login-link" href={SERVICE}>ورود</a>
-            <a className="button button-small" href={signupUrl()}>{live ? "ثبت‌نام در جشنواره" : festival.phase === "loading" ? "ثبت‌نام" : "ثبت‌نام رایگان"}</a>
+            <a className="button button-small" {...cta(signupUrl(), "nav")}>{live ? "ثبت‌نام در جشنواره" : festival.phase === "loading" ? "ثبت‌نام" : "ثبت‌نام رایگان"}</a>
             <button className="menu-button" onClick={() => setMenuOpen((value) => !value)} aria-expanded={menuOpen} aria-label="باز کردن منو"><Icon name={menuOpen ? "chevron" : "menu"} /></button>
           </div>
         </div>
@@ -309,7 +339,7 @@ function App() {
               <h1>تعمیرگاه منظم</h1>
               <p className="hero-subtitle reveal">از پذیرش تا تحویل، هر وسیله، هر تومان و هر نظر مشتری در یک برنامه‌ی فارسی روی گوشی شما.</p>
               {live && (
-                <article className="festival-card">
+                <article className="festival-card" id="festival">
                   <h2>{festivalTitle(live)}</h2>
                   <p>{festivalBody(live)}</p>
                   <p className="festival-remaining"><b className="font-num">{faNum(live.remaining)}</b> جای باقی‌مانده</p>
@@ -320,7 +350,7 @@ function App() {
               )}
               {festival.phase === "ended" && <p className="festival-ended">جشنواره تمام شد</p>}
               <div className="hero-actions reveal">
-                <a className="button" href={signupUrl()}>{primaryCta(festival)} <Icon name="arrow" /></a>
+                <a className="button" {...cta(signupUrl(), "hero")}>{primaryCta(festival)} <Icon name="arrow" /></a>
                 <a className="button button-secondary" href="#journey">ببینید چطور کار می‌کند</a>
               </div>
               <div className="hero-proof reveal"><span><Icon name="check" />بدون نیاز به کارت بانکی</span><span><Icon name="check" />راه‌اندازی در چند دقیقه</span></div>
@@ -467,7 +497,7 @@ function App() {
         <div className="container copyright"><span>© ۱۴۰۵ آرته پرشیا؛ همه حقوق محفوظ است.</span><span>ساخته‌شده با دقت در ایران</span></div>
       </footer>
 
-      <a className={`mobile-sticky-cta ${heroVisible ? "hidden" : ""}`} href={signupUrl()}>{primaryCta(festival)} <Icon name="arrow" /></a>
+      <a className={`mobile-sticky-cta ${heroVisible ? "hidden" : ""}`} {...cta(signupUrl(), "sticky")}>{primaryCta(festival)} <Icon name="arrow" /></a>
     </div>
   );
 }
@@ -544,7 +574,7 @@ function PricingSection({ festival }: { festival: FestivalView }) {
               <strong className="font-num">۰</strong>
               <span>تومان<br /><small>{festival.phase === "live" ? `${faNum(festival.data.freeMonths)} ماه، همه‌ی قابلیت‌ها` : festival.phase === "loading" ? "…" : `تا ${faNum(15)} پرونده`}</small></span>
             </div>
-            <a className="button" href={signupUrl()}>شروع کنید</a>
+            <a className="button" {...cta(signupUrl(), "pricing")}>شروع کنید</a>
           </article>
 
           <PaidCard
@@ -642,11 +672,11 @@ function PaidCard({ title, desc, pkg, failed, phone, featured }: {
         </>
       )}
       {pkg ? (
-        <a className={featured ? "button button-on-dark" : "button"} href={signupUrl({ packageId: pkg.id })}>خرید اشتراک</a>
+        <a className={featured ? "button button-on-dark" : "button"} {...cta(signupUrl({ packageId: pkg.id }), "price_card")}>خرید اشتراک</a>
       ) : phone ? (
         <a className={featured ? "button button-on-dark" : "button"} href={`tel:${phone}`}>تماس برای قیمت</a>
       ) : (
-        <a className={featured ? "button button-on-dark" : "button"} href={signupUrl()}>ثبت‌نام</a>
+        <a className={featured ? "button button-on-dark" : "button"} {...cta(signupUrl(), "price_card")}>ثبت‌نام</a>
       )}
     </article>
   );
@@ -677,6 +707,7 @@ function CtaSignup({ festival }: { festival: FestivalView }) {
   function submit(e: FormEvent) {
     e.preventDefault();
     const digits = mobile.replace(/\D/g, "").slice(0, 11);
+    track("cta_click", "cta_form");
     window.location.href = signupUrl({ mobile: digits || undefined });
   }
   const support = phone ?? "";
