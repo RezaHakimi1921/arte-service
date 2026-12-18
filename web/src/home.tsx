@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { CaseCard, type CaseCardData, type CaseFilter } from "./cases";
+import { IntakeLaunchButtons, intakeActionLabel } from "./quickIntake";
+import type { IntakeMode } from "./serviceCatalog";
 import { WAIT_REASONS, caseCode } from "./labels";
 import type { LicenseStatus } from "./license";
 import { StarRow, roundScore, scoreText } from "./survey";
@@ -54,11 +56,15 @@ function Icon({ name }: { name: IconName }) {
  * Home: who and when, the one main action, the shop in four numbers, then what needs attention and what is ready.
  * Technicians see their own numbers and jobs. Wide screens put the lists side by side.
  */
-export function HomeView({ name, license, canReports, canCreate, onOpen, onOpenSurvey, onNewCase, onOpenCases, surveyEnabled, brand }: {
+export function HomeView({ name, license, canReports, canCreate, onOpen, onOpenSurvey, intake, onStartIntake, draft = false, onOpenCases, surveyEnabled, brand }: {
   name: string | null;
   license: { status: LicenseStatus; open: () => void } | null;
   canReports: boolean;
-  canCreate: boolean; onOpen: (id: string) => void; onOpenSurvey: (id: string) => void; onNewCase: () => void;
+  canCreate: boolean; onOpen: (id: string) => void; onOpenSurvey: (id: string) => void;
+  intake: { primary: IntakeMode; secondary?: IntakeMode };
+  onStartIntake: (mode: IntakeMode) => void;
+  /** Unfinished full intake: the main button continues it. */
+  draft?: boolean;
   onOpenCases: (f: CaseFilter) => void; surveyEnabled: boolean;
   /** In more than one branch: the way to the brand dashboard. */
   brand: { name: string | null; count: number; open: () => void } | null;
@@ -95,7 +101,7 @@ export function HomeView({ name, license, canReports, canCreate, onOpen, onOpenS
           </p>
         </div>
         {canCreate && (
-          <button type="button" className="primary-action" onClick={onNewCase} data-tour="new-case"><Icon name="plus" />پذیرش جدید</button>
+          <IntakeLaunchButtons intake={intake} draft={draft} tour onStart={onStartIntake} />
         )}
       </div>
 
@@ -145,7 +151,11 @@ export function HomeView({ name, license, canReports, canCreate, onOpen, onOpenS
 
       {st.open === 0 && (
         <p className="muted empty-inline">
-          {canCreate ? "پرونده بازی ندارید. با «پذیرش جدید» اولین وسیله را ثبت کنید." : "فعلاً کاری به شما سپرده نشده است."}
+          {canCreate
+            ? (draft
+              ? "یک پذیرش نیمه‌کاره دارید؛ با «ادامه‌ی پذیرش» تمامش کنید."
+              : `پرونده بازی ندارید. با «${intakeActionLabel(intake.primary, !intake.secondary)}» اولین وسیله را ثبت کنید.`)
+            : "فعلاً کاری به شما سپرده نشده است."}
         </p>
       )}
 

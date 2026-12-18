@@ -16,14 +16,29 @@ public static class WorkflowUpgrader
     /// <summary>Old stage key → new stage key, for stages removed from a template.</summary>
     private static readonly Dictionary<string, string> Replacements = new() { ["testing"] = "review" };
 
+    /// <summary>
+    /// Ensures the non-default <see cref="WorkflowTemplates.QuickService"/> workflow exists.
+    /// Returns true when a new workflow was added (caller must save).
+    /// </summary>
+    public static async Task<bool> EnsureQuickWorkflowAsync(ArteDbContext db, Tenant tenant, CancellationToken ct)
+    {
+        if (db.Workflows.Local.Any(w => w.TenantId == tenant.Id && w.SourceTemplateKey == WorkflowTemplates.QuickService))
+            return false;
+        var exists = await db.Workflows.IgnoreQueryFilters()
+            .AnyAsync(w => w.TenantId == tenant.Id && w.SourceTemplateKey == WorkflowTemplates.QuickService, ct);
+        if (exists) return false;
+        db.Workflows.Add(WorkflowTemplates.Instantiate(WorkflowTemplates.QuickService, tenant.Id, tenant, isDefault: false));
+        return true;
+    }
+
     /// <summary>Run with an ArteDbContext whose tenant is <paramref name="tenant"/> (the write guard requires it).</summary>
     public static async Task<int> UpgradeTenantAsync(ArteDbContext db, Tenant tenant, CancellationToken ct)
     {
+        var changes = await EnsureQuickWorkflowAsync(db, tenant, ct) ? 1 : 0;
         var workflows = await db.Workflows.IgnoreQueryFilters()
             .Where(w => w.TenantId == tenant.Id && w.SourceTemplateKey != null)
             .Include(w => w.Stages).Include(w => w.Transitions)
             .ToListAsync(ct);
-        var changes = 0;
 
         foreach (var wf in workflows)
         {

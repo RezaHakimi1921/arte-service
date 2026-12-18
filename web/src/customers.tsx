@@ -88,9 +88,10 @@ const I = {
   user: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
 };
 
-export function Customers({ canEdit, onNewCase, onOpenCase, profile, onProfileChange }: {
+export function Customers({ canEdit, onNewCase, newCaseLabel = "پذیرش جدید", onOpenCase, profile, onProfileChange }: {
   canEdit: boolean;
   onNewCase?: (mobile: string) => void;
+  newCaseLabel?: string;
   onOpenCase: (id: string) => void;
   profile: CustomerProfileState | null;
   onProfileChange: (next: CustomerProfileState | null) => void;
@@ -242,6 +243,7 @@ export function Customers({ canEdit, onNewCase, onOpenCase, profile, onProfileCh
             void load(q, 1, false);
           }}
           onOpenCase={onOpenCase}
+          newCaseLabel={newCaseLabel}
           onNewCase={onNewCase ? (mobile) => { onProfileChange(null); onNewCase(mobile); } : undefined}
         />
       )}
@@ -249,7 +251,7 @@ export function Customers({ canEdit, onNewCase, onOpenCase, profile, onProfileCh
   );
 }
 
-function ProfileDrawer({ mode, id, assetFilter, creditOnly, canEdit, onClose, onCreated, onChanged, onFilterChange, onDeleted, onOpenCase, onNewCase }: {
+function ProfileDrawer({ mode, id, assetFilter, creditOnly, canEdit, onClose, onCreated, onChanged, onFilterChange, onDeleted, onOpenCase, onNewCase, newCaseLabel = "پذیرش جدید" }: {
   mode: "add" | "view"; id: string | null;
   assetFilter: string | null; creditOnly: boolean; canEdit: boolean;
   onClose: () => void;
@@ -258,6 +260,7 @@ function ProfileDrawer({ mode, id, assetFilter, creditOnly, canEdit, onClose, on
   onDeleted: (name: string) => void;
   onOpenCase: (id: string) => void;
   onNewCase?: (mobile: string) => void;
+  newCaseLabel?: string;
 }) {
   const panel = useRef<HTMLElement>(null);
   const [c, setC] = useState<CustomerView | null>(null);
@@ -416,6 +419,7 @@ function ProfileDrawer({ mode, id, assetFilter, creditOnly, canEdit, onClose, on
               assetId={assetFilter}
               creditOnly={creditOnly}
               onOpenCase={onOpenCase}
+              newCaseLabel={newCaseLabel}
               onNewCase={onNewCase ? () => onNewCase(c.mobile) : undefined}
             />
 
@@ -431,7 +435,7 @@ function ProfileDrawer({ mode, id, assetFilter, creditOnly, canEdit, onClose, on
                 <SectionHead id="cust-actions" title="دسترسی سریع" />
                 <div className="cust-actions">
                   {onNewCase && (
-                    <button type="button" onClick={() => onNewCase(c.mobile)}><Stroke d={I.plus} />پذیرش جدید</button>
+                    <button type="button" onClick={() => onNewCase(c.mobile)}><Stroke d={I.plus} />{newCaseLabel}</button>
                   )}
                   <button type="button" onClick={() => setEditing(true)}><Stroke d={I.pencil} />ویرایش اطلاعات</button>
                   <button type="button" className="danger" disabled={busyDelete} aria-busy={busyDelete}
@@ -461,9 +465,9 @@ function ProfileDrawer({ mode, id, assetFilter, creditOnly, canEdit, onClose, on
   );
 }
 
-function CustomerCases({ customerId, assetId, creditOnly, onOpenCase, onNewCase }: {
+function CustomerCases({ customerId, assetId, creditOnly, onOpenCase, onNewCase, newCaseLabel = "پذیرش جدید" }: {
   customerId: string; assetId: string | null; creditOnly: boolean;
-  onOpenCase: (id: string) => void; onNewCase?: () => void;
+  onOpenCase: (id: string) => void; onNewCase?: () => void; newCaseLabel?: string;
 }) {
   const [rows, setRows] = useState<CaseRow[] | null>(null);
   const [page, setPage] = useState(1);
@@ -512,7 +516,7 @@ function CustomerCases({ customerId, assetId, creditOnly, onOpenCase, onNewCase 
       {rows && !error && rows.length === 0 && (
         <div className="empty-state compact">
           <p>هنوز پرونده‌ای ندارد</p>
-          {onNewCase && <button type="button" className="primary" onClick={onNewCase}>پذیرش جدید</button>}
+          {onNewCase && <button type="button" className="primary" onClick={onNewCase}>{newCaseLabel}</button>}
         </div>
       )}
       {open.length > 0 && (

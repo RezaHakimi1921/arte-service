@@ -323,7 +323,7 @@ type PendingTypeRequest = { id: string; fromType: string; toType: string; note: 
 
 type BusinessSettings = {
   name: string; phone: string | null; address: string | null;
-  requireAssigneeOnIntake: boolean; requireCustomerApproval: boolean; requireFinalReview: boolean;
+  requireAssigneeOnIntake: boolean; primaryIntake?: string; requireCustomerApproval: boolean; requireFinalReview: boolean;
   businessType: string; otherActivityText: string | null; vehicleKinds: string[];
   offeredServiceKeys: string[] | null;
   serviceProfile: ServiceProfileDto;
@@ -655,12 +655,27 @@ function Switch({ title, sub, checked, disabled, onChange, link }: {
   );
 }
 
+const INTAKE_PRIMARY = [
+  { value: "auto", label: "خودکار", hint: "بر اساس خدمات مجموعه" },
+  { value: "quick", label: "ثبت سریع", hint: "دکمهٔ اصلی، ثبت سریع است" },
+  { value: "full", label: "پذیرش کامل", hint: "دکمهٔ اصلی، پذیرش کامل است" },
+];
+
 export function IntakeRulesPage({ onBack, onSaved }: { onBack: () => void; onSaved: () => void }) {
   const { s, save } = useBusinessSettings(onSaved);
+  const [pickIntake, setPickIntake] = useState(false);
+  const primary = s?.primaryIntake && INTAKE_PRIMARY.some((o) => o.value === s.primaryIntake) ? s.primaryIntake : "auto";
   return (
     <SubPage title="قوانین پذیرش و روند کار" onBack={onBack}>
       {!s ? <Skeleton /> : (
         <div className="settings-list">
+          <div className="setting-row block">
+            <span>
+              <strong>دکمهٔ اصلی پذیرش</strong>
+              <span className="muted small">خودکار: اگر فقط روغن، لاستیک یا باتری دارید ثبت سریع جلو است.</span>
+            </span>
+            <SelectField label={INTAKE_PRIMARY.find((o) => o.value === primary)?.label} placeholder="خودکار" onOpen={() => setPickIntake(true)} />
+          </div>
           <Switch title="تعیین مسئول هنگام پذیرش الزامی باشد" sub="هر پرونده جدید همان لحظه به یک همکار سپرده شود."
             checked={s.requireAssigneeOnIntake} disabled={false} onChange={(v) => save({ requireAssigneeOnIntake: v })} />
           <Switch title="بررسی نهایی توسط استاد" sub="شاگرد پایان کار را اعلام می‌کند، استاد بررسی و تأیید می‌کند، بعد به مشتری اطلاع داده می‌شود."
@@ -673,6 +688,9 @@ export function IntakeRulesPage({ onBack, onSaved }: { onBack: () => void; onSav
             checked={s.requireTransferReceipt} disabled={false} onChange={(v) => save({ requireTransferReceipt: v })} />
         </div>
       )}
+      <SelectSheet open={pickIntake} title="دکمهٔ اصلی پذیرش" value={primary} items={INTAKE_PRIMARY}
+        onClose={() => setPickIntake(false)}
+        onSelect={(v) => { setPickIntake(false); if (v && v !== primary) save({ primaryIntake: v }); }} />
     </SubPage>
   );
 }

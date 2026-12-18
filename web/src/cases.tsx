@@ -14,6 +14,8 @@ import { CaseChecklistBlock, CaseFindingsBlock, type CaseChecklistRow, type Case
 import { SurveySection, type CaseSurvey } from "./survey";
 import { ROLE_NAMES } from "./labels";
 import { Field, NumberInput, formatJalaliDate, formatNumber, toLatinDigits } from "./ui";
+import { IntakeLaunchButtons } from "./quickIntake";
+import type { IntakeMode } from "./serviceCatalog";
 import { ServicePicker } from "./services";
 import { FUEL_LEVELS, problemsFor } from "./vehicles";
 import {
@@ -36,12 +38,13 @@ export type CaseCardData = {
   hasNewService?: boolean;
   newServiceCount?: number;
   odometerKm?: number | null; fuelLevel?: number | null; assetKind?: string | null;
+  flow?: string | null;
   lastEvent?: { type: string; occurredAt: string; data: Record<string, unknown> | null } | null;
 };
 type TransitionView = { id: string; label: string; isPrimary: boolean; requiresReason: boolean; toStage: { name: string; category: string; color: string } };
 type TimelineEntry = { id: number; type: string; occurredAt: string; actor: string | null; data: Record<string, unknown> | null };
 type CaseDetailView = {
-  id: string; number: number; request: string; requestedServices: string[]; reportedProblems: string[]; requestTypes?: string[];
+  id: string; number: number; flow?: string; request: string; requestedServices: string[]; reportedProblems: string[]; requestTypes?: string[];
   fuelLevel: number | null;
   bodyStatus: string | null; bodyNotes: string | null; diagnosis: string | null; odometerKm: number | null;
   estimatedAmountRials: number | null; promisedAt: string | null; custodyStatus: string; intake: Record<string, string> | null;
@@ -210,6 +213,7 @@ export function CaseCard({ c, onOpen, compact = false }: { c: CaseCardData; onOp
           <div className="cc-meta">
             <span className="case-code" dir="ltr">{caseCode(c.number)}</span>
             <span className={`status-pill stage-${color}`}>{status}</span>
+            {c.flow === "quick" && <span className="status-pill">سریع</span>}
             {c.isCredit && <span className="status-pill credit">نسیه</span>}
             {(c.pendingReceipts ?? 0) > 0 && <span className="status-pill receipt-pending">رسید مشتری</span>}
             {c.hasNewService && (
@@ -302,8 +306,11 @@ const FILTERS: { label: string; filter: CaseFilter }[] = [
 
 const sameFilter = (a: CaseFilter, b: CaseFilter) => a.category === b.category && !!a.mine === !!b.mine && !!a.all === !!b.all;
 
-export function CasesView({ initialFilter, onOpen, onNewCase, canCreate, draft, onDraft }: {
-  initialFilter: CaseFilter; onOpen: (id: string) => void; onNewCase: () => void; canCreate: boolean;
+export function CasesView({ initialFilter, onOpen, intake, onStartIntake, canCreate, draft, onDraft }: {
+  initialFilter: CaseFilter; onOpen: (id: string) => void;
+  intake: { primary: IntakeMode; secondary?: IntakeMode };
+  onStartIntake: (mode: IntakeMode) => void;
+  canCreate: boolean;
   /** An unfinished intake exists (kept while moving around the app). */
   draft?: boolean; onDraft?: () => void;
 }) {
@@ -332,10 +339,7 @@ export function CasesView({ initialFilter, onOpen, onNewCase, canCreate, draft, 
           <p>{rows ? `${formatNumber(rows.length)} پرونده${filtered ? " با این شرایط" : " فعال در تعمیرگاه"}` : "در حال بارگذاری…"}</p>
         </div>
         {canCreate && (
-          <button type="button" className="primary-action" onClick={onNewCase}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-            {draft ? "ادامه‌ی پذیرش" : "پذیرش جدید"}
-          </button>
+          <IntakeLaunchButtons intake={intake} draft={draft} onStart={onStartIntake} />
         )}
       </div>
       {draft && onDraft && (
@@ -407,6 +411,7 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
   const [pending, setPending] = useState<TransitionView | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [converting, setConverting] = useState(false);
   const [editing, setEditing] = useState(false);
   const [diagnosingEdit, setDiagnosingEdit] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -451,6 +456,20 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
       if (err instanceof ApiError && err.status === 409) await load();
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function convertToFull() {
+    if (busy || converting) return;
+    setConverting(true);
+    try {
+      await api(`/api/v1/cases/${id}/convert-to-full`, { method: "POST" });
+      notify("به پذیرش کامل تبدیل شد");
+      await load();
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : "تبدیل انجام نشد", "error");
+    } finally {
+      setConverting(false);
     }
   }
 
@@ -562,7 +581,10 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
       <header className="card case-hero" data-tour="case-head">
         <div className="case-row-top">
           <span className="case-code" dir="ltr">{caseCode(c.number)}</span>
-          <StageChip stage={c.stage} />
+          <span className="case-row-pills">
+            {c.flow === "quick" && <span className="status-pill">سریع</span>}
+            <StageChip stage={c.stage} />
+          </span>
         </div>
         <p className={`status-line stage-${c.waitReason ? "orange" : c.stage.color}`}>
           {statusText(c.stage, c.waitReason, c.assignee?.name)} · {ago(c.stageEnteredAt)}
@@ -591,7 +613,7 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
             ))}
           </div>
         )}
-        <Progress stage={c.stage} />
+        {c.flow !== "quick" && <Progress stage={c.stage} />}
         {(c.services?.length ?? 0) > 0 && (
           <p className="muted small case-services-summary" aria-label="خلاصه وضعیت خدمات">
             {c.servicesSummary?.labelFa ?? "خدمات"}
@@ -683,6 +705,15 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
       {tab === "overview" && (
         <div className="case-tab-panel" role="tabpanel" id="case-panel-overview" aria-labelledby="case-tab-overview">
           {actionRail}
+          {c.flow === "quick" && c.canManage && c.stage.key !== "delivered" && c.stage.key !== "cancelled" && (
+            <>
+              <p className="hint">اگر کار از روغن و لاستیک بزرگ‌تر شد، پرونده به گردش‌کار عادی و مرحلهٔ «پذیرش شد» می‌رود.</p>
+              <button type="button" className="secondary block" disabled={busy || converting} aria-busy={converting}
+                onClick={() => void convertToFull()}>
+                {converting ? "در حال تبدیل…" : "تبدیل به پذیرش کامل"}
+              </button>
+            </>
+          )}
           {c.survey && <SurveySection caseId={c.id} survey={c.survey} canFollowUp={c.canFollowUp} focus={focusSurvey} onChange={load} />}
 
           <ol className="case-process" aria-label="سلسله‌مراتب پرونده">

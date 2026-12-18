@@ -49,6 +49,8 @@ public static class CaseEndpoints
         g.MapGet("/request-types", () => Results.Ok(CaseRequestTypes.Catalog.Select(c => new { key = c.Key, title = c.TitleFa })));
         g.MapGet("/{id:guid}", DetailAsync);
         g.MapPost("/", CreateAsync).RequirePermission(Permissions.CasesIntake);
+        g.MapPost("/quick", QuickIntake.CreateAsync).RequirePermission(Permissions.CasesIntake);
+        g.MapPost("/{id:guid}/convert-to-full", QuickIntake.ConvertToFullAsync).RequirePermission(Permissions.CasesCreate);
         g.MapPatch("/{id:guid}", UpdateAsync);
         g.MapPost("/{id:guid}/transitions/{transitionId:guid}", TransitionAsync);
         g.MapPost("/{id:guid}/assign", AssignAsync).RequirePermission(Permissions.CasesAssign);
@@ -125,7 +127,7 @@ public static class CaseEndpoints
                 StageCategories.Done => rows.Where(r => r.s.Category == StageCategories.Done && !r.s.IsTerminal),
                 StageCategories.Waiting => rows.Where(r => !r.s.IsTerminal && r.s.Category == StageCategories.Waiting),
                 StageCategories.Active => rows.Where(r => !r.s.IsTerminal
-                    && (r.s.Key == "diagnosing" || r.s.Key == "repairing" || r.s.Key == "review")),
+                    && (r.s.Key == "diagnosing" || r.s.Key == "repairing" || r.s.Key == "review" || r.s.Key == "in_progress")),
                 _ => rows.Where(r => r.s.Category == category),
             };
         }
@@ -178,7 +180,7 @@ public static class CaseEndpoints
                 AssetIdentifier = r.a == null ? null : r.a.Identifier,
                 r.AssigneeName, r.c.AssigneeId, r.c.StageEnteredAt, r.c.PromisedAt, r.c.OpenedAt, r.c.Request, r.c.RequestedServices, r.c.ReportedProblems,
                 r.c.RequestTypes,
-                r.c.WaitReason, r.c.OdometerKm, r.c.FuelLevel, r.c.CreditDueAt, AssetKind = r.a == null ? null : r.a.Kind,
+                r.c.WaitReason, r.c.Flow, r.c.OdometerKm, r.c.FuelLevel, r.c.CreditDueAt, AssetKind = r.a == null ? null : r.a.Kind,
                 LastEvent = db.CaseEvents.Where(e => e.CaseId == r.c.Id).OrderByDescending(e => e.Id)
                     .Select(e => new { e.Type, e.OccurredAt, e.Data }).FirstOrDefault(),
             })
@@ -215,7 +217,7 @@ public static class CaseEndpoints
                 i.Id, i.Number, i.CustomerName, i.CustomerMobile, i.AssetTitle, i.AssetIdentifier, i.Stage,
                 i.AssigneeName, i.StageEnteredAt, i.PromisedAt, i.OpenedAt, i.Request, i.RequestedServices, i.ReportedProblems,
                 RequestTypes = CaseRequestTypes.Effective(i.RequestTypes),
-                i.WaitReason,
+                i.WaitReason, i.Flow,
                 i.OdometerKm, i.FuelLevel, i.AssetKind,
                 TotalRials = money.GetValueOrDefault(i.Id)?.TotalRials ?? 0,
                 PaidRials = money.GetValueOrDefault(i.Id)?.PaidRials ?? 0,
@@ -318,7 +320,7 @@ public static class CaseEndpoints
 
         return new
         {
-            c.Id, c.Number, c.TrackingCode, c.IsSample, c.Request, c.RequestedServices, c.ReportedProblems,
+            c.Id, c.Number, c.Flow, c.TrackingCode, c.IsSample, c.Request, c.RequestedServices, c.ReportedProblems,
             RequestTypes = CaseRequestTypes.Effective(c.RequestTypes),
             c.FuelLevel, c.BodyStatus, c.BodyNotes,
             Diagnosis = c.Diagnosis,
@@ -785,9 +787,14 @@ public static class CaseEndpoints
         long creditRials = 0;
         DateTimeOffset? warrantyUntil = null;
         List<CaseItem> deliveryItems = [];
+        if (to.Key == "delivered" && c.Flow == CaseFlows.Quick)
+            await QuickIntake.ApproveForDeliveryAsync(db, c, me.RequiredUserId, clock.UtcNow, ct);
+
         if (to.Key == "delivered")
         {
-            if (await db.CaseServices.AnyAsync(s => s.CaseId == c.Id, ct)
+            // Quick intake has no separate approval step: services were just auto-approved.
+            if (c.Flow != CaseFlows.Quick
+                && await db.CaseServices.AnyAsync(s => s.CaseId == c.Id, ct)
                 && await CaseServiceEndpoints.AnyServiceBlocksDeliveryAsync(db, c.Id, ct))
                 return Results.Problem(statusCode: 409, title: "همهٔ خدمات لازم هنوز تأیید نشده‌اند.",
                     extensions: new Dictionary<string, object?> { ["code"] = "services_incomplete" });
@@ -971,7 +978,7 @@ public static class CaseEndpoints
                 Stage = new { s.Id, s.Key, s.Name, s.Category, s.Color, s.IsTerminal },
                 AssigneeName = mem == null ? null : mem.DisplayName ?? mem.User!.Mobile,
                 c.AssigneeId, c.StageEnteredAt, c.PromisedAt, c.Request, c.RequestedServices, c.ReportedProblems, c.RequestTypes, c.WaitReason, c.OpenedAt,
-                c.OdometerKm, c.FuelLevel, AssetKind = a == null ? null : a.Kind,
+                c.OdometerKm, c.FuelLevel, c.Flow, AssetKind = a == null ? null : a.Kind,
                 LastEvent = db.CaseEvents.Where(e => e.CaseId == c.Id).OrderByDescending(e => e.Id)
                     .Select(e => new { e.Type, e.OccurredAt, e.Data }).FirstOrDefault(),
             })
@@ -1005,7 +1012,7 @@ public static class CaseEndpoints
                 TotalRials = totals.GetValueOrDefault(i.Id)?.TotalRials ?? 0,
                 PaidRials = totals.GetValueOrDefault(i.Id)?.PaidRials ?? 0,
                 PendingReceipts = pendingReceipts.GetValueOrDefault(i.Id),
-                i.OdometerKm, i.FuelLevel, i.AssetKind,
+                i.OdometerKm, i.FuelLevel, i.Flow, i.AssetKind,
                 i.Id, i.Number, i.CustomerName, i.CustomerMobile, i.AssetTitle, i.AssetIdentifier, i.Stage,
                 i.AssigneeName, i.StageEnteredAt, i.PromisedAt, i.Request, i.RequestedServices, i.ReportedProblems,
                 RequestTypes = CaseRequestTypes.Effective(i.RequestTypes),
@@ -1150,7 +1157,7 @@ public static class CaseEndpoints
         Cards = (object?)null,
     };
 
-    private static void AddEvent(ArteDbContext db, Case c, string type, Guid actor, DateTimeOffset at, object data) =>
+    internal static void AddEvent(ArteDbContext db, Case c, string type, Guid actor, DateTimeOffset at, object data) =>
         db.CaseEvents.Add(new CaseEvent
         {
             TenantId = c.TenantId, CaseId = c.Id, Type = type, ActorUserId = actor, OccurredAt = at,

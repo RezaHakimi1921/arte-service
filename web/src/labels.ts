@@ -59,6 +59,7 @@ const FIELD_NAMES: Record<string, string> = {
 
 const EVENT_TEXT: Record<string, (d: Record<string, unknown>) => string> = {
   "case.opened": () => "پرونده باز شد",
+  "case.converted_to_full": () => "به پذیرش کامل تبدیل شد",
   "case.stage_changed": (d) =>
     `${d.action ?? "تغییر مرحله"}: از «${d.from}» به «${d.to}»`
     + (d.waitReason ? ` — ${WAIT_REASONS[d.waitReason as string] ?? ""}` : "")

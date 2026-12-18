@@ -44,6 +44,16 @@ public static class BusinessTypes
     public static bool IsValid(string? type) => type is not null && All.Contains(type);
 }
 
+/// <summary>Which intake button is primary (doc 59). <see cref="Auto"/> follows the shop's offered services.</summary>
+public static class PrimaryIntakes
+{
+    public const string Auto = "auto";
+    public const string Quick = "quick";
+    public const string Full = "full";
+
+    public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal) { Auto, Quick, Full };
+}
+
 /// <summary>
 /// A brand: the branches (businesses) that belong together, e.g. «آرمان روغن» with two shops. Created and changed only by
 /// the platform admin. Each branch keeps its own data, licence and staff; the brand only groups them.
@@ -66,6 +76,8 @@ public sealed class Tenant
     public long LastCaseNumber { get; set; }
     /// <summary>Business setting: every new case must be assigned to someone at intake.</summary>
     public bool RequireAssigneeOnIntake { get; set; } = true;
+    /// <summary>Which intake is the main button: <see cref="PrimaryIntakes"/>.</summary>
+    public string PrimaryIntake { get; set; } = PrimaryIntakes.Auto;
     /// <summary>Business setting: a «منتظر تأیید مشتری» step after diagnosis. Off by default: the customer already asked for the work.</summary>
     public bool RequireCustomerApproval { get; set; }
     /// <summary>Business setting: the master checks finished work before the customer is told it is ready.</summary>

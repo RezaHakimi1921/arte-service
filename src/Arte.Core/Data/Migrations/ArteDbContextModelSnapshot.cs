@@ -3208,8 +3208,19 @@ namespace Arte.Core.Data.Migrations
                     b.Property<DateTimeOffset?>("FirstDeliveredAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Flow")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("full");
+
                     b.Property<short?>("FuelLevel")
                         .HasColumnType("smallint");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<JsonDocument>("IntakeChecklist")
                         .HasColumnType("jsonb");
@@ -3324,6 +3335,10 @@ namespace Arte.Core.Data.Migrations
                     b.HasIndex("TenantId", "CustomerId");
 
                     b.HasIndex("TenantId", "FirstDeliveredAt");
+
+                    b.HasIndex("TenantId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasFilter("\"IdempotencyKey\" IS NOT NULL AND \"DeletedAt\" IS NULL");
 
                     b.HasIndex("TenantId", "Number")
                         .IsUnique();
@@ -5751,6 +5766,13 @@ namespace Arte.Core.Data.Migrations
 
                     b.Property<bool>("PhotosVisibleByDefault")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("PrimaryIntake")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("auto");
 
                     b.Property<string>("ReferrerHost")
                         .HasMaxLength(200)
