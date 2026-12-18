@@ -143,7 +143,8 @@ public static class TrackingEndpoints
 
             // Only the photos the shop marked for the customer (gallery; not damage-only rows until flags allow).
             var photos = await db.CaseAttachments.AsNoTracking().Where(a => a.CaseId == c.Id && a.VisibleToCustomer && a.Purpose == AttachmentPurposes.Photo
-                    && a.DamageReportId == null)
+                    && a.DamageReportId == null
+                    && (a.ProcessingStatus == null || a.ProcessingStatus == MediaProcessingStatus.Ready))
                 .OrderBy(a => a.CreatedAt).Select(a => new { a.Id, a.StageKey, a.Caption, a.CreatedAt, IsVideo = a.ContentType.StartsWith("video/") }).ToListAsync(ct);
 
             var damageReports = await db.CustomerDamageReports.AsNoTracking()
@@ -157,7 +158,8 @@ public static class TrackingEndpoints
                 if (d.ShowMediaToCustomer)
                 {
                     media = await db.CaseAttachments.AsNoTracking()
-                        .Where(a => a.DamageReportId == d.Id && a.DeletedAt == null)
+                        .Where(a => a.DamageReportId == d.Id && a.DeletedAt == null
+                            && (a.ProcessingStatus == null || a.ProcessingStatus == MediaProcessingStatus.Ready))
                         .OrderBy(a => a.CreatedAt).Select(a => new { a.Id, IsVideo = a.ContentType.StartsWith("video/") }).ToListAsync(ct);
                 }
                 customerDamages.Add(new { d.Id, d.AmountRials, RemainingRials = remaining, Media = media });
@@ -258,11 +260,13 @@ public static class TrackingEndpoints
                                join c in db.Cases.IgnoreQueryFilters([ArteDbContext.TenantFilter]) on a.CaseId equals c.Id
                                where a.Id == photoId && a.VisibleToCustomer && a.Purpose == AttachmentPurposes.Photo && c.TrackingCode == code
                                      && a.DeletedAt == null && c.DeletedAt == null
+                                     && (a.ProcessingStatus == null || a.ProcessingStatus == MediaProcessingStatus.Ready)
                                select new { a.StoragePath, a.ContentType }).SingleOrDefaultAsync(ct);
             if (photo is null) return Results.NotFound();
             var root = Arte.Api.Cases.AttachmentEndpoints.Root(config, env);
             var full = Path.GetFullPath(Path.Combine(root, photo.StoragePath));
-            if (!full.StartsWith(root, StringComparison.Ordinal) || !File.Exists(full)) return Results.NotFound();
+            var rootSep = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
+            if (!full.StartsWith(rootSep, StringComparison.Ordinal) || !File.Exists(full)) return Results.NotFound();
             return Results.File(full, photo.ContentType, enableRangeProcessing: true);
         }).AllowAnonymous().RequireRateLimiting("session");
     }

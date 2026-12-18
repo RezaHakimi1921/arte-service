@@ -68,6 +68,9 @@ public class ArteApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Sms:OutboundDispatcherEnabled", "false");
         builder.UseSetting("Sms:CancelledPurgeEnabled", "false");
         builder.UseSetting("Storage:VideoTrashEnabled", "false");
+        // Existing video tests expect an immediately downloadable file; queue is covered by VideoTranscodeTests.
+        builder.UseSetting("Storage:VideoTranscodeEnabled", "false");
+        builder.UseSetting("Storage:UseFfmpeg", "false");
         // ArteGroups monitoring API (docs/52–53); production token comes from env, not this value.
         builder.UseSetting("Monitoring:Token", MonitoringToken);
         builder.UseSetting("Monitoring:Environment", "testing");

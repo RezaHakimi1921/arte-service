@@ -77,6 +77,14 @@ if (config.GetValue("Surveys:SenderEnabled", true))
 builder.Services.AddSingleton<Arte.Api.Cases.VideoTrash>();
 if (config.GetValue("Storage:VideoTrashEnabled", true))
     builder.Services.AddHostedService(sp => sp.GetRequiredService<Arte.Api.Cases.VideoTrash>());
+// Phone-video pipeline (doc 63). Tests use CopyVideoTranscoder and usually leave the job off.
+if (config.GetValue("Storage:UseFfmpeg", true))
+    builder.Services.AddSingleton<Arte.Api.Cases.IVideoTranscoder, Arte.Api.Cases.FfmpegVideoTranscoder>();
+else
+    builder.Services.AddSingleton<Arte.Api.Cases.IVideoTranscoder, Arte.Api.Cases.CopyVideoTranscoder>();
+builder.Services.AddSingleton<Arte.Api.Cases.VideoTranscodeJob>();
+if (config.GetValue("Storage:VideoTranscodeEnabled", true))
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<Arte.Api.Cases.VideoTranscodeJob>());
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddSingleton<FakeSmsProvider>();
 // SmartX (direct-send) is always registered; RoutingSmsProvider decides per message via SMARTX_ALL / SMARTX_KEYS.

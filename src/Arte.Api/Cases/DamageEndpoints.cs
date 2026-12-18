@@ -269,7 +269,10 @@ public static class DamageEndpoints
     {
         var stageKey = await db.Stages.Where(s => s.Id == c.StageId).Select(s => s.Key).SingleAsync(ct);
         var id = Guid.CreateVersion7();
-        var relative = Path.Combine(c.TenantId.ToString("N"), c.Id.ToString("N"), $"{id:N}.{kind.Ext}");
+        var queueVideo = isVideo && VideoStorage.TranscodeEnabled(config);
+        var relative = queueVideo
+            ? VideoStorage.IncomingRelative(c.TenantId, c.Id, id, kind.Ext)
+            : Path.Combine(c.TenantId.ToString("N"), c.Id.ToString("N"), $"{id:N}.{kind.Ext}");
         var full = Path.Combine(AttachmentEndpoints.Root(config, env), relative);
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
         await File.WriteAllBytesAsync(full, bytes, ct);
@@ -280,11 +283,19 @@ public static class DamageEndpoints
             Id = id, CaseId = c.Id, StageKey = stageKey, ContentType = kind.Type, SizeBytes = bytes.Length,
             StoragePath = relative.Replace('\\', '/'), Purpose = AttachmentPurposes.Photo,
             DamageReportId = report.Id, VisibleToCustomer = visible,
+            ProcessingStatus = isVideo
+                ? (queueVideo ? MediaProcessingStatus.Processing : MediaProcessingStatus.Ready)
+                : null,
+            ProcessingUpdatedAt = isVideo ? clock.UtcNow : null,
             CreatedBy = me.RequiredUserId, CreatedAt = clock.UtcNow,
         };
         db.CaseAttachments.Add(attachment);
         await db.SaveChangesAsync(ct);
-        return Results.Created($"/api/v1/attachments/{id}", new { attachment.Id, attachment.VisibleToCustomer, IsVideo = isVideo });
+        return Results.Created($"/api/v1/attachments/{id}", new
+        {
+            attachment.Id, attachment.VisibleToCustomer, IsVideo = isVideo,
+            ProcessingStatus = attachment.ProcessingStatus,
+        });
     }
 
     private static async Task<IResult> MarkReturnedAsync(Guid caseId, ReturnInput req, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct)
