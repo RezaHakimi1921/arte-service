@@ -27,7 +27,7 @@ public static class TenantEndpoints
         bool? SurveySendOn = null, int? SurveyDelayMinutes = null, int? SurveyAlertBelow = null, bool? RequireTransferReceipt = null,
         bool? RequirePaymentBeforeWork = null, bool? TrackShowPhone = null, string? InstagramId = null, string? MapNeshanUrl = null,
         string? MapGoogleUrl = null, string? MapWazeUrl = null, string? MapBaladUrl = null, string? WebsiteUrl = null, bool? SmsOnWaitingPart = null, bool? SmsToMasterOnFinished = null,
-        string[]? OfferedServiceKeys = null);
+        string[]? OfferedServiceKeys = null, string? PrimaryIntake = null);
 
     /// <summary>Rejects obvious URL / long-digit patterns in a user-supplied shop name (SMS phishing).</summary>
     internal static bool ShopNameLooksLikePhishing(string name)
@@ -118,6 +118,7 @@ public static class TenantEndpoints
                                    join o in db.Organizations on t.OrganizationId equals o.Id
                                    select o.Name).FirstOrDefaultAsync(ct),
                     tenant.RequireAssigneeOnIntake,
+                    tenant.PrimaryIntake,
                     tenant.BusinessType,
                     tenant.OtherActivityText,
                     tenant.VehicleKinds,
@@ -144,7 +145,7 @@ public static class TenantEndpoints
             var t = await db.Tenants.AsNoTracking().Where(x => x.Id == me.RequiredMembership.TenantId).SingleAsync(ct);
             return Results.Ok(new
             {
-                t.Name, t.Phone, t.Address, t.RequireAssigneeOnIntake, t.RequireCustomerApproval, t.RequireFinalReview,
+                t.Name, t.Phone, t.Address, t.RequireAssigneeOnIntake, t.PrimaryIntake, t.RequireCustomerApproval, t.RequireFinalReview,
                 t.BusinessType, t.OtherActivityText, t.VehicleKinds, t.OfferedServiceKeys, ServiceProfile = ServiceCatalog.ProfileDto(t.OfferedServiceKeys),
                 PendingTypeRequest = await db.BusinessTypeRequests.AsNoTracking()
                     .Where(r => r.TenantId == t.Id && r.Status == BusinessTypeRequestStatuses.Pending)
@@ -235,6 +236,9 @@ public static class TenantEndpoints
                 if (!TryNormalizeWebsiteUrl(web, out websiteNormalized))
                     errors["websiteUrl"] = ["آدرس سایت معتبر نیست (مثلاً artepersia.com)."];
             }
+            var primaryIntake = req.PrimaryIntake?.Trim();
+            if (req.PrimaryIntake is not null && (primaryIntake is null || !PrimaryIntakes.All.Contains(primaryIntake)))
+                errors["primaryIntake"] = ["انتخاب دکمهٔ اصلی پذیرش نامعتبر است."];
             if (errors.Count > 0) return Results.ValidationProblem(errors);
 
             var t = await db.Tenants.SingleAsync(x => x.Id == me.RequiredMembership.TenantId, ct);
@@ -250,6 +254,7 @@ public static class TenantEndpoints
             if (req.Phone is not null) t.Phone = string.IsNullOrWhiteSpace(req.Phone) ? null : req.Phone.Trim();
             if (req.Address is not null) t.Address = string.IsNullOrWhiteSpace(req.Address) ? null : req.Address.Trim();
             if (req.RequireAssigneeOnIntake is { } r) t.RequireAssigneeOnIntake = r;
+            if (primaryIntake is not null) t.PrimaryIntake = primaryIntake;
             if (req.RequireCustomerApproval is { } ca) t.RequireCustomerApproval = ca;
             if (req.RequireFinalReview is { } fr) t.RequireFinalReview = fr;
             if (offered is not null)
@@ -295,7 +300,7 @@ public static class TenantEndpoints
             await db.SaveChangesAsync(ct);
             return Results.Ok(new
             {
-                t.Name, t.Phone, t.Address, t.RequireAssigneeOnIntake, t.RequireCustomerApproval, t.RequireFinalReview,
+                t.Name, t.Phone, t.Address, t.RequireAssigneeOnIntake, t.PrimaryIntake, t.RequireCustomerApproval, t.RequireFinalReview,
                 t.BusinessType, t.OtherActivityText, t.VehicleKinds, t.OfferedServiceKeys, ServiceProfile = ServiceCatalog.ProfileDto(t.OfferedServiceKeys),
                 AllowedDomainKeys = BusinessTypes.DomainKeysFor(t.BusinessType),
                 Notice = experimentalRemoved ? "خدمات حوزه‌های آزمایشی از فهرست حذف شدند." : null,
@@ -520,6 +525,7 @@ public static class TenantEndpoints
         db.Memberships.Add(owner);
         db.Licenses.Add(festivalGift ?? Arte.Api.Licensing.LicenseService.Trial(tenant.Id, clock.UtcNow));
         db.Workflows.Add(WorkflowTemplates.Instantiate(WorkflowTemplates.MotorcycleRepair, tenant.Id, tenant));
+        await WorkflowUpgrader.EnsureQuickWorkflowAsync(db, tenant, ct);
 
         if (!string.IsNullOrEmpty(ownerName))
         {

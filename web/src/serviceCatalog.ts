@@ -158,3 +158,48 @@ export function filterServiceCategories(
   if (allowed == null) return categories;
   return categories.filter((c) => allowed.has(c.name));
 }
+
+/** Quick intake (doc 59): every oil_service and tires key, plus only elec.battery. */
+export function isQuickServiceKey(key: string): boolean {
+  const s = byKey[key];
+  if (!s || s.experimental) return false;
+  return s.domainKey === "oil_service" || s.domainKey === "tires" || s.key === "elec.battery";
+}
+
+/** Offered quick keys that fit this vehicle kind. Null/unknown kind keeps every quick key. */
+export function quickServiceKeysFor(offered: readonly string[] | null | undefined, kind?: string | null): string[] {
+  if (!offered) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const key of offered) {
+    if (seen.has(key) || !isQuickServiceKey(key)) continue;
+    const s = byKey[key];
+    if (kind && s.vehicleKinds.length > 0 && !s.vehicleKinds.includes(kind)) continue;
+    seen.add(key);
+    out.push(key);
+  }
+  return out;
+}
+
+export function hasQuickServices(offered: readonly string[] | null | undefined): boolean {
+  return !!offered?.some((k) => isQuickServiceKey(k));
+}
+
+export type IntakeMode = "quick" | "full";
+
+/**
+ * Which intake button is primary. `auto` (and any unknown value): quick only when every known
+ * offered service is a quick key; otherwise full, with quick as the second button when the shop has one.
+ * Legacy shops with no offered list stay on full intake alone.
+ */
+export function intakeButtons(
+  primaryIntake: string | null | undefined,
+  offered: readonly string[] | null | undefined,
+): { primary: IntakeMode; secondary?: IntakeMode } {
+  const quick = hasQuickServices(offered);
+  if (primaryIntake === "quick") return { primary: "quick", secondary: "full" };
+  if (primaryIntake === "full") return quick ? { primary: "full", secondary: "quick" } : { primary: "full" };
+  if (!offered || !quick) return { primary: "full" };
+  if (offered.some((k) => byKey[k] && !isQuickServiceKey(k))) return { primary: "full", secondary: "quick" };
+  return { primary: "quick", secondary: "full" };
+}

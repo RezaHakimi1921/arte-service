@@ -7,8 +7,10 @@ namespace Arte.Core.Workflows;
 public static class WorkflowTemplates
 {
     public const string MotorcycleRepair = "motorcycle_repair";
+    /// <summary>Short oil / tire / battery intake (doc 59). Never the shop's default workflow.</summary>
+    public const string QuickService = "quick_service";
 
-    public static readonly IReadOnlySet<string> Available = new HashSet<string> { MotorcycleRepair };
+    public static readonly IReadOnlySet<string> Available = new HashSet<string> { MotorcycleRepair, QuickService };
 
     public sealed record TemplateFile(string Key, string Name, List<TemplateStage> Stages, List<TemplateTransition> Transitions);
 
@@ -43,11 +45,19 @@ public static class WorkflowTemplates
         _ => true,
     };
 
-    /// <summary>Copies a template into a new tenant. Later template changes are applied by WorkflowUpgrader.</summary>
-    public static Workflow Instantiate(string templateKey, Guid tenantId, Tenant? tenant = null)
+    /// <summary>
+    /// Copies a template into a new tenant. Later template changes are applied by WorkflowUpgrader.
+    /// <paramref name="isDefault"/> is forced off for <see cref="QuickService"/> so the shop keeps one default workflow.
+    /// </summary>
+    public static Workflow Instantiate(string templateKey, Guid tenantId, Tenant? tenant = null, bool isDefault = true)
     {
         var file = Load(templateKey);
-        var workflow = new Workflow { TenantId = tenantId, Name = file.Name, IsDefault = true, SourceTemplateKey = file.Key };
+        var workflow = new Workflow
+        {
+            TenantId = tenantId, Name = file.Name,
+            IsDefault = isDefault && templateKey != QuickService,
+            SourceTemplateKey = file.Key,
+        };
         var byKey = new Dictionary<string, Stage>();
         var order = 0;
         foreach (var s in file.Stages)

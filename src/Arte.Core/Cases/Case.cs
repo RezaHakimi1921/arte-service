@@ -93,6 +93,15 @@ public static class CustodyStatuses
     public const string WithCustomer = "with_customer";
 }
 
+/// <summary>Which intake flow created the case (doc 59). Existing rows stay <see cref="Full"/>.</summary>
+public static class CaseFlows
+{
+    public const string Full = "full";
+    public const string Quick = "quick";
+
+    public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal) { Full, Quick };
+}
+
 /// <summary>پرونده: one job for one customer (and usually one motorcycle), moving through the business workflow.</summary>
 public sealed class Case : ITenantOwned, ISoftDeletable
 {
@@ -104,6 +113,10 @@ public sealed class Case : ITenantOwned, ISoftDeletable
     public Guid? AssetId { get; set; }
     public Guid WorkflowId { get; set; }
     public Guid StageId { get; set; }
+    /// <summary><see cref="CaseFlows.Full"/> (default, including every case opened before quick intake) or <see cref="CaseFlows.Quick"/>.</summary>
+    public string Flow { get; set; } = CaseFlows.Full;
+    /// <summary>Client key for <c>POST /cases/quick</c> so a double tap does not open a second case. Null on every other case.</summary>
+    public string? IdempotencyKey { get; set; }
     /// <summary>Membership (not user) of the staff member the job is assigned to.</summary>
     public Guid? AssigneeId { get; set; }
 
@@ -187,6 +200,8 @@ public sealed class CaseEvent : ITenantOwned
 public static class CaseEventTypes
 {
     public const string Opened = "case.opened";
+    /// <summary>A quick-intake case was moved onto the default workflow at «پذیرش شد» (doc 59 §15.4).</summary>
+    public const string ConvertedToFull = "case.converted_to_full";
     public const string StageChanged = "case.stage_changed";
     public const string Assigned = "case.assigned";
     public const string Updated = "case.updated";
