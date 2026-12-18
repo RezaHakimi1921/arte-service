@@ -3,13 +3,19 @@ using Arte.Core.Tenancy;
 
 namespace Arte.Core.Workshop;
 
-/// <summary>Motorcycle kinds that have their own intake checklist: geared (دنده‌ای) and automatic / scooter (کلیک).</summary>
+/// <summary>
+/// Which intake checklist template a case used: motorcycle geared/automatic, or car (doc 59 §8).
+/// Stored on <see cref="Arte.Core.Cases.Case.MotorType"/> and <see cref="ChecklistTemplateItem.MotorType"/>.
+/// </summary>
 public static class MotorTypes
 {
     public const string Geared = "geared";
     public const string Automatic = "automatic";
+    /// <summary>Non-motorcycle vehicle checklist (سواری / شاسی‌بلند / …). Shop setting must be on.</summary>
+    public const string Car = "car";
 
-    public static readonly IReadOnlySet<string> All = new HashSet<string> { Geared, Automatic };
+    public static readonly IReadOnlySet<string> Motorcycle = new HashSet<string> { Geared, Automatic };
+    public static readonly IReadOnlySet<string> All = new HashSet<string> { Geared, Automatic, Car };
 }
 
 public static class IntakeOptionKinds

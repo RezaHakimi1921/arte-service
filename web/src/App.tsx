@@ -39,6 +39,7 @@ type Me = {
   isPlatformAdmin: boolean;
   business: {
     tenantId: string; name: string; role: string; permissions: string[]; requireAssigneeOnIntake: boolean;
+    carChecklistEnabled?: boolean;
     tourDone: boolean; sampleCaseId: string | null; isActive: boolean; license: LicenseStatus; surveyEnabled: boolean; brand: string | null;
     support: boolean;
     businessType: string; vehicleKinds: string[];
@@ -451,7 +452,7 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
     page = <QuickCaseView canAssign={can("cases.assign")} canPay={can("payments.record")} vehicleKinds={me.business!.vehicleKinds} offeredServiceKeys={me.business!.offeredServiceKeys} selfName={me.displayName} selfMobile={me.mobile} onCreated={(id) => { setNewCase(false); setCaseId(id); }} onCancel={() => setNewCase(false)} onOpenFull={(mobile) => { setIntakeSeed(mobile.length === 11 ? mobile : null); setNewCaseMode("full"); }}
       onOpenStaff={() => { go("settings"); if (can("staff.manage")) setMorePage("staff"); }} />;
   else if (tab === "cases" && newCase)
-    page = <NewCaseView draftScope={`${me.id}:${me.business!.tenantId}`} canAssign={can("cases.assign")} requireAssignee={me.business!.requireAssigneeOnIntake} vehicleKinds={me.business!.vehicleKinds} offeredServiceKeys={me.business!.offeredServiceKeys} seedMobile={intakeSeed} onCreated={(id) => { setNewCase(false); setCaseId(id); }} onCancel={() => setNewCase(false)}
+    page = <NewCaseView draftScope={`${me.id}:${me.business!.tenantId}`} canAssign={can("cases.assign")} requireAssignee={me.business!.requireAssigneeOnIntake} vehicleKinds={me.business!.vehicleKinds} offeredServiceKeys={me.business!.offeredServiceKeys} carChecklistEnabled={!!me.business!.carChecklistEnabled} seedMobile={intakeSeed} onCreated={(id) => { setNewCase(false); setCaseId(id); }} onCancel={() => setNewCase(false)}
       onOpenStaff={() => { go("settings"); if (can("staff.manage")) setMorePage("staff"); }} />;
   else if (tab === "cases" && caseId)
     page = <CaseDetail key={caseId} id={caseId} offeredServiceKeys={me.business!.offeredServiceKeys} license={me.business!.license}

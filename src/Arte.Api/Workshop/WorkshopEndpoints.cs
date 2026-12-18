@@ -342,15 +342,30 @@ public static class WorkshopEndpoints
             if (await db.ChecklistTemplateItems.AnyAsync(t => t.MotorType == motorType, ct))
                 return Results.Problem(statusCode: 409, title: "این فهرست از قبل مورد دارد؛ فهرست پیش‌فرض فقط در فهرست خالی اضافه می‌شود.");
 
-            var order = 0;
-            foreach (var (group, title) in WorkshopDefaults.Checklist(motorType))
-                db.ChecklistTemplateItems.Add(new ChecklistTemplateItem
-                {
-                    MotorType = motorType, Group = group, Title = title, IsRequired = true, SortOrder = (order += 10), CreatedAt = clock.UtcNow,
-                });
-            await db.SaveChangesAsync(ct);
-            return Results.Ok(new { Added = order / 10 });
+            await SeedDefaultsAsync(db, motorType, clock.UtcNow, ct);
+            var added = await db.ChecklistTemplateItems.CountAsync(t => t.MotorType == motorType, ct);
+            return Results.Ok(new { Added = added });
         }).RequirePermission(Permissions.SettingsManage);
+    }
+
+    /// <summary>Seeds the built-in car (or other) template when the list is still empty. Idempotent.</summary>
+    public static async Task EnsureTemplateDefaultsAsync(ArteDbContext db, string motorType, DateTimeOffset now, CancellationToken ct)
+    {
+        if (!MotorTypes.All.Contains(motorType)) return;
+        if (await db.ChecklistTemplateItems.AnyAsync(t => t.MotorType == motorType, ct)) return;
+        await SeedDefaultsAsync(db, motorType, now, ct);
+    }
+
+    private static async Task SeedDefaultsAsync(ArteDbContext db, string motorType, DateTimeOffset now, CancellationToken ct)
+    {
+        var order = 0;
+        var required = WorkshopDefaults.DefaultRequired(motorType);
+        foreach (var (group, title) in WorkshopDefaults.Checklist(motorType))
+            db.ChecklistTemplateItems.Add(new ChecklistTemplateItem
+            {
+                MotorType = motorType, Group = group, Title = title, IsRequired = required, SortOrder = (order += 10), CreatedAt = now,
+            });
+        await db.SaveChangesAsync(ct);
     }
 
     private static Dictionary<string, string[]> ValidateTemplateItem(ChecklistItemInput req, bool isNew)

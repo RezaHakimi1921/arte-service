@@ -148,7 +148,7 @@ public sealed class Case : ITenantOwned, ISoftDeletable
     /// <summary>Random code in the customer's tracking link (/t/{code}); unguessable, can be renewed.</summary>
     public string? TrackingCode { get; set; }
 
-    /// <summary>geared | automatic for motorcycles (which intake checklist was used); null for everything else (see Workshop.MotorTypes).</summary>
+    /// <summary>geared | automatic | car — which intake checklist template was snapshotted (see Workshop.MotorTypes); null when none.</summary>
     public string? MotorType { get; set; }
 
     public string CustodyStatus { get; set; } = CustodyStatuses.InShop;

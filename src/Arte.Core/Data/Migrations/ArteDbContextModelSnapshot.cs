@@ -5672,6 +5672,9 @@ namespace Arte.Core.Data.Migrations
                         .HasColumnType("character varying(32)")
                         .HasDefaultValue("motorcycle_repair");
 
+                    b.Property<bool>("CarChecklistEnabled")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 

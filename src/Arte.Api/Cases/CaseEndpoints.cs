@@ -469,15 +469,30 @@ public static class CaseEndpoints
                 requestTypes = normalized;
         }
         var motorType = string.IsNullOrWhiteSpace(req.MotorType) ? null : req.MotorType.Trim();
-        if (motorType is not null && !MotorTypes.All.Contains(motorType)) errors["motorType"] = ["نوع موتور نامعتبر است."];
+        if (motorType is not null && !MotorTypes.All.Contains(motorType)) errors["motorType"] = ["نوع چک‌لیست نامعتبر است."];
         if (req.Checklist is { } ticks && (ticks.Length > 100 || ticks.Any(t => t.Note is { Length: > 200 })))
             errors["checklist"] = ["چک‌لیست نامعتبر است (حداکثر ۱۰۰ ردیف، توضیح هر ردیف تا ۲۰۰ حرف)."];
 
+        // Resolve vehicle kind early so car checklist (doc 59 §8) can win over motorcycle bindings.
+        string? assetKind = req.NewAsset?.Kind;
+        if (req.AssetId is { } earlyAid && assetKind is null)
+            assetKind = await db.Assets.AsNoTracking().Where(a => a.Id == earlyAid).Select(a => a.Kind).FirstOrDefaultAsync(ct);
+
+        var carChecklistOn = await db.Tenants.AsNoTracking()
+            .Where(t => t.Id == me.RequiredMembership.TenantId).Select(t => t.CarChecklistEnabled).SingleAsync(ct);
+        var useCarChecklist = carChecklistOn && assetKind is not null && assetKind != AssetKinds.Motorcycle;
+
         var bindings = await WorkshopEndpoints.EnsureRequestTypeBindingsAsync(db, clock, ct);
+        // Car/suv/van/pickup never use the motorcycle geared/automatic template (doc 59 §8).
+        var isCarFamily = assetKind is AssetKinds.Car or AssetKinds.Suv or AssetKinds.Van or AssetKinds.Pickup;
         // Explicit types → settings bindings. Legacy omit → keep old intake: checklist when motorType is sent.
-        var useMotorcycleChecklist = requestTypesOmitted
-            ? motorType is not null
-            : WorkshopEndpoints.NeedsMotorcycleChecklist(requestTypes, requestTypesOmitted: false, bindings);
+        var useMotorcycleChecklist = !useCarChecklist && !isCarFamily && (requestTypesOmitted
+            ? motorType is not null && MotorTypes.Motorcycle.Contains(motorType)
+            : WorkshopEndpoints.NeedsMotorcycleChecklist(requestTypes, requestTypesOmitted: false, bindings));
+        if (useCarChecklist)
+            motorType = MotorTypes.Car;
+        else if (motorType == MotorTypes.Car)
+            errors["motorType"] = ["چک‌لیست خودرو در تنظیمات خاموش است یا وسیله موتورسیکلت است."];
         if (useMotorcycleChecklist && motorType is null)
             errors["motorType"] = ["نوع موتور برای چک‌لیست لازم است."];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
@@ -486,8 +501,11 @@ public static class CaseEndpoints
         // (work-start gate is a later slice).
         var template = new List<ChecklistTemplateItem>();
         var tickById = new Dictionary<Guid, WorkshopEndpoints.ChecklistTick>();
-        if (useMotorcycleChecklist && motorType is not null)
+        var useChecklist = useCarChecklist || useMotorcycleChecklist;
+        if (useChecklist && motorType is not null)
         {
+            if (useCarChecklist)
+                await WorkshopEndpoints.EnsureTemplateDefaultsAsync(db, MotorTypes.Car, clock.UtcNow, ct);
             template = await db.ChecklistTemplateItems.AsNoTracking().Where(t => t.MotorType == motorType && t.IsActive)
                 .OrderBy(t => t.SortOrder).ThenBy(t => t.CreatedAt).ToListAsync(ct);
             foreach (var tick in req.Checklist ?? [])
@@ -584,7 +602,10 @@ public static class CaseEndpoints
         AddEvent(db, c, CaseEventTypes.Opened, userId, now, new
         {
             c.Number, Stage = firstStage.Name, c.Request, c.RequestedServices, c.ReportedProblems, c.RequestTypes,
-            c.OdometerKm, c.ParentCaseId, ChecklistSource = useMotorcycleChecklist ? ChecklistBindingSources.Motorcycle : ChecklistBindingSources.None,
+            c.OdometerKm, c.ParentCaseId,
+            ChecklistSource = useCarChecklist ? MotorTypes.Car
+                : useMotorcycleChecklist ? ChecklistBindingSources.Motorcycle
+                : ChecklistBindingSources.None,
             ChecklistRows = template.Count,
         });
         if (c.AssigneeId is not null) AddEvent(db, c, CaseEventTypes.Assigned, userId, now, new { To = await MemberName(db, c.AssigneeId.Value, ct) });

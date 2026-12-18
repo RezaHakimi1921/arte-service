@@ -119,6 +119,8 @@ public sealed class Tenant
     public bool RequireTransferReceipt { get; set; }
     /// <summary>Business setting: work (repairing) or buying parts may only start once a payment is recorded.</summary>
     public bool RequirePaymentBeforeWork { get; set; }
+    /// <summary>Business setting (doc 59 §8): show the car intake checklist for non-motorcycle vehicles. Off by default.</summary>
+    public bool CarChecklistEnabled { get; set; }
 
     // ── Shop contact shown at the bottom of the tracking page ──
     /// <summary>Tracking page: show the shop's phone number with a call button.</summary>

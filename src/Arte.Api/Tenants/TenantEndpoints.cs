@@ -25,7 +25,7 @@ public static class TenantEndpoints
         bool? CustomerSmsEnabled = null, bool? SmsOnOpened = null, bool? SmsOnReady = null, bool? SmsOnDelivered = null,
         bool? TrackShowStages = null, bool? TrackShowItems = null, bool? TrackShowAmounts = null, bool? PhotosVisibleByDefault = null,
         bool? SurveySendOn = null, int? SurveyDelayMinutes = null, int? SurveyAlertBelow = null, bool? RequireTransferReceipt = null,
-        bool? RequirePaymentBeforeWork = null, bool? TrackShowPhone = null, string? InstagramId = null, string? MapNeshanUrl = null,
+        bool? RequirePaymentBeforeWork = null, bool? CarChecklistEnabled = null, bool? TrackShowPhone = null, string? InstagramId = null, string? MapNeshanUrl = null,
         string? MapGoogleUrl = null, string? MapWazeUrl = null, string? MapBaladUrl = null, string? WebsiteUrl = null, bool? SmsOnWaitingPart = null, bool? SmsToMasterOnFinished = null,
         string[]? OfferedServiceKeys = null, string? PrimaryIntake = null);
 
@@ -118,6 +118,7 @@ public static class TenantEndpoints
                                    join o in db.Organizations on t.OrganizationId equals o.Id
                                    select o.Name).FirstOrDefaultAsync(ct),
                     tenant.RequireAssigneeOnIntake,
+                    tenant.CarChecklistEnabled,
                     tenant.PrimaryIntake,
                     tenant.BusinessType,
                     tenant.OtherActivityText,
@@ -154,7 +155,8 @@ public static class TenantEndpoints
                 AllowedDomainKeys = BusinessTypes.DomainKeysFor(t.BusinessType),
                 t.CustomerSmsEnabled, t.SmsOnOpened, t.SmsOnReady, t.SmsOnDelivered,
                 t.TrackShowStages, t.TrackShowItems, t.TrackShowAmounts, t.PhotosVisibleByDefault,
-                t.SurveyEnabled, t.SurveySendOn, t.SurveyDelayMinutes, t.SurveyAlertBelow, t.RequireTransferReceipt, t.RequirePaymentBeforeWork, t.TrackShowPhone, t.InstagramId, t.MapNeshanUrl, t.MapGoogleUrl, t.MapWazeUrl, t.MapBaladUrl, t.WebsiteUrl, t.SmsOnWaitingPart, t.SmsToMasterOnFinished, HasLogo = t.LogoPath != null,
+                t.SurveyEnabled, t.SurveySendOn, t.SurveyDelayMinutes, t.SurveyAlertBelow, t.RequireTransferReceipt, t.RequirePaymentBeforeWork,
+                t.CarChecklistEnabled, t.TrackShowPhone, t.InstagramId, t.MapNeshanUrl, t.MapGoogleUrl, t.MapWazeUrl, t.MapBaladUrl, t.WebsiteUrl, t.SmsOnWaitingPart, t.SmsToMasterOnFinished, HasLogo = t.LogoPath != null,
             });
         }).RequirePermission(Permissions.SettingsManage);
 
@@ -283,6 +285,12 @@ public static class TenantEndpoints
             if (req.SurveyAlertBelow is { } sab) t.SurveyAlertBelow = sab;
             if (req.RequireTransferReceipt is { } rr) t.RequireTransferReceipt = rr;
             if (req.RequirePaymentBeforeWork is { } rpw) t.RequirePaymentBeforeWork = rpw;
+            if (req.CarChecklistEnabled is { } cce)
+            {
+                t.CarChecklistEnabled = cce;
+                if (cce)
+                    await Arte.Api.Workshop.WorkshopEndpoints.EnsureTemplateDefaultsAsync(db, Arte.Core.Workshop.MotorTypes.Car, clock.UtcNow, ct);
+            }
             if (req.TrackShowPhone is { } tsp) t.TrackShowPhone = tsp;
             if (req.InstagramId is not null) t.InstagramId = string.IsNullOrWhiteSpace(req.InstagramId) ? null : req.InstagramId.Trim().TrimStart('@');
             if (req.MapNeshanUrl is not null) t.MapNeshanUrl = string.IsNullOrWhiteSpace(req.MapNeshanUrl) ? null : req.MapNeshanUrl.Trim();
@@ -306,7 +314,8 @@ public static class TenantEndpoints
                 Notice = experimentalRemoved ? "خدمات حوزه‌های آزمایشی از فهرست حذف شدند." : null,
                 t.CustomerSmsEnabled, t.SmsOnOpened, t.SmsOnReady, t.SmsOnDelivered,
                 t.TrackShowStages, t.TrackShowItems, t.TrackShowAmounts, t.PhotosVisibleByDefault,
-                    t.SurveyEnabled, t.SurveySendOn, t.SurveyDelayMinutes, t.SurveyAlertBelow, t.RequireTransferReceipt, t.RequirePaymentBeforeWork, t.TrackShowPhone, t.InstagramId, t.MapNeshanUrl, t.MapGoogleUrl, t.MapWazeUrl, t.MapBaladUrl, t.WebsiteUrl, t.SmsOnWaitingPart, t.SmsToMasterOnFinished,
+                    t.SurveyEnabled, t.SurveySendOn, t.SurveyDelayMinutes, t.SurveyAlertBelow, t.RequireTransferReceipt, t.RequirePaymentBeforeWork,
+                    t.CarChecklistEnabled, t.TrackShowPhone, t.InstagramId, t.MapNeshanUrl, t.MapGoogleUrl, t.MapWazeUrl, t.MapBaladUrl, t.WebsiteUrl, t.SmsOnWaitingPart, t.SmsToMasterOnFinished,
             });
         }).RequirePermission(Permissions.SettingsManage);
 
