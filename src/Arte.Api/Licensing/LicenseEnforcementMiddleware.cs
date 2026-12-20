@@ -23,7 +23,7 @@ public sealed class LicenseEnforcementMiddleware(RequestDelegate next)
         "/api/v1/usage", // telemetry must not be blocked when the shop is locked (doc 55)
     ];
 
-    private static readonly string[] NewThings = ["/api/v1/cases", "/api/v1/customers", "/api/v1/staff"];
+    private static readonly string[] NewThings = ["/api/v1/cases", "/api/v1/cases/quick", "/api/v1/customers", "/api/v1/staff"];
 
     // Routing ignores case, so this check must too (otherwise /API/V1/CASES would slip past it).
     // Case media (attachments / damage photos) is gated inside the handlers by purpose — receipts stay open

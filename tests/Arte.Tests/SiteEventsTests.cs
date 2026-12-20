@@ -21,10 +21,28 @@ public sealed class SiteEventsTests(ArteApiFactory api)
         return client;
     }
 
+    private static async Task<HttpClient> WithTokenAsync(HttpClient c)
+    {
+        var t = (await c.GetFromJsonAsync<JsonElement>("/api/v1/public/events/token")).GetProperty("token").GetString()!;
+        c.DefaultRequestHeaders.Remove("X-Site-Token");
+        c.DefaultRequestHeaders.Add("X-Site-Token", t);
+        return c;
+    }
+
+    [Fact]
+    public async Task Public_events_without_or_with_forged_token_is_rejected()
+    {
+        var anon = api.CreateClient();
+        var body = new { events = new[] { new { name = "page_view", visitorId = Guid.NewGuid() } } };
+        Assert.Equal(HttpStatusCode.Forbidden, (await anon.PostAsJsonAsync("/api/v1/public/events", body)).StatusCode);
+        anon.DefaultRequestHeaders.Add("X-Site-Token", "forged");
+        Assert.Equal(HttpStatusCode.Forbidden, (await anon.PostAsJsonAsync("/api/v1/public/events", body)).StatusCode);
+    }
+
     [Fact]
     public async Task Public_events_accepts_allowed_names_and_skips_unknown()
     {
-        var anon = api.CreateClient();
+        var anon = await WithTokenAsync(api.CreateClient());
         var vid = Guid.NewGuid();
         var res = await anon.PostAsJsonAsync("/api/v1/public/events", new
         {
@@ -44,7 +62,7 @@ public sealed class SiteEventsTests(ArteApiFactory api)
     [Fact]
     public async Task Public_events_rejects_oversized_batch()
     {
-        var anon = api.CreateClient();
+        var anon = await WithTokenAsync(api.CreateClient());
         var vid = Guid.NewGuid();
         var tooMany = Enumerable.Range(0, 21).Select(_ => new { name = "page_view", visitorId = vid }).ToArray();
         var res = await anon.PostAsJsonAsync("/api/v1/public/events", new { events = tooMany });
@@ -54,7 +72,7 @@ public sealed class SiteEventsTests(ArteApiFactory api)
     [Fact]
     public async Task Admin_summary_shows_funnel_and_shop_is_forbidden()
     {
-        var anon = api.CreateClient();
+        var anon = await WithTokenAsync(api.CreateClient());
         var vid = Guid.NewGuid();
         Assert.Equal(HttpStatusCode.Accepted, (await anon.PostAsJsonAsync("/api/v1/public/events", new
         {

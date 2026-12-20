@@ -227,8 +227,8 @@ public static class LicenseService
         if (!live.Exists(l => l.GrantAllCurrentAndFutureFeatures))
             return UnionFeatures(live);
         var active = await db.LicenseProducts.AsNoTracking().Where(p => p.IsActive).Select(p => p.Code).ToListAsync(ct);
-        if (active.Count == 0) return UnionFeatures(live);
-        return active.Distinct(StringComparer.Ordinal).OrderBy(c => c, StringComparer.Ordinal).ToArray();
+        // Never drop what the licences already hold (e.g. core) if the catalog is missing a row (doc 65 bug 5).
+        return active.Concat(UnionFeatures(live)).Distinct(StringComparer.Ordinal).OrderBy(c => c, StringComparer.Ordinal).ToArray();
     }
 
     static string[] UnionFeatures(IEnumerable<License> rows) =>

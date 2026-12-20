@@ -77,7 +77,7 @@ public static class SmsTemplates
 
     /// <summary>Welcome to the new shop owner (doc 62 §3.3). Editable via PlatformSmsText.</summary>
     public const string SignupWelcomeDefault =
-        "آرته سرویس\n{{CustomerName}} عزیز، به آرته خوش آمدید.\nورود: service.artepersia.com";
+        "آرته سرویس\n{{CustomerName}} عزیز، ثبت‌نام شما در آرته سرویس انجام شد.\nservice.artepersia.com";
 
     /// <summary>Digest multi-signup line goes in CustomerName; shop token unused.</summary>
     public const string SignupDigestSummaryDefault = "آرته سرویس\n{{CustomerName}}";

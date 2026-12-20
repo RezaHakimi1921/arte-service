@@ -124,6 +124,19 @@ public sealed class VideoTranscodeJob(
         } while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
+    /// <summary>Owner decision (doc 65): after the final failure the raw clip is removed so it cannot leak storage.</summary>
+    private void DeleteRaw(string input, string rootSep, Guid id)
+    {
+        try
+        {
+            if (input.StartsWith(rootSep, StringComparison.Ordinal) && File.Exists(input)) File.Delete(input);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not delete failed incoming file for {Id}", id);
+        }
+    }
+
     public async Task<int> RunOnceAsync(CancellationToken ct, DateTimeOffset? at = null)
     {
         var now = at ?? clock.UtcNow;
@@ -187,12 +200,13 @@ public sealed class VideoTranscodeJob(
             var result = await transcoder.TranscodeAsync(new VideoTranscodeRequest(input, output), ct);
             if (!result.Ok || !File.Exists(output))
             {
-                a.ProcessingStatus = a.ProcessingAttempts >= MaxAttempts
-                    ? MediaProcessingStatus.Failed
-                    : MediaProcessingStatus.Processing;
+                // Always Failed: the query above retries Failed rows after a 2-minute backoff until MaxAttempts.
+                // (Setting Processing here made every retry immediate, so 5 attempts ended within seconds.)
+                a.ProcessingStatus = MediaProcessingStatus.Failed;
                 a.ProcessingUpdatedAt = clock.UtcNow;
                 await db.SaveChangesAsync(ct);
                 logger.LogWarning("Transcode failed for {Id}: {Err}", a.Id, result.Error);
+                if (a.ProcessingAttempts >= MaxAttempts) DeleteRaw(input, rootSep, a.Id);
                 return 1;
             }
 

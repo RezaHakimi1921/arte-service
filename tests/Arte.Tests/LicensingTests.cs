@@ -146,6 +146,12 @@ public sealed class LicensingTests(ArteApiFactory api)
         Assert.Contains("license_expired", await blocked.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.PaymentRequired, (await owner.PostAsJsonAsync("/API/V1/Cases/", new { mobile = ArteApiFactory.NewMobile(), request = "x" })).StatusCode);
         Assert.Equal(HttpStatusCode.PaymentRequired, (await owner.PostAsJsonAsync("/api/v1/staff", new { mobile = ArteApiFactory.NewMobile(), role = "technician" })).StatusCode);
+        // Doc 65 bug 1: quick intake is a way to open a case, so the licence lock must apply to it too.
+        Assert.Equal(HttpStatusCode.PaymentRequired, (await owner.PostAsJsonAsync("/api/v1/cases/quick", new
+        {
+            mobile = ArteApiFactory.NewMobile(), customerName = "ت", newAsset = new { title = "پژو ۲۰۶", kind = "car" },
+            serviceKeys = new[] { "oil.engine" }, deliver = false,
+        })).StatusCode);
 
         // Existing work goes on: reading, items, payments.
         Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync("/api/v1/cases")).StatusCode);

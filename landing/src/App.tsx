@@ -309,8 +309,8 @@ function App() {
           <div className="festival-bar">
             <div className="container">
               <p>{faNum(live.capacity)} نفر اول: {faNum(live.freeMonths)} ماه رایگان + {faNum(live.discountPercent)}٪ تخفیف · {faNum(live.remaining)} جای باقی‌مانده</p>
-              <a className="festival-bar-long" {...cta(signupUrl(), "festival_bar")}>ثبت‌نام در جشنواره</a>
-              <a className="festival-bar-short" {...cta(signupUrl(), "festival_bar")}>ثبت‌نام</a>
+              <a className="festival-bar-long" href="#festival">شرایط جشنواره</a>
+              <a className="festival-bar-short" href="#festival">جزئیات</a>
             </div>
           </div>
         )}
@@ -324,7 +324,7 @@ function App() {
           </nav>
           <div className="header-actions">
             <a className="login-link" href={SERVICE}>ورود</a>
-            <a className="button button-small" {...cta(signupUrl(), "nav")}>{live ? "ثبت‌نام در جشنواره" : festival.phase === "loading" ? "ثبت‌نام" : "ثبت‌نام رایگان"}</a>
+            <a className="button button-small" {...cta(signupUrl(), "nav")}>{festival.phase === "ended" ? "ثبت‌نام رایگان" : "ثبت‌نام"}</a>
             <button className="menu-button" onClick={() => setMenuOpen((value) => !value)} aria-expanded={menuOpen} aria-label="باز کردن منو"><Icon name={menuOpen ? "chevron" : "menu"} /></button>
           </div>
         </div>
