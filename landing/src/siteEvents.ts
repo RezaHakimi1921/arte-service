@@ -50,13 +50,28 @@ export function track(name: string, placement?: string) {
   flushTimer = setTimeout(() => { flushTimer = null; void flush(); }, 800);
 }
 
+let siteToken: { value: string; at: number } | null = null;
+async function getToken(): Promise<string | null> {
+  if (siteToken && Date.now() - siteToken.at < 20 * 60_000) return siteToken.value;
+  try {
+    const r = await fetch(`${API}/api/v1/public/events/token`);
+    if (!r.ok) return null;
+    const j = (await r.json()) as { token?: string };
+    if (!j.token) return null;
+    siteToken = { value: j.token, at: Date.now() };
+    return j.token;
+  } catch { return null; }
+}
+
 async function flush() {
   if (queue.length === 0) return;
   const events = queue.splice(0, 20);
+  const token = await getToken();
+  if (!token) return; // no token, no event: analytics must never break the app
   try {
     await fetch(`${API}/api/v1/public/events`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Site-Token": token },
       body: JSON.stringify({ events }),
       keepalive: true,
       mode: "cors",

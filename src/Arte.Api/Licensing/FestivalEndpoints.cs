@@ -44,16 +44,27 @@ public static partial class FestivalEndpoints
 
     private static async Task<IResult> PatchAsync(FestivalInput req, ArteDbContext db, IClock clock, Audit audit, RequestUser me, CancellationToken ct)
     {
+        // Partial update (doc 65 bug 4): a field that is not sent keeps its stored value.
+        var now = clock.UtcNow;
+        var settings = await FestivalService.EnsureAsync(db, now, ct);
         var errors = new Dictionary<string, string[]>();
-        if (req.Capacity is null or < 1 or > 100_000) errors["capacity"] = ["ظرفیت باید بین ۱ و ۱۰۰۰۰۰ باشد."];
-        if (req.FreeMonths is null or < 1 or > 60) errors["freeMonths"] = ["ماه‌های رایگان باید بین ۱ و ۶۰ باشد."];
-        if (req.DiscountPercent is null or < 0 or > 100) errors["discountPercent"] = ["درصد تخفیف باید بین ۰ و ۱۰۰ باشد."];
-        var unlimited = req.DiscountUnlimited == true;
-        int? months = unlimited ? null : req.DiscountMonths;
-        if (!unlimited && months is null or < 1 or > 120) errors["discountMonths"] = ["مدت تخفیف باید بین ۱ و ۱۲۰ ماه باشد، یا نامحدود."];
-        string[] excluded = [];
-        if (req.ExcludedProductCodes is { Length: > 0 })
+        var capacity = req.Capacity ?? settings.Capacity;
+        var freeMonths = req.FreeMonths ?? settings.FreeMonths;
+        var percent = req.DiscountPercent ?? settings.DiscountPercent;
+        if (capacity is < 1 or > 100_000) errors["capacity"] = ["ظرفیت باید بین ۱ و ۱۰۰۰۰۰ باشد."];
+        if (freeMonths is < 1 or > 60) errors["freeMonths"] = ["ماه‌های رایگان باید بین ۱ و ۶۰ باشد."];
+        if (percent is < 0 or > 100) errors["discountPercent"] = ["درصد تخفیف باید بین ۰ و ۱۰۰ باشد."];
+        int? months;
+        if (req.DiscountUnlimited == true) months = null;
+        else if (req.DiscountMonths is not null) months = req.DiscountMonths;
+        else months = settings.DiscountMonths;
+        var unlimited = months is null;
+        if (!unlimited && months is < 1 or > 120) errors["discountMonths"] = ["مدت تخفیف باید بین ۱ و ۱۲۰ ماه باشد، یا نامحدود."];
+        if (req.DiscountUnlimited == false && months is null) errors["discountMonths"] = ["مدت تخفیف باید بین ۱ و ۱۲۰ ماه باشد، یا نامحدود."];
+        string[] excluded = settings.ExcludedProductCodes ?? [];
+        if (req.ExcludedProductCodes is not null)
         {
+            excluded = [];
             if (req.ExcludedProductCodes.Length > 30) errors["excludedProductCodes"] = ["حداکثر ۳۰ کد محصول."];
             else
             {
@@ -71,18 +82,16 @@ public static partial class FestivalEndpoints
                 excluded = list.ToArray();
             }
         }
-        var title = Clip(req.CardTitle, 120);
-        var body = Clip(req.CardBody, 400);
+        var title = req.CardTitle is null ? settings.CardTitle : Clip(req.CardTitle, 120);
+        var body = req.CardBody is null ? settings.CardBody : Clip(req.CardBody, 400);
         if (req.CardTitle is not null && req.CardTitle.Trim().Length > 120) errors["cardTitle"] = ["عنوان کارت حداکثر ۱۲۰ حرف."];
         if (req.CardBody is not null && req.CardBody.Trim().Length > 400) errors["cardBody"] = ["متن کارت حداکثر ۴۰۰ حرف."];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
 
-        var now = clock.UtcNow;
-        var settings = await FestivalService.EnsureAsync(db, now, ct);
-        settings.Enabled = req.Enabled == true;
-        settings.Capacity = req.Capacity!.Value;
-        settings.FreeMonths = req.FreeMonths!.Value;
-        settings.DiscountPercent = req.DiscountPercent!.Value;
+        settings.Enabled = req.Enabled ?? settings.Enabled;
+        settings.Capacity = capacity;
+        settings.FreeMonths = freeMonths;
+        settings.DiscountPercent = percent;
         settings.DiscountMonths = months;
         settings.ExcludedProductCodes = excluded;
         settings.CardTitle = title;

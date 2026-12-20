@@ -2,6 +2,7 @@ using System.Data;
 using System.Text.Json;
 using Arte.Api.Security;
 using Arte.Core.Data;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using NpgsqlTypes;
@@ -25,6 +26,12 @@ public static class SiteEventsEndpoints
 
     public static void MapSiteEvents(this IEndpointRouteBuilder app)
     {
+        // A short-lived signed token keeps scripts that never opened the site from posting fake events (doc 65 bug 9).
+        app.MapGet("/api/v1/public/events/token", TokenAsync)
+            .AllowAnonymous()
+            .RequireRateLimiting("session")
+            .RequireCors("landing");
+
         app.MapPost("/api/v1/public/events", PostAsync)
             .AllowAnonymous()
             .RequireRateLimiting("session")
@@ -35,13 +42,38 @@ public static class SiteEventsEndpoints
             .RequireRateLimiting("session");
     }
 
-    private static async Task<IResult> PostAsync(HttpRequest request, ArteDbContext db, CancellationToken ct)
+    private const int MaxBodyBytes = 8_192;
+    private static readonly TimeSpan TokenLife = TimeSpan.FromMinutes(30);
+    private static long _partitionHour;
+
+    private static IResult TokenAsync(IDataProtectionProvider dp)
     {
-        if (request.ContentLength is > 8_192)
+        var token = dp.CreateProtector("site-events.v1").ToTimeLimitedDataProtector().Protect("ok", TokenLife);
+        return Results.Ok(new { token });
+    }
+
+    private static async Task<IResult> PostAsync(HttpRequest request, ArteDbContext db, IDataProtectionProvider dp, CancellationToken ct)
+    {
+        var token = request.Headers["X-Site-Token"].ToString();
+        try { _ = dp.CreateProtector("site-events.v1").ToTimeLimitedDataProtector().Unprotect(token); }
+        catch { return Results.Problem(statusCode: 403, title: "نشان نامعتبر یا منقضی."); }
+
+        if (request.ContentLength is > MaxBodyBytes)
             return Results.Problem(statusCode: 413, title: "بدنه خیلی بزرگ است.");
 
+        // Chunked bodies have no ContentLength: read at most MaxBodyBytes + 1 ourselves.
+        using var ms = new MemoryStream();
+        var buf = new byte[2048];
+        int n;
+        while ((n = await request.Body.ReadAsync(buf, ct)) > 0)
+        {
+            ms.Write(buf, 0, n);
+            if (ms.Length > MaxBodyBytes) return Results.Problem(statusCode: 413, title: "بدنه خیلی بزرگ است.");
+        }
+        ms.Position = 0;
+
         SiteEventsBatch? body;
-        try { body = await JsonSerializer.DeserializeAsync<SiteEventsBatch>(request.Body, JsonSerializerOptions.Web, ct); }
+        try { body = await JsonSerializer.DeserializeAsync<SiteEventsBatch>(ms, JsonSerializerOptions.Web, ct); }
         catch { return Results.ValidationProblem(new Dictionary<string, string[]> { ["body"] = ["JSON نامعتبر."] }); }
 
         var events = body?.Events;
@@ -53,9 +85,13 @@ public static class SiteEventsEndpoints
         await using var conn = (NpgsqlConnection)db.Database.GetDbConnection();
         if (conn.State != ConnectionState.Open) await conn.OpenAsync(ct);
 
-        await using (var ensure = new NpgsqlCommand(
-            "SELECT usage.ensure_site_month_partition((date_trunc('month', now() AT TIME ZONE 'UTC'))::date)", conn))
+        var hour = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 3600;
+        if (Interlocked.Exchange(ref _partitionHour, hour) != hour)
+        {
+            await using var ensure = new NpgsqlCommand(
+                "SELECT usage.ensure_site_month_partition((date_trunc('month', now() AT TIME ZONE 'UTC'))::date)", conn);
             await ensure.ExecuteNonQueryAsync(ct);
+        }
 
         var inserted = 0;
         foreach (var e in events)

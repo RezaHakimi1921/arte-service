@@ -85,6 +85,35 @@ public sealed class FestivalTests(ArteApiFactory api)
     }
 
     [Fact]
+    public async Task Patch_is_partial_and_keeps_fields_that_are_not_sent()
+    {
+        var admin = await AdminAsync();
+        try
+        {
+            await EnableAsync(admin, capacity: 77, percent: 30, discountMonths: 9);
+            // Only the switch: everything else must stay as stored (doc 65 bug 4).
+            var off = await admin.PatchAsJsonAsync("/api/v1/admin/festival", new { enabled = false });
+            Assert.True(off.IsSuccessStatusCode, await off.Content.ReadAsStringAsync());
+            var after = (await off.Content.ReadFromJsonAsync<JsonElement>())!;
+            Assert.False(after.GetProperty("enabled").GetBoolean());
+            Assert.Equal(77, after.GetProperty("capacity").GetInt32());
+            Assert.Equal(30, after.GetProperty("discountPercent").GetInt32());
+            Assert.Equal(9, after.GetProperty("discountMonths").GetInt32());
+
+            // Leaving `enabled` out must not switch it off.
+            var on = await admin.PatchAsJsonAsync("/api/v1/admin/festival", new { enabled = true });
+            Assert.True((await on.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("enabled").GetBoolean());
+            var capOnly = await admin.PatchAsJsonAsync("/api/v1/admin/festival", new { capacity = 80 });
+            var kept = (await capOnly.Content.ReadFromJsonAsync<JsonElement>())!;
+            Assert.True(kept.GetProperty("enabled").GetBoolean());
+            Assert.Equal(80, kept.GetProperty("capacity").GetInt32());
+
+            Assert.Equal(HttpStatusCode.BadRequest, (await admin.PatchAsJsonAsync("/api/v1/admin/festival", new { capacity = 0 })).StatusCode);
+        }
+        finally { await DisableAsync(admin); }
+    }
+
+    [Fact]
     public async Task Public_festival_is_anonymous_and_off_by_default()
     {
         var anon = api.CreateClient();

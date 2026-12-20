@@ -147,7 +147,7 @@ public static class LicenseOrderEndpoints
         var festivalPercent = festival.Percent;
         var festivalCut = festival.FestivalDiscountRials;
         final = festival.FinalPriceRials;
-        if (kind != LicenseOrderKinds.Purchase && final < 1)
+        if (kind != LicenseOrderKinds.Purchase && preFestival < 1)
             return Results.Problem(statusCode: 400, title: "مبلغ افزونه محاسبه نشد.");
 
         await using var buffer = new MemoryStream();
