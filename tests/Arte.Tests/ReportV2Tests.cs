@@ -53,7 +53,7 @@ public sealed class ReportV2Tests(ArteApiFactory api)
     }
 
     [Fact]
-    public async Task Routes_need_reports_view_hide_profit_from_supervisor_and_other_tenant_is_empty()
+    public async Task Routes_need_reports_view_show_profit_to_supervisor_with_reports_and_other_tenant_is_empty()
     {
         var (owner, _) = await api.NewBusinessAsync();
         var techMobile = ArteApiFactory.NewMobile();
@@ -73,12 +73,13 @@ public sealed class ReportV2Tests(ArteApiFactory api)
 
         Assert.Equal(HttpStatusCode.BadRequest, (await owner.GetAsync($"/api/v1/reports/overview?{Q(to, from)}")).StatusCode);
 
+        // Doc 66 §5: a senior mechanic who has report access sees profit and purchase cost.
         var supProfit = await Json(await supervisor.GetAsync($"/api/v1/reports/profit?{Q(from, to)}"));
-        Assert.Equal(JsonValueKind.Null, supProfit.GetProperty("approximateProfitRials").ValueKind);
-        Assert.Equal(JsonValueKind.Null, supProfit.GetProperty("partsCostRials").ValueKind);
+        Assert.Equal(JsonValueKind.Number, supProfit.GetProperty("approximateProfitRials").ValueKind);
+        Assert.Equal(JsonValueKind.Number, supProfit.GetProperty("partsCostRials").ValueKind);
         Assert.Equal(JsonValueKind.Number, supProfit.GetProperty("staffPayRials").ValueKind);
         var supOverview = await Json(await supervisor.GetAsync($"/api/v1/reports/overview?{Q(from, to)}"));
-        Assert.Equal(JsonValueKind.Null, supOverview.GetProperty("profit").ValueKind);
+        Assert.Equal(JsonValueKind.Object, supOverview.GetProperty("profit").ValueKind);
 
         var otherOverview = await Json(await other.GetAsync($"/api/v1/reports/overview?{Q(from, to)}"));
         Assert.Equal(0, otherOverview.GetProperty("work").GetProperty("deliveredCount").GetInt32());
