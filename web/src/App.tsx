@@ -474,7 +474,7 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
   else if (tab === "settings") {
     const back = () => setMorePage(null);
     if (morePage === "receivables") page = <ReceivablesView onBack={() => setMorePage("reports")} onOpenCase={(id) => { setTab("cases"); setCaseId(id); }} />;
-    else if (morePage === "catalog") page = <CatalogView onBack={back} canSeeCost={me.business!.role === "owner" || (me.business!.role === "supervisor" && can("reports.view"))} />;
+    else if (morePage === "catalog") page = <CatalogView onBack={back} canSeeCost={me.business!.role === "owner" || (me.business!.role === "supervisor" && can("reports.profit"))} />;
     else if (morePage === "account") page = <AccountPage onBack={back} />;
     else if (morePage === "business") page = <BusinessPage onBack={back} onSaved={onSettingsChanged} />;
     else if (morePage === "businessType") page = <BusinessTypePage onBack={back} onSaved={onSettingsChanged} />;

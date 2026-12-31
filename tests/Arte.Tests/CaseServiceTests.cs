@@ -745,6 +745,10 @@ public sealed class CaseServiceTests(ArteApiFactory api)
 
         var mobile = ArteApiFactory.NewMobile();
         (await owner.PostAsJsonAsync("/api/v1/staff", new { mobile, role = "apprentice", displayName = "کارآموز" })).EnsureSuccessStatusCode();
+        // view_all is no longer a default for an apprentice; grant it to test what it does not unlock.
+        var staff = await Json(await owner.GetAsync("/api/v1/staff"));
+        var appId = staff.EnumerateArray().Single(x => x.GetProperty("mobile").GetString() == mobile).GetProperty("id").GetGuid();
+        (await owner.PatchAsJsonAsync($"/api/v1/staff/{appId}", new { permissions = new[] { "cases.view_all", "cases.work" } })).EnsureSuccessStatusCode();
         var (apprentice, _) = await api.LoginAsync(mobile);
         await ArteApiFactory.SelectAsync(apprentice, tenantId);
         var view = await Json(await apprentice.GetAsync($"/api/v1/cases/{caseId}"));

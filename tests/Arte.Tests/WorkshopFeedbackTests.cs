@@ -112,7 +112,7 @@ public sealed class WorkshopFeedbackTests(ArteApiFactory api)
 
         var own = await Json(await apprentice.GetAsync($"/api/v1/cases/{served}"));
         Assert.DoesNotContain("agreedPriceRials\":1", own.GetRawText());
-        Assert.False(own.GetProperty("services").EnumerateArray().Single(s => s.GetProperty("id").GetGuid() == oil).GetProperty("canSeePrice").GetBoolean());
+        Assert.False(own.GetProperty("services").EnumerateArray().Single(s => s.GetProperty("id").GetGuid() == oil).GetProperty("access").GetProperty("canSeePrice").GetBoolean());
         // Works on his own service only.
         Assert.True((await apprentice.PostAsJsonAsync($"/api/v1/cases/{served}/services/{oil}/status", new { status = "in_progress" })).IsSuccessStatusCode);
         Assert.False((await apprentice.PostAsJsonAsync($"/api/v1/cases/{served}/services/{ServiceId(detail, "ترمز")}/status", new { status = "in_progress" })).IsSuccessStatusCode);
@@ -187,6 +187,9 @@ public sealed class WorkshopFeedbackTests(ArteApiFactory api)
 
         var from = Uri.EscapeDataString(DateTimeOffset.UtcNow.AddDays(-2).ToString("O"));
         var to = Uri.EscapeDataString(DateTimeOffset.UtcNow.AddDays(2).ToString("O"));
+        // Report access alone shows no purchase price or profit; the owner grants that separately.
+        Assert.Equal(HttpStatusCode.Forbidden, (await senior.GetAsync($"/api/v1/reports/deposits?from={from}&to={to}")).StatusCode);
+        (await owner.PatchAsJsonAsync($"/api/v1/staff/{seniorId}", new { permissions = new[] { "cases.create", "cases.view_all", "cases.work", "reports.view", "reports.profit" } })).EnsureSuccessStatusCode();
         var profit = await Json(await senior.GetAsync($"/api/v1/reports/profit?from={from}&to={to}"));
         Assert.Equal(JsonValueKind.Number, profit.GetProperty("approximateProfitRials").ValueKind);
         var deposits = await Json(await senior.GetAsync($"/api/v1/reports/deposits?from={from}&to={to}"));

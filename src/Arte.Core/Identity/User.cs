@@ -63,7 +63,7 @@ public sealed class Membership : ITenantOwned
     public bool IsApprentice => Role == Roles.Apprentice;
 
     /// <summary>Purchase price and profit: the owner, and a senior mechanic who has report access (doc 66 §5).</summary>
-    public bool SeesCost => Role == Roles.Owner || (Role == Roles.Supervisor && Permissions.Contains(Identity.Permissions.ReportsView));
+    public bool SeesCost => Role == Roles.Owner || (Role == Roles.Supervisor && Permissions.Contains(Identity.Permissions.ReportsProfit));
 
     public bool Has(string permission) =>
         Role == Roles.Owner || Permissions.Contains(permission)

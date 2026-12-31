@@ -1152,7 +1152,7 @@ type StaffRow = {
   fixedMonthlyRials: number | null; commissionType: string; commissionPercent: number | null;
   commissionFixedRials: number | null; commissionBase: string; surveyNotify: boolean;
   employmentStartedOn: string; employmentEndedOn: string | null;
-  mentorId: string | null;
+  mentorId: string | null; permissions: string[];
 };
 
 const COMMISSION_BASES: { value: string; label: string; hint: string }[] = [
@@ -1176,6 +1176,7 @@ function StaffSheet({ row, seniors, surveyEnabled, offeredServiceKeys, onClose, 
   const [role, setRole] = useState("technician");
   const [salary, setSalary] = useState("");
   const [mentorId, setMentorId] = useState("");
+  const [seesProfit, setSeesProfit] = useState(false);
   const [employedFrom, setEmployedFrom] = useState("");
   const [employedUntil, setEmployedUntil] = useState("");
   const [type, setType] = useState("none");
@@ -1210,6 +1211,7 @@ function StaffSheet({ row, seniors, surveyEnabled, offeredServiceKeys, onClose, 
     setName(row.displayName ?? "");
     setRole(row.role);
     setMentorId(row.mentorId ?? "");
+    setSeesProfit(row.permissions.includes("reports.profit"));
     setSalary(tomanDigits(row.fixedMonthlyRials));
     setEmployedFrom(row.employmentStartedOn?.slice(0, 10) ?? "");
     setEmployedUntil(row.employmentEndedOn?.slice(0, 10) ?? "");
@@ -1249,6 +1251,11 @@ function StaffSheet({ row, seniors, surveyEnabled, offeredServiceKeys, onClose, 
       if (surveyEnabled) body.surveyNotify = surveyNotify;
       if (type === "percent") body.commissionPercent = pct;
       if (row.role !== "owner") body.role = role;
+      if (row.role !== "owner" && role === "supervisor") {
+        // Keep what he already has; a change of role starts from that role's defaults.
+        const base = row.role === "supervisor" ? row.permissions : SUPERVISOR_DEFAULTS;
+        body.permissions = [...base.filter((p) => p !== "reports.profit"), ...(seesProfit ? ["reports.profit"] : [])];
+      }
       if (role === "apprentice") {
         if (mentorId) body.mentorId = mentorId;
         else body.clearMentor = true;
@@ -1314,6 +1321,12 @@ function StaffSheet({ row, seniors, surveyEnabled, offeredServiceKeys, onClose, 
                 <option value="apprentice">کارآموز: کارهای سپرده‌شده + دیدن پرونده‌های ارشدش</option>
               </select>
             </Field>
+          )}
+          {row.role !== "owner" && role === "supervisor" && (
+            <label className="check">
+              <input type="checkbox" checked={seesProfit} onChange={(e) => setSeesProfit(e.target.checked)} />
+              <span>قیمت خرید، سود و بیعانه‌ها را ببیند</span>
+            </label>
           )}
           {row.role !== "owner" && role === "apprentice" && <MentorField value={mentorId} seniors={seniors} onChange={setMentorId} />}
           <Field label="حقوق ثابت ماهانه (اختیاری)"><NumberInput value={salary} onChange={setSalary} max={11} suffix="تومان" /></Field>
@@ -1500,6 +1513,8 @@ function StaffSheet({ row, seniors, surveyEnabled, offeredServiceKeys, onClose, 
     </BottomSheet>
   );
 }
+
+const SUPERVISOR_DEFAULTS = ["cases.create", "cases.assign", "cases.view_all", "cases.work", "cases.intake", "reports.view"];
 
 /** An apprentice sees his senior's cases, read-only. */
 function MentorField({ value, seniors, onChange }: { value: string; seniors: StaffRow[]; onChange: (v: string) => void }) {

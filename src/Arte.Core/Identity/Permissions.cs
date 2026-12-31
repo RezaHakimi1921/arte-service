@@ -10,13 +10,15 @@ public static class Permissions
     public const string CasesIntake = "cases.intake";
     public const string PaymentsRecord = "payments.record";
     public const string ReportsView = "reports.view";
+    /// <summary>Purchase prices and profit for a senior mechanic. Never a default: the owner grants it.</summary>
+    public const string ReportsProfit = "reports.profit";
     public const string StaffManage = "staff.manage";
     public const string SettingsManage = "settings.manage";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>
     {
         CasesCreate, CasesAssign, CasesViewAll, CasesWork, CasesIntake,
-        PaymentsRecord, ReportsView, StaffManage, SettingsManage,
+        PaymentsRecord, ReportsView, ReportsProfit, StaffManage, SettingsManage,
     };
 }
 
