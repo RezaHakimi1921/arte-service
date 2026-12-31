@@ -41,7 +41,7 @@ public static class CustomerEndpoints
         app.MapPut("/api/v1/settings/acquisition-sources", async (SourceList req, RequestUser me, ArteDbContext db, Audit audit, CancellationToken ct) =>
         {
             var items = (req.Items ?? []).Select(Clean).OfType<string>().Distinct().ToArray();
-            if (items.Length is 0 or > 20 || items.Any(i => i.Length > AcquisitionSources.MaxLength))
+            if (items.Length is 0 or > 20 || items.Any(i => i.Length > CustomerSourceOptions.MaxLength))
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["items"] = ["بین ۱ تا ۲۰ مورد، هر کدام حداکثر ۶۰ حرف."] });
             var t = await db.Tenants.SingleAsync(x => x.Id == me.RequiredMembership.TenantId, ct);
             t.CustomerSources = items;
@@ -315,7 +315,7 @@ public static class CustomerEndpoints
 
     private static async Task<string[]> SourcesAsync(ArteDbContext db, Guid tenantId, CancellationToken ct) =>
         await db.Tenants.AsNoTracking().Where(t => t.Id == tenantId).Select(t => t.CustomerSources).SingleAsync(ct)
-        is { Length: > 0 } own ? own : AcquisitionSources.Defaults;
+        is { Length: > 0 } own ? own : CustomerSourceOptions.Defaults;
 
     private static void SetSource(ArteDbContext db, Customer c, string source, Guid userId, DateTimeOffset now)
     {

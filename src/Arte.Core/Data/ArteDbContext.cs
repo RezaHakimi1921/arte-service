@@ -512,7 +512,7 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
             e.Property(x => x.Mobile).HasMaxLength(11);
             e.Property(x => x.FullName).HasMaxLength(120);
             e.Property(x => x.Notes).HasMaxLength(2000);
-            e.Property(x => x.AcquisitionSource).HasMaxLength(AcquisitionSources.MaxLength);
+            e.Property(x => x.AcquisitionSource).HasMaxLength(CustomerSourceOptions.MaxLength);
             e.HasIndex(x => new { x.TenantId, x.Mobile }).IsUnique().HasFilter("\"DeletedAt\" IS NULL");
             e.HasIndex(x => new { x.TenantId, x.CreatedAt });
             e.HasMany(x => x.Assets).WithOne().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
@@ -521,8 +521,8 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
 
         b.Entity<CustomerSourceChange>(e =>
         {
-            e.Property(x => x.From).HasMaxLength(AcquisitionSources.MaxLength);
-            e.Property(x => x.To).HasMaxLength(AcquisitionSources.MaxLength);
+            e.Property(x => x.From).HasMaxLength(CustomerSourceOptions.MaxLength);
+            e.Property(x => x.To).HasMaxLength(CustomerSourceOptions.MaxLength);
             e.HasIndex(x => new { x.TenantId, x.CustomerId, x.At });
         });
         b.Entity<StaffDocument>(e =>

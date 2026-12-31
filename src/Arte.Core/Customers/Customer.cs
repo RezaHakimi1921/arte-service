@@ -34,7 +34,7 @@ public sealed class CustomerSourceChange : ITenantOwned
     public DateTimeOffset At { get; set; }
 }
 
-public static class AcquisitionSources
+public static class CustomerSourceOptions
 {
     public const int MaxLength = 60;
     /// <summary>Used until the shop saves its own list.</summary>
