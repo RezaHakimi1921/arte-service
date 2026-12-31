@@ -1,3 +1,4 @@
+import { PersonDocs } from "./staffDocs";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, apiBlob, ApiError } from "./api";
 import { useFeedback } from "./feedback";
@@ -118,11 +119,11 @@ export function SettingsHome({ name, mobile, role, can, onOpen, onSignOut, openM
           {can("cases.create") && <Row icon="price" title="فهرست قیمت" sub="کالا، اجرت و خدمات" onClick={() => onOpen("catalog")} />}
         </Group>
       )}
-      {(can("staff.manage") || role === "owner" || role === "supervisor") && (
+      {(can("staff.manage") || role === "supervisor") && (
         <Group title="مدیریت" tour="staff">
           {can("staff.manage") && <Row icon="staff" title="کارکنان و دسترسی‌ها" onClick={() => onOpen("staff")} />}
-          {(role === "owner" || role === "supervisor") && (
-            <Row icon="staff" title="مدارک و سفته" sub={role === "owner" ? "مدارک کارکنان و تاریخچه‌ی سفته‌ها" : "مدارک کارآموزهای شما"} onClick={() => onOpen("staffDocs")} />
+          {role === "supervisor" && (
+            <Row icon="staff" title="مدارک کارآموزها" onClick={() => onOpen("staffDocs")} />
           )}
         </Group>
       )}
@@ -1168,7 +1169,8 @@ type WorkTypePayRow = {
 };
 
 /** Pay settings for one staff member: fixed monthly salary and/or a commission per delivered case. */
-function StaffSheet({ row, seniors, surveyEnabled, offeredServiceKeys, onClose, onSaved }: {
+function StaffSheet({ row, seniors, surveyEnabled, offeredServiceKeys, onClose, onSaved, onDocs }: {
+  onDocs?: (row: StaffRow) => void;
   row: StaffRow | null; seniors: StaffRow[]; surveyEnabled: boolean; offeredServiceKeys?: string[] | null; onClose: () => void; onSaved: () => void;
 }) {
   const { notify } = useFeedback();
@@ -1307,7 +1309,15 @@ function StaffSheet({ row, seniors, surveyEnabled, offeredServiceKeys, onClose, 
 
   return (
     <BottomSheet open={!!row} title={row ? `ویرایش ${row.displayName ?? row.mobile}` : "ویرایش همکار"} onClose={onClose}>
-      {row && (
+      {row && (<>
+        {onDocs && row.role !== "owner" && (
+          <div className="settings-list">
+            <button type="button" className="settings-row" onClick={() => onDocs(row)}>
+              <span className="settings-row-text"><span>مدارک و سفته</span></span>
+              <span className="muted" aria-hidden="true">‹</span>
+            </button>
+          </div>
+        )}
         <form onSubmit={save} noValidate>
           <Field label="نام در این شعبه"><input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} /></Field>
           <Field label="شماره تماس (قابل ویرایش نیست)">
@@ -1509,7 +1519,7 @@ function StaffSheet({ row, seniors, surveyEnabled, offeredServiceKeys, onClose, 
             </button>
           )}
         </form>
-      )}
+      </>)}
     </BottomSheet>
   );
 }
@@ -1540,7 +1550,7 @@ function payText(s: StaffRow) {
   return parts.join(" · ");
 }
 
-export function StaffPage({ onBack, surveyEnabled = false, offeredServiceKeys = null }: { onBack: () => void; surveyEnabled?: boolean; offeredServiceKeys?: string[] | null }) {
+export function StaffPage({ onBack, canEditDocs = false, surveyEnabled = false, offeredServiceKeys = null }: { onBack: () => void; canEditDocs?: boolean; surveyEnabled?: boolean; offeredServiceKeys?: string[] | null }) {
   const { notify } = useFeedback();
   const [rows, setRows] = useState<StaffRow[] | null>(null);
   const [mobile, setMobile] = useState("");
@@ -1553,6 +1563,8 @@ export function StaffPage({ onBack, surveyEnabled = false, offeredServiceKeys = 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<StaffRow | null>(null);
+  const [docsOf, setDocsOf] = useState<StaffRow | null>(null);
+  const [adding, setAdding] = useState(false);
 
   const load = useCallback(async () => setRows(await api<StaffRow[]>("/api/v1/staff")), []);
   useEffect(() => { load().catch(() => setRows([])); }, [load]);
@@ -1574,6 +1586,7 @@ export function StaffPage({ onBack, surveyEnabled = false, offeredServiceKeys = 
       setPassword("");
       setFieldErrors({});
       setError(null);
+      setAdding(false);
       notify("همکار اضافه شد");
       await load();
     } catch (err) {
@@ -1586,6 +1599,12 @@ export function StaffPage({ onBack, surveyEnabled = false, offeredServiceKeys = 
 
 
   const seniors = (rows ?? []).filter((r) => r.isActive && (r.role === "owner" || r.role === "supervisor"));
+
+  if (docsOf) return (
+    <SubPage title={`مدارک ${docsOf.displayName ?? docsOf.mobile}`} onBack={() => setDocsOf(null)} backLabel="کارکنان">
+      <PersonDocs person={{ membershipId: docsOf.id }} canWrite />
+    </SubPage>
+  );
 
   return (
     <SubPage title="کارکنان و دسترسی‌ها" onBack={onBack}>
@@ -1603,7 +1622,9 @@ export function StaffPage({ onBack, surveyEnabled = false, offeredServiceKeys = 
           ))}
         </div>
       )}
-      <StaffSheet row={editing} seniors={seniors} surveyEnabled={surveyEnabled} offeredServiceKeys={offeredServiceKeys} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />
+      <StaffSheet row={editing} seniors={seniors} surveyEnabled={surveyEnabled} offeredServiceKeys={offeredServiceKeys} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }}
+        onDocs={canEditDocs ? (r) => { setEditing(null); setDocsOf(r); } : undefined} />
+      {!adding ? <button type="button" className="primary block" onClick={() => setAdding(true)}>+ افزودن همکار</button> : <>
       <h3>افزودن همکار</h3>
       <form className="plain-form" onSubmit={add}>
         <Field label="شماره موبایل" error={fieldErrors.mobile ?? (Object.keys(fieldErrors).length === 0 ? error : null)}><MobileInput value={mobile} onChange={setMobile} /></Field>
@@ -1627,7 +1648,9 @@ export function StaffPage({ onBack, surveyEnabled = false, offeredServiceKeys = 
           </Field>
         </details>
         <button className="primary" disabled={busy} aria-busy={busy}>{busy ? "در حال افزودن…" : "افزودن"}</button>
+        <button type="button" disabled={busy} onClick={() => setAdding(false)}>انصراف</button>
       </form>
+      </>}
     </SubPage>
   );
 }

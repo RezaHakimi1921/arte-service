@@ -35,9 +35,9 @@ export function StaffDocumentsPage({ onBack, canWrite }: { onBack: () => void; c
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { api<Person[]>("/api/v1/staff-documents/people").then(setPeople).catch((e) => setError(message(e))); }, []);
 
-  if (person) return <SubPage title={`مدارک ${person.name}`} onBack={() => setPerson(null)} backLabel="مدارک کارکنان"><PersonDocs person={person} canWrite={canWrite} /></SubPage>;
+  if (person) return <SubPage title={`مدارک ${person.name}`} onBack={() => setPerson(null)} backLabel="مدارک کارآموزها"><PersonDocs person={person} canWrite={canWrite} /></SubPage>;
   return (
-    <SubPage title="مدارک کارکنان" onBack={onBack}>
+    <SubPage title="مدارک کارآموزها" onBack={onBack}>
       {error && <p className="error" role="alert">{error}</p>}
       {!people && !error && <Skeleton variant="rows" count={3} />}
       {people && people.length === 0 && (
@@ -57,10 +57,11 @@ export function StaffDocumentsPage({ onBack, canWrite }: { onBack: () => void; c
   );
 }
 
-function PersonDocs({ person, canWrite }: { person: Person; canWrite: boolean }) {
+export function PersonDocs({ person, canWrite }: { person: Pick<Person, "membershipId">; canWrite: boolean }) {
   const [docs, setDocs] = useState<Doc[] | null>(null);
   const [deleted, setDeleted] = useState<Doc[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const load = useCallback(async () => {
     try {
       setDocs(await api<Doc[]>(`/api/v1/staff-documents?membershipId=${person.membershipId}`));
@@ -75,9 +76,11 @@ function PersonDocs({ person, canWrite }: { person: Person; canWrite: boolean })
   if (!docs) return <Skeleton variant="cards" count={2} />;
   return (
     <>
-      {docs.length === 0 && <p className="muted">{canWrite ? "مدرکی ثبت نشده است. از فرم زیر، عکس مدرک یا سفته را اضافه کنید." : "مدرکی ثبت نشده است."}</p>}
+      {docs.length === 0 && <p className="muted">مدرکی ثبت نشده است.</p>}
       {docs.map((d) => <DocCard key={d.id} doc={d} canWrite={canWrite} onChanged={load} />)}
-      {canWrite && <AddDoc membershipId={person.membershipId} onAdded={load} />}
+      {canWrite && (adding
+        ? <AddDoc membershipId={person.membershipId} onAdded={async () => { setAdding(false); await load(); }} onCancel={() => setAdding(false)} />
+        : <button type="button" className="primary block" onClick={() => setAdding(true)}>+ افزودن مدرک</button>)}
       {canWrite && deleted.length > 0 && (
         <details className="extra">
           <summary>حذف‌شده‌ها ({formatNumber(deleted.length)})</summary>
@@ -130,7 +133,7 @@ function DocCard({ doc, canWrite, onChanged }: { doc: Doc; canWrite: boolean; on
         </button>
         {canWrite && <button type="button" onClick={() => setEditing((x) => !x)}>ویرایش</button>}
         {canWrite && (
-          <button type="button" className="link danger" disabled={busy === "delete"} aria-busy={busy === "delete"}
+          <button type="button" className="danger-outline" disabled={busy === "delete"} aria-busy={busy === "delete"}
             onClick={() => confirm
               ? void run("delete", async () => { await api(`/api/v1/staff-documents/${doc.id}`, { method: "DELETE" }); await onChanged(); })
               : setConfirm(true)}>
@@ -195,7 +198,7 @@ function EditDoc({ doc, onDone }: { doc: Doc; onDone: (saved: boolean) => void }
   );
 }
 
-function AddDoc({ membershipId, onAdded }: { membershipId: string; onAdded: () => Promise<void> }) {
+function AddDoc({ membershipId, onAdded, onCancel }: { membershipId: string; onAdded: () => Promise<void>; onCancel: () => void }) {
   const [kind, setKind] = useState("safteh");
   const [pick, setPick] = useState(false);
   const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null);
@@ -280,6 +283,7 @@ function AddDoc({ membershipId, onAdded }: { membershipId: string; onAdded: () =
       <button type="submit" className="primary block" disabled={busy !== null} aria-busy={busy !== null}>
         {busy === "save" ? "در حال ثبت مدرک…" : busy === "photo" ? "در حال آماده‌سازی عکس…" : "ثبت مدرک"}
       </button>
+      <button type="button" disabled={busy !== null} onClick={onCancel}>انصراف</button>
     </form>
   );
 }

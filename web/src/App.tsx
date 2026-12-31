@@ -492,9 +492,9 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
       />
     );
     else if (morePage === "customer") page = <CustomerPage onBack={back} onSaved={onSettingsChanged} />;
-    else if (morePage === "staffDocs") page = <StaffDocumentsPage onBack={back} canWrite={me.business!.role === "owner"} />;
+    else if (morePage === "staffDocs") page = <StaffDocumentsPage onBack={back} canWrite={false} />;
     else if (morePage === "sources") page = <SubPage title="راه‌های آشنایی مشتری" onBack={back}><SourceSettings /></SubPage>;
-    else if (morePage === "staff") page = <StaffPage onBack={back} surveyEnabled={me.business!.surveyEnabled} offeredServiceKeys={me.business!.offeredServiceKeys} />;
+    else if (morePage === "staff") page = <StaffPage onBack={back} canEditDocs={me.business!.role === "owner"} surveyEnabled={me.business!.surveyEnabled} offeredServiceKeys={me.business!.offeredServiceKeys} />;
     else if (morePage === "reports") page = <ReportsPage onBack={back} onReceivables={() => setMorePage("receivables")}
       canManageStaff={can("staff.manage")}
       onOpenCase={(id) => { setTab("cases"); setMorePage(null); setCaseId(id); setSurveyCase(id); }} />;

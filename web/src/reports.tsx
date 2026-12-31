@@ -1,3 +1,5 @@
+import { JalaliRangeField, todayIso } from "./calendar";
+import { IconCheck, IconClipboard, IconClock, IconGrid, IconReceipt, IconShieldCheck, IconUser, IconWrench } from "./caseIcons";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ApiError, api } from "./api";
 import { Badge, SectionHead, Skeleton } from "./design";
@@ -98,17 +100,9 @@ function jalaliMonthStart(d: Date) {
   while (Number(jalaliDay.format(x)) !== 1) x = addDays(x, -1);
   return x;
 }
-function nextJalaliMonth(start: Date) {
-  let x = addDays(midnight(start), 1);
-  while (Number(jalaliDay.format(x)) !== 1) x = addDays(x, 1);
-  return x;
-}
-function daysOfJalaliMonth(start: Date) {
-  const days: Date[] = [];
-  let x = midnight(start);
-  do { days.push(x); x = addDays(x, 1); } while (Number(jalaliDay.format(x)) !== 1);
-  return days;
-}
+const pad = (n: number) => String(n).padStart(2, "0");
+const isoOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const dateOf = (iso: string) => { const [y, m, d] = iso.split("-").map(Number) as [number, number, number]; return new Date(y, m - 1, d); };
 
 const PERIODS = [
   { key: "today", label: "امروز", range: (now: Date) => [midnight(now), addDays(midnight(now), 1)] as [Date, Date] },
@@ -194,7 +188,6 @@ export function ReportsPage({ onBack, onReceivables, onOpenCase, canManageStaff 
   const [period, setPeriod] = useState<(typeof PERIODS)[number]["key"]>("month");
   const [customFrom, setCustomFrom] = useState(() => jalaliMonthStart(now));
   const [customTo, setCustomTo] = useState(() => midnight(now));
-  const [chipMonth, setChipMonth] = useState(() => jalaliMonthStart(now));
   const [screen, setScreen] = useState<Screen>({ name: "hub" });
 
   const [from, to] = useMemo(() => {
@@ -214,11 +207,6 @@ export function ReportsPage({ onBack, onReceivables, onOpenCase, canManageStaff 
 
   const title = screen.name === "staff" ? "کار همکار" : TITLES[screen.name];
   const back = screen.name === "hub" ? onBack : () => setScreen({ name: "hub" });
-  const earliestMonth = jalaliMonthStart(addDays(midnight(now), -400));
-  const canPrev = chipMonth.getTime() > earliestMonth.getTime();
-  const nextMonth = nextJalaliMonth(chipMonth);
-  const canNext = nextMonth.getTime() <= midnight(now).getTime();
-
   return (
     <SubPage title={title} onBack={back} backLabel={screen.name === "hub" ? "تنظیمات" : "گزارش‌ها"}>
       {screen.name === "hub" && (
@@ -230,35 +218,13 @@ export function ReportsPage({ onBack, onReceivables, onOpenCase, canManageStaff 
           </div>
           {period === "custom" && (
             <div className="custom-range">
-              <div className="month-nav">
-                <button type="button" onClick={() => setChipMonth(jalaliMonthStart(addDays(chipMonth, -1)))} disabled={!canPrev}>ماه قبل</button>
-                <span>{monthName.format(chipMonth)}</span>
-                <button type="button" onClick={() => setChipMonth(nextMonth)} disabled={!canNext}>ماه بعد</button>
-              </div>
-              <p className="hint">تا حدود چهارصد روز قبل. روزی که برای «تا روز» انتخاب می‌کنید داخل بازه است.</p>
-              <span className="label">از روز</span>
-              <div className="day-chips" role="listbox" aria-label="شروع بازه">
-                {daysOfJalaliMonth(chipMonth).map((d) => (
-                  <button type="button" key={`f-${d.toISOString()}`} role="option" aria-selected={midnight(customFrom).getTime() === d.getTime()}
-                    className={midnight(customFrom).getTime() === d.getTime() ? "on" : ""} onClick={() => setCustomFrom(d)}>
-                    {d.toDateString() === midnight(now).toDateString() ? "امروز" : dayChipLabel.format(d)}
-                  </button>
-                ))}
-              </div>
-              <span className="label">تا روز (پایان داخل بازه است)</span>
-              <div className="day-chips" role="listbox" aria-label="پایان بازه">
-                {daysOfJalaliMonth(chipMonth).map((d) => (
-                  <button type="button" key={`t-${d.toISOString()}`} role="option" aria-selected={midnight(customTo).getTime() === d.getTime()}
-                    className={midnight(customTo).getTime() === d.getTime() ? "on" : ""} onClick={() => setCustomTo(d)}>
-                    {d.toDateString() === midnight(now).toDateString() ? "امروز" : dayChipLabel.format(d)}
-                  </button>
-                ))}
-              </div>
+              <JalaliRangeField from={isoOf(customFrom)} to={isoOf(customTo)} max={todayIso()}
+                onChange={(a, b) => { setCustomFrom(dateOf(a)); setCustomTo(dateOf(b)); }} />
             </div>
           )}
         </>
       )}
-      <p className="muted small">{subtitle}</p>
+      {period !== "custom" && <p className="muted small">{subtitle}</p>}
       {screen.name === "hub" && <Hub from={from} to={to} onOpen={setScreen} onReceivables={onReceivables} />}
       {screen.name === "profit" && <ProfitDrill from={from} to={to} onOpenCase={onOpenCase} onPay={() => setScreen({ name: "pay" })} />}
       {screen.name === "work" && <WorkDrill from={from} to={to} onOpenCase={onOpenCase} onStaff={(id) => setScreen({ name: "staff", id })} />}
@@ -282,60 +248,19 @@ function Hub({ from, to, onOpen, onReceivables }: {
       {data && (
         <>
           <ReportGroup title="پول">
-            <div className="report-stack">
-              <button type="button" className="report-stat wide report-link" onClick={() => onOpen({ name: "profit" })}>
-                <span className="muted small">سود تقریبی</span>
-                <strong className="font-num">{data.profit ? toman(data.profit.approximateProfitRials) : "—"}</strong>
-                <span className="muted small">
-                  {data.profit
-                    ? `فروش ${toman(data.profit.salesRials)} · هزینه‌ها ${toman(data.profit.costsRials)}`
-                    : "سود و قیمت خرید برای شما فعال نیست"}
-                  {" "}‹
-                </span>
-              </button>
-            </div>
-            <div className="settings-list">
-              <MoneyRow label="دریافتی در این بازه" value={toman(data.receivedRials)} onClick={() => onOpen({ name: "received" })} />
-              {data.profit && <MoneyRow label="بیعانه‌ها" value="" hint="پولی که پیش از تحویل گرفته شده" onClick={() => onOpen({ name: "deposits" })} />}
-              <MoneyRow label="نسیه‌ها (الان)" value={toman(data.receivablesRials)} hint="طلب از مشتریان، جدا از سود این بازه" onClick={onReceivables} />
-              <MoneyRow label="دستمزد همکاران" value="" hint="حقوق، پورسانت و پاداش" onClick={() => onOpen({ name: "pay" })} />
-            </div>
+            <Tile icon={<IconReceipt />} label="سود تقریبی" value={data.profit ? toman(data.profit.approximateProfitRials) : "فعال نیست"} onClick={() => onOpen({ name: "profit" })} />
+            <Tile icon={<IconCheck />} label="دریافتی" value={toman(data.receivedRials)} onClick={() => onOpen({ name: "received" })} />
+            <Tile icon={<IconClock />} label="نسیه‌ها" value={toman(data.receivablesRials)} onClick={onReceivables} />
+            {data.profit && <Tile icon={<IconClipboard />} label="بیعانه‌ها" onClick={() => onOpen({ name: "deposits" })} />}
+            <Tile icon={<IconUser />} label="دستمزد همکاران" onClick={() => onOpen({ name: "pay" })} />
           </ReportGroup>
-          <ReportGroup title="کار کارگاه">
-            <div className="report-stack">
-              <button type="button" className="report-stat wide report-link" onClick={() => onOpen({ name: "work" })}>
-                <span className="muted small">کار انجام‌شده</span>
-                <strong className="font-num">{formatNumber(data.work.deliveredCount)} تحویل · {formatNumber(data.work.servicesCount)} خدمت</strong>
-                <span className="muted small">{formatNumber(data.work.openCount)} پرونده هنوز باز ‹</span>
-              </button>
-            </div>
+          <ReportGroup title="کارگاه">
+            <Tile icon={<IconWrench />} label="کار انجام‌شده" value={`${formatNumber(data.work.deliveredCount)} تحویل`} onClick={() => onOpen({ name: "work" })} />
+            <Tile icon={<IconShieldCheck />} label="خسارت و زیان" value={toman(data.losses.totalRials)} onClick={() => onOpen({ name: "losses" })} />
           </ReportGroup>
           <ReportGroup title="مشتریان">
-            <div className="report-stack">
-              <button type="button" className="report-stat wide report-link" onClick={() => onOpen({ name: "satisfaction" })}>
-                <span className="muted small">رضایت مشتری</span>
-                <strong className="font-num">
-                  {data.satisfaction?.satisfiedPercent != null ? `${formatNumber(data.satisfaction.satisfiedPercent)}٪ راضی` : "—"}
-                  {data.satisfaction?.average != null ? ` · ${scoreText(data.satisfaction.average)}` : ""}
-                </strong>
-                <span className="muted small">
-                  {data.satisfaction ? `${formatNumber(data.satisfaction.lowUnanswered)} نظر پایین پیگیری‌نشده` : "نظرسنجی برای این کسب‌وکار روشن نیست"}
-                  {" "}‹
-                </span>
-              </button>
-            </div>
-            <div className="settings-list">
-              <MoneyRow label="راه آشنایی" value="" hint="مشتریان جدید و فروش هر راه" onClick={() => onOpen({ name: "sources" })} />
-            </div>
-          </ReportGroup>
-          <ReportGroup title="خسارت و زیان">
-            <div className="report-stack">
-              <button type="button" className="report-stat wide report-link" onClick={() => onOpen({ name: "losses" })}>
-                <span className="muted small">خسارت و زیان</span>
-                <strong className="font-num">{toman(data.losses.totalRials)}</strong>
-                <span className="muted small">{formatNumber(data.losses.customerDamageCount)} خسارت مشتری · {formatNumber(data.losses.shopLossCount)} زیان مغازه ‹</span>
-              </button>
-            </div>
+            <Tile icon={<IconUser />} label="رضایت" value={data.satisfaction?.satisfiedPercent != null ? `${formatNumber(data.satisfaction.satisfiedPercent)}٪ راضی` : "—"} onClick={() => onOpen({ name: "satisfaction" })} />
+            <Tile icon={<IconGrid />} label="راه آشنایی" onClick={() => onOpen({ name: "sources" })} />
           </ReportGroup>
         </>
       )}
@@ -343,11 +268,34 @@ function Hub({ from, to, onOpen, onReceivables }: {
   );
 }
 
+function Tile({ icon, label, value, onClick, wide, selected }: {
+  icon?: ReactNode; label: string; value?: string; onClick: () => void; wide?: boolean; selected?: boolean;
+}) {
+  return (
+    <button type="button" className={`report-tile${wide ? " wide" : ""}${selected ? " on" : ""}`} aria-pressed={selected} onClick={onClick}>
+      {icon && <span className="report-tile-icon" aria-hidden="true">{icon}</span>}
+      <span className="report-tile-label">{label}</span>
+      {value && <strong className="font-num">{value}</strong>}
+    </button>
+  );
+}
+
+/** A list that opens on tap; with nothing inside it stays a quiet closed row. */
+function Fold({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+  if (count === 0) return <div className="report-fold empty"><span>{title}</span><Badge>{formatNumber(0)}</Badge></div>;
+  return (
+    <details className="report-fold">
+      <summary><span>{title}</span><Badge>{formatNumber(count)}</Badge></summary>
+      {children}
+    </details>
+  );
+}
+
 function ReportGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="report-group">
       <h2>{title}</h2>
-      {children}
+      <div className="report-tiles">{children}</div>
     </section>
   );
 }
@@ -361,7 +309,6 @@ function DepositsDrill({ from, to, onOpenCase }: { from: Date; to: Date; onOpenC
       {data && (
         <>
           <p className="report-hero font-num">{toman(data.totalRials)}</p>
-          <p className="hint">پول‌هایی که در این بازه، پیش از تحویل وسیله دریافت شده‌اند.</p>
           {data.items.length === 0 ? <p className="muted small">در این بازه بیعانه‌ای ثبت نشده است.</p> : (
             <div className="settings-list">
               {data.items.map((x, i) => (
@@ -383,7 +330,6 @@ function SourcesDrill({ from, to }: { from: Date; to: Date }) {
     <LoadBox busy={busy} error={error} onRetry={retry}>
       {data && (
         <>
-          <p className="hint">تعداد، مشتریان جدیدِ این بازه است؛ فروش، پرونده‌های تحویل‌شده در همین بازه.</p>
           {data.items.length === 0 ? <p className="muted small">در این بازه مشتری یا فروشی ثبت نشده است.</p> : (
             <div className="settings-list">
               {data.items.map((x) => (
@@ -416,8 +362,7 @@ function ProfitDrill({ from, to, onOpenCase, onPay }: { from: Date; to: Date; on
       {data && (
         <>
           {data.approximateProfitRials != null && <p className="report-hero font-num">{toman(data.approximateProfitRials)}</p>}
-          <p className="hint">{data.note}</p>
-          {data.approximateProfitRials == null && <p className="hint">سود و قیمت خرید فقط برای مالک است. فروش و دستمزد را می‌بینید.</p>}
+          {data.approximateProfitRials == null && <p className="hint">سود و قیمت خرید برای شما فعال نیست. فروش و دستمزد را می‌بینید.</p>}
           <div className="settings-list">
             <MoneyRow label="فروش (تحویل‌شده‌ها)" value={toman(data.salesRials)} />
             <MoneyRow label="اجرت و خدمات" value={toman(data.laborAndServicesRials)} />
@@ -471,16 +416,13 @@ function WorkDrill({ from, to, onOpenCase, onStaff }: {
     <LoadBox busy={busy} error={error} onRetry={retry}>
       {data && lists && (
         <>
-          <div className="segmented wide" role="tablist" aria-label="نوع کار">
+          <div className="report-tiles flow" role="group" aria-label="نوع کار">
             {(Object.keys(lists) as (keyof typeof lists)[]).map((k) => (
-              <button type="button" key={k} role="tab" aria-selected={which === k} className={which === k ? "on" : ""} onClick={() => setWhich(k)}>
-                {lists[k].label} {formatNumber(lists[k].n)}
-              </button>
+              <Tile key={k} label={lists[k].label} value={formatNumber(lists[k].n)} selected={which === k} onClick={() => setWhich(k)} />
             ))}
           </div>
-          <CaseList rows={lists[which].rows} empty={lists[which].empty} onOpenCase={onOpenCase} />
-          <SectionHead title="به تفکیک خدمت" />
-          {data.byService.length === 0 ? <p className="muted small">در تحویل‌های این بازه خدمتی ثبت نشده است.</p> : (
+          <CaseList rows={lists[which].rows} empty="موردی در این بازه نیست." onOpenCase={onOpenCase} />
+          <Fold title="خدمت‌ها" count={data.byService.length}>
             <div className="settings-list">
               {data.byService.map((s) => (
                 <div key={s.title} className="settings-row static">
@@ -489,43 +431,34 @@ function WorkDrill({ from, to, onOpenCase, onStaff }: {
                 </div>
               ))}
             </div>
-          )}
-          <SectionHead title="به تفکیک همکار" />
-          <p className="hint">کار تمام‌شده از روی مجری خدمت است، نه کسی که دکمهٔ مرحله را زده است.</p>
-          {data.byStaff.length === 0 ? <p className="muted small">در این بازه کار تمام‌شده‌ای برای همکاری ثبت نشده است.</p> : (
+          </Fold>
+          <Fold title="همکاران" count={data.byStaff.length}>
             <div className="settings-list">
               {data.byStaff.map((p) => (
                 <button type="button" key={p.membershipId} className="settings-row" onClick={() => onStaff(p.membershipId)}>
                   <span className="settings-row-text">
                     <span>{p.name}</span>
-                    <span className="muted small">
-                      {ROLE_NAMES[p.role] ?? p.role} · {formatNumber(p.completedServices)} خدمت
-                      {p.averageScore != null ? ` · رضایت ${scoreText(p.averageScore)}` : ""}
-                      {` · دستمزد ${toman(p.incomeRials)}`}
-                    </span>
+                    <span className="muted small">{formatNumber(p.completedServices)} خدمت · {toman(p.incomeRials)}</span>
                   </span>
                   <span className="muted" aria-hidden="true">‹</span>
                 </button>
               ))}
             </div>
-          )}
-          <SectionHead title="ایرادهای پرتکرار" />
-          <h3>اعلام‌شده توسط مشتری</h3>
-          {data.reportedProblems.length === 0 ? <p className="muted small">در این بازه ایرادی اعلام نشده است.</p> : (
+          </Fold>
+          <Fold title="ایرادهای اعلامی مشتری" count={data.reportedProblems.length}>
             <div className="settings-list">
               {data.reportedProblems.map((x) => (
                 <div key={x.title} className="settings-row static"><span>{x.title}</span><span className="font-num">{formatNumber(x.count)} بار</span></div>
               ))}
             </div>
-          )}
-          <h3>پیداشده در کارگاه</h3>
-          {data.foundProblems.length === 0 ? <p className="muted small">در این بازه ایرادی در کارگاه ثبت نشده است.</p> : (
+          </Fold>
+          <Fold title="ایرادهای پیداشده در کارگاه" count={data.foundProblems.length}>
             <div className="settings-list">
               {data.foundProblems.map((x) => (
                 <div key={x.title} className="settings-row static"><span>{x.title}</span><span className="font-num">{formatNumber(x.count)} بار</span></div>
               ))}
             </div>
-          )}
+          </Fold>
         </>
       )}
     </LoadBox>
@@ -596,7 +529,6 @@ function SatisfactionDrill({ from, to, onOpenCase }: { from: Date; to: Date; onO
             </div>
           )}
           <SectionHead title="به تفکیک همکار" />
-          <p className="hint">مسئول پرونده، انجام‌دهندهٔ اجرت، و مجری خدمت هر کدام این نظر را می‌گیرند.</p>
           {data.staff.length === 0 ? <p className="muted small">هنوز نظری به همکاری وصل نشده است.</p> : (
             <div className="settings-list">
               {data.staff.map((s) => (
@@ -631,13 +563,19 @@ function SatisfactionDrill({ from, to, onOpenCase }: { from: Date; to: Date; onO
 
 function LossesDrill({ from, to, onOpenCase }: { from: Date; to: Date; onOpenCase: (id: string) => void }) {
   const { data, error, busy, retry } = useReport<LossesReport>("/api/v1/reports/losses", from, to);
+  const [which, setWhich] = useState<"customer" | "compensation" | "shop" | "warranty">("customer");
   return (
     <LoadBox busy={busy} error={error} onRetry={retry}>
       {data && (
         <>
-          <p className="hint">مبلغ تعهدشده به مشتری پولِ رفته نیست و با زیان مغازه جمع نمی‌شود.</p>
-          <SectionHead title="خسارت به مشتری" action={<Badge>{formatNumber(data.customerDamages.count)}</Badge>} />
-          {data.customerDamages.count === 0 ? <p className="muted small">در این بازه خسارتی ثبت نشده است.</p> : (
+          <div className="report-tiles" role="group" aria-label="نوع خسارت">
+            <Tile label="خسارت به مشتری" value={formatNumber(data.customerDamages.count)} selected={which === "customer"} onClick={() => setWhich("customer")} />
+            <Tile label="زیان مغازه" value={formatNumber(data.shopLosses.items.length)} selected={which === "shop"} onClick={() => setWhich("shop")} />
+            <Tile label="خرید برای جبران" value={data.compensationCost.totalRials == null ? "فعال نیست" : toman(data.compensationCost.totalRials)} selected={which === "compensation"} onClick={() => setWhich("compensation")} />
+            <Tile label="برگشتی و ضمانت" value={formatNumber(data.warranty.returnedCount)} selected={which === "warranty"} onClick={() => setWhich("warranty")} />
+          </div>
+          {which === "customer" && (<>
+          {data.customerDamages.count === 0 ? <p className="muted small">موردی در این بازه نیست.</p> : (
             <>
               <div className="settings-list">
                 <MoneyRow label="تعهدشده" value={toman(data.customerDamages.pledgedRials)} />
@@ -657,9 +595,9 @@ function LossesDrill({ from, to, onOpenCase }: { from: Date; to: Date; onOpenCas
               </div>
             </>
           )}
-          <SectionHead title="هزینهٔ واقعی جبران" />
-          <p className="hint">خرید قطعه‌هایی که به جبران خسارت دادیم. این خرید در سود، داخل هزینهٔ کالا است و دوباره از زیان کم نمی‌شود.</p>
-          {data.compensationCost.totalRials == null ? <p className="muted small">قیمت خرید فقط برای مالک است.</p> : data.compensationCost.items.length === 0 ? <p className="muted small">در این بازه قطعهٔ جبرانی‌ای مصرف نشده است.</p> : (
+          </>)}
+          {which === "compensation" && (<>
+          {data.compensationCost.totalRials == null ? <p className="muted small">قیمت خرید برای شما فعال نیست.</p> : data.compensationCost.items.length === 0 ? <p className="muted small">موردی در این بازه نیست.</p> : (
             <div className="settings-list">
               <MoneyRow label="جمع خرید" value={toman(data.compensationCost.totalRials)} />
               {data.compensationCost.items.map((i) => (
@@ -670,9 +608,10 @@ function LossesDrill({ from, to, onOpenCase }: { from: Date; to: Date; onOpenCas
               ))}
             </div>
           )}
-          <SectionHead title="زیان مغازه" action={<Badge>{formatNumber(data.shopLosses.items.filter((x) => !x.linkedToCompensation).length)}</Badge>} />
-          <p className="hint">از سود همین بازه کم شده: {toman(data.shopLosses.countedInProfitRials)}. تاریخ زیان، تاریخ ثبت آن است.</p>
-          {data.shopLosses.items.length === 0 ? <p className="muted small">در این بازه زیان مغازه‌ای ثبت نشده است.</p> : (
+          </>)}
+          {which === "shop" && (<>
+          {data.shopLosses.items.length > 0 && <div className="settings-list"><MoneyRow label="کم‌شده از سود" value={toman(data.shopLosses.countedInProfitRials)} /></div>}
+          {data.shopLosses.items.length === 0 ? <p className="muted small">موردی در این بازه نیست.</p> : (
             <>
               {data.shopLosses.byResponsible.length > 0 && (
                 <div className="settings-list">
@@ -697,12 +636,13 @@ function LossesDrill({ from, to, onOpenCase }: { from: Date; to: Date; onOpenCas
               </div>
             </>
           )}
-          <SectionHead title="کار ضمانتی و برگشتی" />
-          {data.warranty.returnedCount === 0 && data.warranty.bonuses.length === 0 ? <p className="muted small">در این بازه برگشت یا پرداخت ضمانتی نیست.</p> : (
+          </>)}
+          {which === "warranty" && (<>
+          {data.warranty.returnedCount === 0 && data.warranty.bonuses.length === 0 ? <p className="muted small">موردی در این بازه نیست.</p> : (
             <>
               <div className="settings-list">
                 <MoneyRow label="برگشتی" value={formatNumber(data.warranty.returnedCount)} />
-                <MoneyRow label="پرداخت ضمانتی" value={toman(data.warranty.payRials)} hint="این مبلغ داخل دستمزد هم هست و جدا از سود کم نمی‌شود" />
+                <MoneyRow label="پرداخت ضمانتی" value={toman(data.warranty.payRials)} />
               </div>
               {data.warranty.returns.length > 0 && (
                 <div className="settings-list">
@@ -719,6 +659,7 @@ function LossesDrill({ from, to, onOpenCase }: { from: Date; to: Date; onOpenCas
               )}
             </>
           )}
+          </>)}
         </>
       )}
     </LoadBox>
@@ -732,7 +673,6 @@ function ReceivedDrill({ from, to }: { from: Date; to: Date }) {
       {data && (
         <>
           <p className="report-hero font-num">{toman(data.receivedRials)}</p>
-          <p className="hint">پول‌هایی که در این بازه روی پرونده‌های حذف‌نشده ثبت شده‌اند. نسیه و سود با این عدد عوض نمی‌شوند.</p>
         </>
       )}
     </LoadBox>

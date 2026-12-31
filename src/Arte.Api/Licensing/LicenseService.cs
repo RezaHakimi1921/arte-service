@@ -78,7 +78,13 @@ public static class LicenseService
             var features = await EffectiveFeaturesAsync(db, live, ct);
             var media = features.Contains(LicenseFeatureCodes.MediaSurvey);
             var headline = live.OrderByDescending(l => l.EndsAt).First();
-            return Open(used, limit, left, onTrial: false, headline.Kind, headline.EndsAt, features, media, 0, 0);
+            // Renewals and gifts queued behind the live one count: the shop sees the real last day.
+            var queued = await db.Licenses.AsNoTracking()
+                .Where(l => l.TenantId == tenantId && (l.Kind == LicenseKinds.Paid || l.Kind == LicenseKinds.Gift) && l.EndsAt > headline.EndsAt)
+                .Select(l => new { l.StartsAt, l.EndsAt })
+                .ToListAsync(ct);
+            var until = LicensePolicy.CoveredUntil(headline.EndsAt, queued.Select(l => (l.StartsAt, l.EndsAt)));
+            return Open(used, limit, left, onTrial: false, headline.Kind, until, features, media, 0, 0);
         }
 
         // 2. Trial rules only when this branch has never had a paid or gift licence.
