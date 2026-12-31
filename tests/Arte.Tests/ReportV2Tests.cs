@@ -73,7 +73,11 @@ public sealed class ReportV2Tests(ArteApiFactory api)
 
         Assert.Equal(HttpStatusCode.BadRequest, (await owner.GetAsync($"/api/v1/reports/overview?{Q(to, from)}")).StatusCode);
 
-        // Doc 66 §5: a senior mechanic who has report access sees profit and purchase cost.
+        // Doc 66 §5: the owner grants profit and purchase cost to a senior; report access alone does not.
+        var supRow = (await Json(await owner.GetAsync("/api/v1/staff"))).EnumerateArray()
+            .Single(x => x.GetProperty("mobile").GetString() == supervisorMobile);
+        (await owner.PatchAsJsonAsync($"/api/v1/staff/{supRow.GetProperty("id").GetGuid()}",
+            new { permissions = new[] { "cases.view_all", "cases.work", "reports.view", "reports.profit" } })).EnsureSuccessStatusCode();
         var supProfit = await Json(await supervisor.GetAsync($"/api/v1/reports/profit?{Q(from, to)}"));
         Assert.Equal(JsonValueKind.Number, supProfit.GetProperty("approximateProfitRials").ValueKind);
         Assert.Equal(JsonValueKind.Number, supProfit.GetProperty("partsCostRials").ValueKind);
