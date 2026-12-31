@@ -533,7 +533,7 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
   const typeTitle = (key: string) => typeCatalog.find((t) => t.key === key)?.title ?? key;
 
   return (
-    <form className="intake" onSubmit={submit} noValidate>
+    <form className="intake" data-step={step} onSubmit={submit} noValidate>
       <div className="intake-title">
         <h2>پذیرش جدید</h2>
         <button type="button" className="icon-button" onClick={onCancel} aria-label="بستن (پیش‌نویس می‌ماند)">✕</button>

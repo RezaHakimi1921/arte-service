@@ -3968,3 +3968,10 @@ button.cust-vehicle-main { cursor: pointer; }
 .report-group > h2 { margin: 0 0 var(--sp-2); font-size: var(--t-lg); }
 .doc-card .actions { flex-wrap: wrap; }
 .doc-image { width: 100%; max-height: 420px; object-fit: contain; border-radius: var(--r-sm); background: var(--surface-2); }
+/* Steps 2 and 3: the same numbered boxes as step 1 (۲.۱ is the request type box). */
+.intake[data-step="2"] { counter-reset: box 1; }
+.intake[data-step="3"] { counter-reset: box; }
+.intake[data-step="2"] .section-icon, .intake[data-step="3"] .section-icon { counter-increment: box; font-size: var(--t-xs); font-weight: 700; border-radius: var(--r-full); }
+.intake[data-step="2"] .section-icon svg, .intake[data-step="3"] .section-icon svg { display: none; }
+.intake[data-step="2"] .section-icon::before { content: "۲." counter(box, persian); }
+.intake[data-step="3"] .section-icon::before { content: "۳." counter(box, persian); }
