@@ -373,7 +373,7 @@ public static class CaseEndpoints
             CanAssign = me.Has(Permissions.CasesAssign),
             CanSeeTimeline = fullDetail,
             // Apprentice: no money anywhere on the case (doc 66 §2).
-            MoneyHidden = me.RequiredMembership.IsApprentice,
+            MoneyHidden = me.IsApprentice,
             Timeline = timeline.Select(e => new { e.Id, e.Type, e.OccurredAt, Data = e.Data?.RootElement, e.Actor }),
             SmsNotice = smsNotice,
         };
