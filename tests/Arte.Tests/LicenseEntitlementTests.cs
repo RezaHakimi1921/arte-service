@@ -310,4 +310,13 @@ public sealed class LicenseEntitlementTests(ArteApiFactory api)
         // 30/90 of 50_000_000 plus the whole future delta.
         Assert.Equal(50_000_000 + 16_666_667, quote!.FinalPriceRials);
     }
+
+    [Fact]
+    public void Access_runs_through_periods_queued_behind_the_live_one_but_not_across_a_gap()
+    {
+        var now = new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
+        var live = now.AddDays(76);
+        Assert.Equal(now.AddDays(196), LicensePolicy.CoveredUntil(live, [(live, now.AddDays(196))]));
+        Assert.Equal(live, LicensePolicy.CoveredUntil(live, [(now.AddDays(90), now.AddDays(200))]));
+    }
 }

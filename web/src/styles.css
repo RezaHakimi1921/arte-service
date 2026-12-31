@@ -1846,6 +1846,7 @@ button[aria-busy="true"]::before {
 .settings-group { margin-top: var(--sp-5); }
 .settings-group h3 { margin: 0 0 var(--sp-1-5); font-size: var(--t-sm); color: var(--muted); font-weight: 700; }
 .settings-list {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   background: var(--surface);
@@ -3345,7 +3346,8 @@ button.report-stat { width: 100%; min-height: 48px; }
   .primary-action { padding: 0 var(--sp-3); }
   .primary-action svg { display: none; }
 }
-.draft-restored { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-3); }
+.draft-restored { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-3); padding: 0 var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
+.draft-restored > button { min-height: 44px; }
 
 /* ═══ Case card (Figma structure): every card has the same parts, so cards in a row are the same size ═══ */
 .case-card.cc {
@@ -3975,3 +3977,39 @@ button.cust-vehicle-main { cursor: pointer; }
 .intake[data-step="2"] .section-icon svg, .intake[data-step="3"] .section-icon svg { display: none; }
 .intake[data-step="2"] .section-icon::before { content: "۲." counter(box, persian); }
 .intake[data-step="3"] .section-icon::before { content: "۳." counter(box, persian); }
+/* ═══ Persian calendar ═══ */
+.calendar { display: flex; flex-direction: column; gap: var(--sp-2); }
+.calendar-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.calendar-title { flex: 1; min-height: 44px; border: 0; background: none; font-weight: 700; font-size: var(--t-md); }
+.calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.calendar-weekday { text-align: center; color: var(--muted); font-size: var(--t-xs); padding-block: var(--sp-1); }
+.calendar-grid > button { min-height: 44px; min-width: 0; padding: 0; border: 1px solid transparent; border-radius: var(--r-sm); background: none; }
+.calendar-grid > button.today { border-color: var(--accent); }
+.calendar-grid > button.inside { background: var(--surface-2); border-radius: 0; }
+.calendar-grid > button.on { background: var(--brand-hero); color: #fff; font-weight: 700; }
+.calendar-grid > button:disabled { opacity: .35; }
+.calendar-months { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-2); }
+.calendar-months > button { min-height: 48px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
+.calendar-months > button.on { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+.calendar-actions { display: flex; gap: var(--sp-2); }
+.calendar-actions > button { flex: 1; min-height: 48px; }
+.calendar-range { display: flex; justify-content: space-between; gap: var(--sp-2); margin: 0; }
+/* ═══ Reports: choose a box, then read ═══ */
+.report-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.report-tile {
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-height: 76px; padding: var(--sp-3);
+  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); text-align: start; color: inherit;
+}
+.report-tile.wide, .report-tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.report-tile.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.report-tile strong { font-size: var(--t-md); }
+.report-tile-label { color: var(--muted); font-size: var(--t-sm); }
+.report-tile-icon { color: var(--accent); display: inline-flex; }
+.report-tiles.flow { grid-template-columns: repeat(3, 1fr); }
+.report-tiles.flow .report-tile { min-height: 64px; align-items: center; text-align: center; }
+.report-tiles.flow .report-tile:last-child:nth-child(odd) { grid-column: auto; }
+.report-fold { border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); margin-top: var(--sp-2); }
+.report-fold > summary, .report-fold.empty { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 48px; padding: 0 var(--sp-3); font-weight: 700; cursor: pointer; }
+.report-fold.empty { color: var(--muted); cursor: default; }
+.report-fold > .settings-list { border: 0; border-top: 1px solid var(--border); border-radius: 0; margin: 0; }
+.settings-list + button.primary.block, .doc-card + button.primary.block { margin-top: var(--sp-3); }

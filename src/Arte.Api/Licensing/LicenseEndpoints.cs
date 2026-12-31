@@ -107,6 +107,9 @@ public static class LicenseEndpoints
                         && l.StartsAt <= now && now < l.EndsAt)
                     .OrderByDescending(l => l.EndsAt)
                     .Select(l => new { l.Kind, l.EndsAt }).FirstOrDefault(),
+                Periods = db.Licenses.Where(l => l.TenantId == t.Id
+                        && (l.Kind == LicenseKinds.Paid || l.Kind == LicenseKinds.Gift) && l.EndsAt > now)
+                    .Select(l => new { l.StartsAt, l.EndsAt }).ToList(),
                 HadPaid = db.Licenses.IgnoreQueryFilters(new[] { ArteDbContext.SoftDeleteFilter })
                     .Any(l => l.TenantId == t.Id && (l.Kind == LicenseKinds.Paid || l.Kind == LicenseKinds.Gift)),
                 TrialLicense = db.Licenses.Where(l => l.TenantId == t.Id && l.Kind == LicenseKinds.Trial)
@@ -123,8 +126,11 @@ public static class LicenseEndpoints
                 var left = Math.Max(0, limit - used);
                 var show = r.LiveLicense ?? (r.HadPaid ? null : r.TrialLicense);
                 var onTrial = !r.HadPaid && r.LiveLicense is null && show?.Kind == LicenseKinds.Trial;
+                var until = r.LiveLicense is null
+                    ? (DateTimeOffset?)null
+                    : LicensePolicy.CoveredUntil(r.LiveLicense.EndsAt, r.Periods.Select(p => (p.StartsAt, p.EndsAt)));
                 var (state, days) = r.LiveLicense is not null
-                    ? LicensePolicy.StateOf(r.LiveLicense.EndsAt, now)
+                    ? LicensePolicy.StateOf(until, now)
                     : r.HadPaid
                         ? (LicenseStates.Expired, 0)
                         : LicensePolicy.StateOf(show?.EndsAt, now);
@@ -140,7 +146,7 @@ public static class LicenseEndpoints
                     r.FoundingAt,
                     r.ExcludeFromStats, r.AcquisitionSource, r.AcquisitionOther, r.UtmSource, r.UtmMedium, r.UtmCampaign, r.ReferrerHost,
                     r.SmsParts, SmsValueRial = smsValueRial, SalePricePerPartRial = salePricePerPartRial,
-                    License = new LicenseStatus(state, days, show?.EndsAt, r.LiveLicense?.Kind ?? (r.HadPaid ? LicenseKinds.Paid : show?.Kind), used, limit, left, onTrial),
+                    License = new LicenseStatus(state, days, until ?? show?.EndsAt, r.LiveLicense?.Kind ?? (r.HadPaid ? LicenseKinds.Paid : show?.Kind), used, limit, left, onTrial),
                 };
             }));
         });

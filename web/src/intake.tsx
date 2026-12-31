@@ -562,9 +562,9 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
         ))}
       </nav>
       {restored && (
-        <div className="notice good draft-restored" role="status">
-          <span>اطلاعاتی که قبلاً وارد کرده بودید برگشت.</span>
-          <button type="button" className="link danger" onClick={discardDraft}>پاک کردن و بستن</button>
+        <div className="draft-restored" role="status">
+          <span className="muted small">ادامه‌ی پیش‌نویس قبلی</span>
+          <button type="button" className="link danger" onClick={discardDraft}>حذف و شروع دوباره</button>
         </div>
       )}
 

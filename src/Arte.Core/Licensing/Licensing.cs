@@ -76,6 +76,17 @@ public static class LicenseStates
 
 public static class LicensePolicy
 {
+    /// <summary>
+    /// Where access really ends: a period that starts before (or when) the covered time ends extends it.
+    /// A gap breaks the chain.
+    /// </summary>
+    public static DateTimeOffset CoveredUntil(DateTimeOffset end, IEnumerable<(DateTimeOffset Start, DateTimeOffset End)> periods)
+    {
+        foreach (var p in periods.OrderBy(p => p.Start))
+            if (p.Start <= end && p.End > end) end = p.End;
+        return end;
+    }
+
     /// <summary>Legacy time-based trial length (kept for old rows). New sign-ups use <see cref="TrialCaseLimit"/>.</summary>
     public const int TrialDays = 14;
     /// <summary>Free cases a new shop may open before buying a licence (sample cases do not count).</summary>

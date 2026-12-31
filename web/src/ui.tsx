@@ -1,6 +1,6 @@
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { formatJalaliDate } from "./jalali";
+import { useId, useState, type ReactNode } from "react";
 import type React from "react";
-import { JALALI_MONTHS, daysInJalaliMonth, jalaliToIsoDate, toJalali, formatJalaliDate } from "./jalali";
 
 export { formatJalaliDate };
 
@@ -76,60 +76,7 @@ export function toLatinDigits(raw: string): string {
     .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
 }
 
-/**
- * Jalali day picker (year / month / day). Value is Gregorian YYYY-MM-DD for the API, or "".
- * Never uses a browser Gregorian calendar control.
- */
-export function JalaliDateField({ value, onChange, allowEmpty = false, emptyLabel = "خالی" }: {
-  value: string; onChange: (iso: string) => void; allowEmpty?: boolean; emptyLabel?: string;
-}) {
-  const now = useMemo(() => toJalali(new Date()), []);
-  const parsed = value ? toJalali(value.slice(0, 10)) : null;
-  const year = parsed?.year ?? now.year;
-  const month = parsed?.month ?? now.month;
-  const day = Math.min(parsed?.day ?? now.day, daysInJalaliMonth(year, month));
-  const years = useMemo(() => Array.from({ length: 40 }, (_, i) => now.year - 30 + i), [now.year]);
-  const dim = daysInJalaliMonth(year, month);
-
-  function commit(y: number, m: number, d: number) {
-    const iso = jalaliToIsoDate(y, m, Math.min(d, daysInJalaliMonth(y, m)));
-    if (iso) onChange(iso);
-  }
-
-  return (
-    <div className="jalali-date" role="group" aria-label="تاریخ شمسی">
-      {allowEmpty && (
-        <label className="check">
-          <input type="checkbox" checked={!value} onChange={(e) => {
-            if (e.target.checked) onChange("");
-            else commit(year, month, day);
-          }} />
-          <span>{emptyLabel}</span>
-        </label>
-      )}
-      <div className="jalali-date-parts" hidden={allowEmpty && !value}>
-        <select aria-label="روز" className="font-num" value={day}
-          onChange={(e) => commit(year, month, Number(e.target.value))}>
-          {Array.from({ length: dim }, (_, i) => i + 1).map((d) => (
-            <option key={d} value={d}>{formatNumber(d)}</option>
-          ))}
-        </select>
-        <select aria-label="ماه" value={month}
-          onChange={(e) => commit(year, Number(e.target.value), day)}>
-          {JALALI_MONTHS.map((name, i) => (
-            <option key={name} value={i + 1}>{name}</option>
-          ))}
-        </select>
-        <select aria-label="سال" className="font-num" value={year}
-          onChange={(e) => commit(Number(e.target.value), month, day)}>
-          {years.map((y) => (
-            <option key={y} value={y}>{y.toLocaleString("fa-IR", { useGrouping: false })}</option>
-          ))}
-        </select>
-      </div>
-    </div>
-  );
-}
+export { JalaliDateField } from "./calendar";
 
 /**
  * Searchable select: type to filter a long list (brands, models), pick with a tap, or keep what you typed.

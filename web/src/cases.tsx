@@ -1,3 +1,4 @@
+import { Calendar, todayIso } from "./calendar";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError } from "./api";
 import { BillingSection, CreditSheet, MoneyBar, MultiCatalogSheet, TechServiceBilling, toman as tomanFmt, type Billing } from "./billing";
@@ -1135,30 +1136,16 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
   );
 }
 
-/** Jalali-only promise picker: day chips (today / tomorrow / …) + hour, no Gregorian calendar anywhere. */
+/** Delivery promise: the Persian calendar (from today on) and an hour. */
 function PromisePicker({ onPick, busy }: { onPick: (iso: string) => void; busy: boolean }) {
-  const [dayOffset, setDayOffset] = useState(0);
+  const [day, setDay] = useState(todayIso);
   const [hour, setHour] = useState(18);
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date();
-    d.setDate(d.getDate() + i);
-    const label = i === 0 ? "امروز" : i === 1 ? "فردا" : new Intl.DateTimeFormat("fa-IR-u-ca-persian", { weekday: "long" }).format(d);
-    const date = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { day: "numeric", month: "long" }).format(d);
-    return { i, label, date };
-  });
-  const picked = new Date();
-  picked.setDate(picked.getDate() + dayOffset);
-  picked.setHours(hour, 0, 0, 0);
+  const [y, m, d] = day.split("-").map(Number) as [number, number, number];
+  const picked = new Date(y, m - 1, d, hour);
 
   return (
     <div className="promise">
-      <div className="chips">
-        {days.map((d) => (
-          <button key={d.i} type="button" className={`chip-button${dayOffset === d.i ? " active" : ""}`} onClick={() => setDayOffset(d.i)}>
-            {d.label} <span className="small">{d.date}</span>
-          </button>
-        ))}
-      </div>
+      <Calendar from={day} min={todayIso()} onPick={setDay} />
       <Field label="ساعت">
         <select value={hour} onChange={(e) => setHour(Number(e.target.value))}>
           {Array.from({ length: 15 }, (_, i) => 8 + i).map((h) => (
