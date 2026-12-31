@@ -51,6 +51,9 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<Asset> Assets => Set<Asset>();
+    public DbSet<CustomerSourceChange> CustomerSourceChanges => Set<CustomerSourceChange>();
+    public DbSet<StaffDocument> StaffDocuments => Set<StaffDocument>();
+    public DbSet<StaffDocumentEvent> StaffDocumentEvents => Set<StaffDocumentEvent>();
     public DbSet<Workflow> Workflows => Set<Workflow>();
     public DbSet<Stage> Stages => Set<Stage>();
     public DbSet<Transition> Transitions => Set<Transition>();
@@ -509,10 +512,35 @@ public sealed class ArteDbContext(DbContextOptions<ArteDbContext> options, ITena
             e.Property(x => x.Mobile).HasMaxLength(11);
             e.Property(x => x.FullName).HasMaxLength(120);
             e.Property(x => x.Notes).HasMaxLength(2000);
+            e.Property(x => x.AcquisitionSource).HasMaxLength(AcquisitionSources.MaxLength);
             e.HasIndex(x => new { x.TenantId, x.Mobile }).IsUnique().HasFilter("\"DeletedAt\" IS NULL");
             e.HasIndex(x => new { x.TenantId, x.CreatedAt });
             e.HasMany(x => x.Assets).WithOne().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<CustomerSourceChange>(e =>
+        {
+            e.Property(x => x.From).HasMaxLength(AcquisitionSources.MaxLength);
+            e.Property(x => x.To).HasMaxLength(AcquisitionSources.MaxLength);
+            e.HasIndex(x => new { x.TenantId, x.CustomerId, x.At });
+        });
+        b.Entity<StaffDocument>(e =>
+        {
+            e.Property(x => x.Kind).HasMaxLength(20);
+            e.Property(x => x.Serial).HasMaxLength(40);
+            e.Property(x => x.HandedTo).HasMaxLength(80);
+            e.Property(x => x.ReturnedTo).HasMaxLength(80);
+            e.Property(x => x.Note).HasMaxLength(500);
+            e.Property(x => x.StoragePath).HasMaxLength(200);
+            e.Property(x => x.ContentType).HasMaxLength(40);
+            e.HasIndex(x => new { x.TenantId, x.MembershipId });
+        });
+        b.Entity<StaffDocumentEvent>(e =>
+        {
+            e.Property(x => x.Type).HasMaxLength(20);
+            e.Property(x => x.Detail).HasMaxLength(500);
+            e.HasIndex(x => new { x.TenantId, x.DocumentId, x.At });
         });
 
         b.Entity<Asset>(e =>

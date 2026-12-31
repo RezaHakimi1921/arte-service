@@ -1085,7 +1085,7 @@ public static class CaseEndpoints
     private static async Task<object> BuildTechnicianBillingAsync(ArteDbContext db, Case c, Membership m, CancellationToken ct)
     {
         var assignedIds = await CaseServiceAccess.AssignedServiceIdsOnCaseAsync(db, m, c, ct);
-        if (assignedIds.Count == 0) return MinimalBillingView();
+        if (assignedIds.Count == 0 || m.IsApprentice) return MinimalBillingView();
 
         var services = await db.CaseServices.AsNoTracking()
             .Where(s => s.CaseId == c.Id && assignedIds.Contains(s.Id) && s.Status != CaseServiceStatuses.Cancelled)

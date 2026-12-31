@@ -33,7 +33,7 @@ public static class StandardCatalogEndpoints
                 ? new[] { vehicleKind }
                 : tenant.VehicleKinds;
             var allowedCats = StandardCatalogVisibility.AllowedCategories(tenant.OfferedServiceKeys);
-            var showCost = me.RequiredMembership.Role == Roles.Owner;
+            var showCost = me.RequiredMembership.SeesCost;
             var forManage = manage == true;
 
             var linked = await db.CatalogItems.AsNoTracking()

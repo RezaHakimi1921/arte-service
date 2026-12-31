@@ -462,7 +462,7 @@ public static class BillingEndpoints
                 || (x.Brand != null && EF.Functions.ILike(x.Brand, like, "\\")));
         }
         // Purchase prices and profit are the owner's alone, whatever permissions others were given.
-        var showCost = me.RequiredMembership.Role == Roles.Owner;
+        var showCost = me.RequiredMembership.SeesCost;
         return Results.Ok(await items.OrderBy(x => x.Title).Take(50)
             .Select(x => new
             {
@@ -503,7 +503,7 @@ public static class BillingEndpoints
     private static async Task<IResult> CatalogHistoryAsync(Guid id, RequestUser me, ArteDbContext db, CancellationToken ct)
     {
         if (!await db.CatalogItems.AnyAsync(x => x.Id == id, ct)) return Results.NotFound();
-        var showCost = me.RequiredMembership.Role == Roles.Owner;
+        var showCost = me.RequiredMembership.SeesCost;
         var rows = await db.CatalogPriceLogs.AsNoTracking().Where(x => x.CatalogItemId == id)
             .OrderByDescending(x => x.RecordedAt).ThenByDescending(x => x.Id).Take(300).ToListAsync(ct);
         var caseIds = rows.Where(r => r.CaseId != null).Select(r => r.CaseId!.Value).Distinct().ToList();
@@ -584,7 +584,7 @@ public static class BillingEndpoints
         var names = await db.Memberships.IgnoreQueryFilters([ArteDbContext.SupportFilter]).AsNoTracking().Where(x => performerIds.Contains(x.Id))
             .Select(x => new { x.Id, Name = x.DisplayName ?? x.User!.Mobile }).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
         var money = CaseMoney.Of(items, payments);
-        var showCost = m.Role == Roles.Owner;
+        var showCost = m.SeesCost;
 
         return new
         {

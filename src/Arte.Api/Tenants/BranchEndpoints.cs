@@ -52,7 +52,8 @@ public static class BranchEndpoints
                 var bdb = sp.GetRequiredService<ArteDbContext>();
                 var m = x.Membership;
                 var cases = bdb.Cases.AsNoTracking().Where(c => !c.IsSample);
-                if (!CaseAccess.CanSeeAll(m)) cases = cases.Where(c => c.AssigneeId == m.Id);
+                var mentor = m.IsApprentice ? m.MentorId : null;
+                if (!CaseAccess.CanSeeAll(m)) cases = cases.Where(c => c.AssigneeId == m.Id || (mentor != null && c.AssigneeId == mentor));
                 var open = await (from c in cases join s in bdb.Stages on c.StageId equals s.Id where !s.IsTerminal
                                   select new { s.Category, c.WaitReason, c.AssigneeId }).ToListAsync(ct);
                 var deliveredToday = await (from c in cases join s in bdb.Stages on c.StageId equals s.Id

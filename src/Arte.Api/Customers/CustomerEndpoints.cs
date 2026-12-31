@@ -12,7 +12,9 @@ namespace Arte.Api.Customers;
 
 public static class CustomerEndpoints
 {
-    public sealed record CustomerInput(string? Mobile, string? FullName, string? Notes);
+    public sealed record CustomerInput(string? Mobile, string? FullName, string? Notes, string? AcquisitionSource = null);
+    public sealed record SourceInput(string? Source);
+    public sealed record SourceList(string[]? Items);
     public sealed record AssetInput(string? Kind, string? Title, string? Identifier, Dictionary<string, string>? Attributes);
 
     private const int MaxAttributes = 20;
@@ -22,11 +24,65 @@ public static class CustomerEndpoints
         var read = app.MapGroup("/api/v1/customers").RequireTenant();
         var write = app.MapGroup("/api/v1").RequirePermission(Permissions.CasesCreate);
 
-        read.MapGet("/", async (string? q, int? page, RequestUser me, ArteDbContext db, CancellationToken ct) =>
+        // Intake: whoever can register a vehicle looks one customer up by the full mobile number; browsing stays closed to him.
+        read.MapGet("/lookup", async (string? mobile, ArteDbContext db, CancellationToken ct) =>
+        {
+            if (!IsShopMobile(mobile, out var m))
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["mobile"] = ["شماره باید با ۰۹ شروع شود و ۱۱ رقم باشد."] });
+            var c = await db.Customers.AsNoTracking().Include(x => x.Assets).SingleOrDefaultAsync(x => x.Mobile == m, ct);
+            return c is null
+                ? Results.NotFound()
+                : Results.Ok(new { c.Id, c.Mobile, c.FullName, c.AcquisitionSource, Assets = c.Assets.OrderBy(a => a.CreatedAt).Select(AssetView) });
+        }).RequirePermission(Permissions.CasesIntake);
+
+        app.MapGet("/api/v1/acquisition-sources", async (RequestUser me, ArteDbContext db, CancellationToken ct) =>
+            Results.Ok(new { Items = await SourcesAsync(db, me.RequiredMembership.TenantId, ct) })).RequireTenant();
+
+        app.MapPut("/api/v1/settings/acquisition-sources", async (SourceList req, RequestUser me, ArteDbContext db, Audit audit, CancellationToken ct) =>
+        {
+            var items = (req.Items ?? []).Select(Clean).OfType<string>().Distinct().ToArray();
+            if (items.Length is 0 or > 20 || items.Any(i => i.Length > AcquisitionSources.MaxLength))
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["items"] = ["بین ۱ تا ۲۰ مورد، هر کدام حداکثر ۶۰ حرف."] });
+            var t = await db.Tenants.SingleAsync(x => x.Id == me.RequiredMembership.TenantId, ct);
+            t.CustomerSources = items;
+            audit.Record("settings.acquisition_sources", t.Id, me.RequiredUserId, string.Join("، ", items));
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(new { Items = items });
+        }).RequirePermission(Permissions.SettingsManage);
+
+        app.MapPut("/api/v1/customers/{id:guid}/source", async (Guid id, SourceInput req, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct) =>
+        {
+            var c = await db.Customers.SingleOrDefaultAsync(x => x.Id == id, ct);
+            if (c is null) return Results.NotFound();
+            var source = Clean(req.Source);
+            if (source is null || !(await SourcesAsync(db, c.TenantId, ct)).Contains(source))
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["source"] = ["یکی از گزینه‌های فهرست را انتخاب کنید."] });
+            if (c.AcquisitionSource != source)
+            {
+                SetSource(db, c, source, me.RequiredUserId, clock.UtcNow);
+                await db.SaveChangesAsync(ct);
+            }
+            return Results.Ok(new { c.Id, c.AcquisitionSource });
+        }).RequirePermission(Permissions.CasesIntake);
+
+        read.MapGet("/{id:guid}/source-history", async (Guid id, RequestUser me, ArteDbContext db, CancellationToken ct) =>
+        {
+            if (!CanBrowse(me)) return Forbidden();
+            if (!await db.Customers.AnyAsync(c => c.Id == id, ct)) return Results.NotFound();
+            var rows = await db.CustomerSourceChanges.AsNoTracking().Where(x => x.CustomerId == id)
+                .OrderByDescending(x => x.At).ThenByDescending(x => x.Id).Take(50).ToListAsync(ct);
+            var userIds = rows.Select(r => r.ChangedBy).Distinct().ToList();
+            var names = await db.Memberships.AsNoTracking().Where(m => userIds.Contains(m.UserId))
+                .Select(m => new { m.UserId, Name = m.DisplayName ?? m.User!.Mobile }).ToDictionaryAsync(x => x.UserId, x => x.Name, ct);
+            return Results.Ok(rows.Select(r => new { r.From, r.To, r.At, By = names.GetValueOrDefault(r.ChangedBy) }));
+        });
+
+        read.MapGet("/", async (string? q, int? page, string? source, RequestUser me, ArteDbContext db, CancellationToken ct) =>
         {
             if (!CanBrowse(me)) return Forbidden();
 
             var query = db.Customers.AsNoTracking();
+            if (!string.IsNullOrWhiteSpace(source)) query = query.Where(c => c.AcquisitionSource == source);
             var term = q?.Trim();
             if (!string.IsNullOrEmpty(term))
             {
@@ -55,7 +111,7 @@ public static class CustomerEndpoints
             var items = await query
                 .Select(c => new
                 {
-                    c.Id, c.Mobile, c.FullName, c.CreatedAt,
+                    c.Id, c.Mobile, c.FullName, c.CreatedAt, c.AcquisitionSource,
                     AssetCount = c.Assets.Count,
                     VehicleTitle = c.Assets.OrderByDescending(a => a.CreatedAt).Select(a => a.Title).FirstOrDefault(),
                     LastVisitAt = db.Cases.Where(k => k.CustomerId == c.Id && !k.IsSample)
@@ -71,7 +127,7 @@ public static class CustomerEndpoints
                 var s = stats[c.Id];
                 return new
                 {
-                    c.Id, c.Mobile, c.FullName, c.AssetCount, c.VehicleTitle,
+                    c.Id, c.Mobile, c.FullName, c.AcquisitionSource, c.AssetCount, c.VehicleTitle,
                     s.VisitCount, s.ValueRials, DebtRials = s.DebtRials,
                     LastVisitAt = s.LastVisitAt ?? c.LastVisitAt,
                 };
@@ -87,7 +143,7 @@ public static class CustomerEndpoints
             return Results.Ok(ToView(c, stats[c.Id]));
         });
 
-        write.MapPost("/customers", async (CustomerInput req, ArteDbContext db, IClock clock, CancellationToken ct) =>
+        app.MapPost("/api/v1/customers", async (CustomerInput req, RequestUser me, ArteDbContext db, IClock clock, CancellationToken ct) =>
         {
             var errors = Validate(req, requireMobile: true, out var mobile);
             if (errors.Count > 0) return Results.ValidationProblem(errors);
@@ -96,12 +152,17 @@ public static class CustomerEndpoints
             if (existing != Guid.Empty)
                 return Results.Problem(statusCode: 409, title: "مشتری با این شماره وجود دارد.", extensions: new Dictionary<string, object?> { ["customerId"] = existing });
 
+            var source = Clean(req.AcquisitionSource);
+            if (source is not null && !(await SourcesAsync(db, me.RequiredMembership.TenantId, ct)).Contains(source))
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["acquisitionSource"] = ["یکی از گزینه‌های فهرست را انتخاب کنید."] });
+
             var now = clock.UtcNow;
             var customer = new Customer
             {
                 Mobile = mobile!, FullName = Clean(req.FullName), Notes = Clean(req.Notes), CreatedAt = now, UpdatedAt = now,
             };
             db.Customers.Add(customer);
+            if (source is not null) SetSource(db, customer, source, me.RequiredUserId, now);
             try
             {
                 await db.SaveChangesAsync(ct);
@@ -111,7 +172,7 @@ public static class CustomerEndpoints
                 return Results.Problem(statusCode: 409, title: "مشتری با این شماره وجود دارد.");
             }
             return Results.Created($"/api/v1/customers/{customer.Id}", ToView(customer));
-        });
+        }).RequirePermission(Permissions.CasesIntake);
 
         write.MapPatch("/customers/{id:guid}", async (Guid id, CustomerInput req, ArteDbContext db, IClock clock, CancellationToken ct) =>
         {
@@ -252,6 +313,19 @@ public static class CustomerEndpoints
         });
     }
 
+    private static async Task<string[]> SourcesAsync(ArteDbContext db, Guid tenantId, CancellationToken ct) =>
+        await db.Tenants.AsNoTracking().Where(t => t.Id == tenantId).Select(t => t.CustomerSources).SingleAsync(ct)
+        is { Length: > 0 } own ? own : AcquisitionSources.Defaults;
+
+    private static void SetSource(ArteDbContext db, Customer c, string source, Guid userId, DateTimeOffset now)
+    {
+        db.CustomerSourceChanges.Add(new CustomerSourceChange
+        {
+            TenantId = c.TenantId, CustomerId = c.Id, From = c.AcquisitionSource, To = source, ChangedBy = userId, At = now,
+        });
+        c.AcquisitionSource = source;
+    }
+
     /// <summary>Technicians see customers through their own cases, not by browsing the whole list.</summary>
     private static bool CanBrowse(RequestUser me) =>
         me.RequiredMembership.Has(Permissions.CasesCreate) || me.RequiredMembership.Has(Permissions.CasesViewAll);
@@ -349,7 +423,7 @@ public static class CustomerEndpoints
 
     private static object ToView(Customer c, CustomerStats? stats = null) => new
     {
-        c.Id, c.Mobile, c.FullName, c.Notes, c.CreatedAt,
+        c.Id, c.Mobile, c.FullName, c.Notes, c.CreatedAt, c.AcquisitionSource,
         VisitCount = stats?.VisitCount ?? 0,
         ValueRials = stats?.ValueRials ?? 0L,
         DebtRials = stats?.DebtRials ?? 0L,

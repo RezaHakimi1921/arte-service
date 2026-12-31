@@ -37,10 +37,10 @@ public sealed class WorkshopFeedbackTests(ArteApiFactory api)
         detail.GetProperty("services").EnumerateArray().Single(s => s.GetProperty("title").GetString() == title).GetProperty("id").GetGuid();
 
     private static async Task Assign(HttpClient owner, Guid caseId, Guid serviceId, Guid membershipId) =>
-        Assert.True((await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{serviceId}/assign", new { membershipId })).IsSuccessStatusCode);
+        Assert.True((await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/services/{serviceId}/assign", new { membershipIds = new[] { membershipId } })).IsSuccessStatusCode);
 
     private static async Task<Guid[]> CaseIds(HttpClient c) =>
-        (await Json(await c.GetAsync("/api/v1/cases?all=true"))).GetProperty("items").EnumerateArray().Select(x => x.GetProperty("id").GetGuid()).ToArray();
+        (await Json(await c.GetAsync("/api/v1/cases?all=true"))).EnumerateArray().Select(x => x.GetProperty("id").GetGuid()).ToArray();
 
     // ───────── 1. mechanic ─────────
 
@@ -56,8 +56,8 @@ public sealed class WorkshopFeedbackTests(ArteApiFactory api)
         Assert.Equal([mine], await CaseIds(mech));
         Assert.Equal(HttpStatusCode.NotFound, (await mech.GetAsync($"/api/v1/cases/{theirs}")).StatusCode);
         // A service-only mechanic may read the damage list of his case (was 404).
-        Assert.Equal(HttpStatusCode.OK, (await mech.GetAsync($"/api/v1/cases/{mine}/damages")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await mech.GetAsync($"/api/v1/cases/{theirs}/damages")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await mech.GetAsync($"/api/v1/cases/{mine}/customer-damages")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await mech.GetAsync($"/api/v1/cases/{theirs}/customer-damages")).StatusCode);
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public sealed class WorkshopFeedbackTests(ArteApiFactory api)
         Assert.False((await apprentice.PostAsJsonAsync($"/api/v1/cases/{served}/services/{ServiceId(detail, "ترمز")}/status", new { status = "in_progress" })).IsSuccessStatusCode);
         var seniorCase = await Json(await apprentice.GetAsync($"/api/v1/cases/{seniors}"));
         Assert.False(seniorCase.GetProperty("canEdit").GetBoolean());
-        Assert.Equal(HttpStatusCode.NotFound, (await apprentice.GetAsync($"/api/v1/cases/{seniors}/damages")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await apprentice.GetAsync($"/api/v1/cases/{seniors}/customer-damages")).StatusCode);
     }
 
     [Fact]
