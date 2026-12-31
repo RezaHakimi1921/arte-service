@@ -83,7 +83,7 @@ public static class DamageEndpoints
     {
         var m = me.RequiredMembership;
         var c = await db.Cases.AsNoTracking().SingleOrDefaultAsync(x => x.Id == caseId, ct);
-        if (c is null || !CaseAccess.CanSee(m, c)) return Results.NotFound();
+        if (c is null || m.IsApprentice || !await CaseServiceAccess.CanSeeCaseAsync(db, m, c, ct)) return Results.NotFound();
 
         var reports = await db.CustomerDamageReports.AsNoTracking().Where(x => x.CaseId == caseId && x.VoidedAt == null)
             .OrderBy(x => x.CreatedAt).ToListAsync(ct);
@@ -337,7 +337,7 @@ public static class DamageEndpoints
     {
         var m = me.RequiredMembership;
         var c = await db.Cases.AsNoTracking().SingleOrDefaultAsync(x => x.Id == caseId, ct);
-        if (c is null || !CaseAccess.CanSee(m, c)) return Results.NotFound();
+        if (c is null || m.IsApprentice || !await CaseServiceAccess.CanSeeCaseAsync(db, m, c, ct)) return Results.NotFound();
 
         var rows = await ProjectShopLosses(db, db.ShopLossReports.AsNoTracking().Where(x => x.CaseId == caseId), ct);
         return Results.Ok(rows);

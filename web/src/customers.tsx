@@ -1,3 +1,5 @@
+import { CustomerSource, useSources } from "./intakeParts";
+import { SelectField, SelectSheet } from "./sheet";
 import { createPortal } from "react-dom";
 import { VehicleForm } from "./vehicleForm";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
@@ -9,12 +11,13 @@ import { caseCode, statusText } from "./labels";
 
 type CustomerRow = {
   id: string; mobile: string; fullName: string | null; assetCount: number;
-  vehicleTitle: string | null; visitCount: number; valueRials: number;
+  vehicleTitle: string | null; acquisitionSource: string | null; visitCount: number; valueRials: number;
   debtRials: number; lastVisitAt: string | null;
 };
 type AssetView = { id: string; title: string; identifier: string | null; kind: string | null; attributes: Record<string, string> | null };
 type CustomerView = {
   id: string; mobile: string; fullName: string | null; notes: string | null;
+  acquisitionSource: string | null;
   visitCount: number; valueRials: number; debtRials: number; lastVisitAt: string | null; assets: AssetView[];
 };
 type TrashRow = { id: string; mobile: string; fullName: string | null; deletedAt: string };
@@ -97,6 +100,9 @@ export function Customers({ canEdit, onNewCase, newCaseLabel = "پذیرش جد�
   onProfileChange: (next: CustomerProfileState | null) => void;
 }) {
   const [q, setQ] = useState("");
+  const sources = useSources();
+  const [source, setSource] = useState("");
+  const [pickSource, setPickSource] = useState(false);
   const [rows, setRows] = useState<CustomerRow[] | null>(null);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
@@ -113,7 +119,7 @@ export function Customers({ canEdit, onNewCase, newCaseLabel = "پذیرش جد�
     else setLoadingMore(true);
     try {
       const data = await api<CustomerRow[]>(
-        `/api/v1/customers?q=${encodeURIComponent(toLatinDigits(term))}&page=${pageNum}`,
+        `/api/v1/customers?q=${encodeURIComponent(toLatinDigits(term))}&page=${pageNum}${source ? `&source=${encodeURIComponent(source)}` : ""}`,
       );
       if (seq !== reqSeq.current) return;
       setRows((prev) => (append && prev ? [...prev, ...data] : data));
@@ -126,7 +132,7 @@ export function Customers({ canEdit, onNewCase, newCaseLabel = "پذیرش جد�
     } finally {
       if (seq === reqSeq.current) setLoadingMore(false);
     }
-  }, []);
+  }, [source]);
 
   useEffect(() => {
     const t = setTimeout(() => { void load(q, 1, false); }, 250);
@@ -168,6 +174,11 @@ export function Customers({ canEdit, onNewCase, newCaseLabel = "پذیرش جد�
         {q && <button type="button" onClick={() => setQ("")}>پاک کردن</button>}
       </label>
 
+      <SelectField label={source || undefined} placeholder="راه آشنایی: همه" onOpen={() => setPickSource(true)} />
+      <SelectSheet open={pickSource} title="راه آشنایی" value={source || null} noneLabel="همه"
+        items={(sources ?? []).map((s) => ({ value: s, label: s }))}
+        onClose={() => setPickSource(false)} onSelect={(v) => { setSource(v ?? ""); setPickSource(false); }} />
+
       {undo && (
         <div className="toast" role="status">
           <span>«{undo.name}» حذف شد.</span>
@@ -183,7 +194,7 @@ export function Customers({ canEdit, onNewCase, newCaseLabel = "پذیرش جد�
         </div>
       )}
       {rows && !loadError && rows.length === 0 && (
-        q.trim()
+        q.trim() || source
           ? <p className="empty muted">مشتری‌ای با این مشخصات پیدا نشد.</p>
           : <div className="empty-state"><h2>هنوز مشتری‌ای ثبت نشده</h2><p className="muted">مشتری‌ها هنگام پذیرش خودکار ثبت می‌شوند. این‌جا سابقه هر مشتری و وسیله‌اش را می‌بینید.</p></div>
       )}
@@ -199,6 +210,7 @@ export function Customers({ canEdit, onNewCase, newCaseLabel = "پذیرش جد�
                 <span>
                   <b>{c.fullName ?? "بدون نام"}</b>
                   <small className="font-num" dir="ltr">{c.mobile}</small>
+                  {c.acquisitionSource && <small className="muted">آشنایی: {c.acquisitionSource}</small>}
                   {c.debtRials > 0 && <Badge tone="warn">بدهکار · {toman(c.debtRials)}</Badge>}
                 </span>
               </span>
@@ -391,6 +403,7 @@ function ProfileDrawer({ mode, id, assetFilter, creditOnly, canEdit, onClose, on
               </button>
             </div>
             <p className="muted small cust-visit-line">{visitWhen(c.lastVisitAt)}</p>
+            <CustomerSource customerId={c.id} value={c.acquisitionSource} onSaved={(v) => { setC({ ...c, acquisitionSource: v }); onChanged(); }} />
 
             <section className="cust-section">
               <SectionHead id="cust-assets" title="وسایل نقلیه" action={canEdit ? (

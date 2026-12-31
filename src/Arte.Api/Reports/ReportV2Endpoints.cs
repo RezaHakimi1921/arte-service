@@ -10,7 +10,7 @@ namespace Arte.Api.Reports;
 
 /// <summary>
 /// Report hub (plan 50, phases 3–5). The older summary and workshop routes stay.
-/// Purchase price and profit numbers are the owner's. Staff pay stays visible to anyone with reports.view,
+/// Purchase price and profit: the owner and a senior with report access (Membership.SeesCost). Staff pay stays visible to anyone with reports.view,
 /// including the supervisor.
 /// </summary>
 public static class ReportV2Endpoints
@@ -22,12 +22,14 @@ public static class ReportV2Endpoints
         app.MapGet("/api/v1/reports/losses", LossesAsync).RequirePermission(Permissions.ReportsView);
         app.MapGet("/api/v1/reports/work", WorkAsync).RequirePermission(Permissions.ReportsView);
         app.MapGet("/api/v1/reports/satisfaction", SatisfactionAsync).RequirePermission(Permissions.ReportsView);
+        app.MapGet("/api/v1/reports/acquisition", AcquisitionAsync).RequirePermission(Permissions.ReportsView);
+        app.MapGet("/api/v1/reports/deposits", DepositsAsync).RequirePermission(Permissions.ReportsView);
     }
 
     private static async Task<IResult> OverviewAsync(DateTimeOffset from, DateTimeOffset to, ArteDbContext db, RequestUser me, CancellationToken ct)
     {
         if (!ReportPeriod.TryNormalize(from, to, out from, out to, out var rangeError)) return rangeError!;
-        var owner = IsOwner(me);
+        var owner = SeesCost(me);
         var bundle = await LoadProfitAsync(db, from, to, ct);
         var openCount = await (
             from c in db.Cases
@@ -75,7 +77,7 @@ public static class ReportV2Endpoints
     private static async Task<IResult> ProfitAsync(DateTimeOffset from, DateTimeOffset to, int? page, int? pageSize, ArteDbContext db, RequestUser me, CancellationToken ct)
     {
         if (!ReportPeriod.TryNormalize(from, to, out from, out to, out var rangeError)) return rangeError!;
-        var owner = IsOwner(me);
+        var owner = SeesCost(me);
         var (p, size) = ReportPeriod.Page(page, pageSize);
         var bundle = await LoadProfitAsync(db, from, to, ct);
         var profit = bundle.Profit;
@@ -119,10 +121,68 @@ public static class ReportV2Endpoints
         });
     }
 
+    /// <summary>New customers and first-delivery sales of the period, by how they found the shop.</summary>
+    private static async Task<IResult> AcquisitionAsync(DateTimeOffset from, DateTimeOffset to, ArteDbContext db, CancellationToken ct)
+    {
+        if (!ReportPeriod.TryNormalize(from, to, out from, out to, out var rangeError)) return rangeError!;
+        var added = await db.Customers.AsNoTracking()
+            .Where(c => !c.IsSample && c.CreatedAt >= from && c.CreatedAt < to)
+            .GroupBy(c => c.AcquisitionSource)
+            .Select(g => new { Source = g.Key, Count = g.Count() })
+            .ToListAsync(ct);
+        var sales = await ReportPeriod.SalesAsync(db, from, to, ct);
+        var caseIds = sales.Lines.Select(l => l.CaseId).Distinct().ToList();
+        var sourceByCase = await (
+            from c in db.Cases.AsNoTracking()
+            join cu in db.Customers.IgnoreQueryFilters([ArteDbContext.SoftDeleteFilter]) on c.CustomerId equals cu.Id
+            where c.DeletedAt == null && caseIds.Contains(c.Id)
+            select new { c.Id, cu.AcquisitionSource }).ToDictionaryAsync(x => x.Id, x => x.AcquisitionSource, ct);
+        // Same sales figure as the sales report: line totals after line discounts.
+        var salesBySource = sales.Lines.Where(l => sourceByCase.ContainsKey(l.CaseId))
+            .GroupBy(l => sourceByCase[l.CaseId] ?? "")
+            .ToDictionary(g => g.Key, g => PeriodProfit.Compute(g.ToList(), 0, 0).SalesRials);
+        var countBySource = added.ToDictionary(x => x.Source ?? "", x => x.Count);
+        var items = countBySource.Keys.Union(salesBySource.Keys)
+            .Select(k => new
+            {
+                Source = k.Length == 0 ? null : k,
+                Customers = countBySource.GetValueOrDefault(k),
+                SalesRials = salesBySource.GetValueOrDefault(k),
+            })
+            .OrderByDescending(x => x.Customers).ThenByDescending(x => x.SalesRials)
+            .ToList();
+        return Results.Ok(new { From = from, To = to, Items = items });
+    }
+
+    /// <summary>Money received before the vehicle was first delivered (بیعانه).</summary>
+    private static async Task<IResult> DepositsAsync(DateTimeOffset from, DateTimeOffset to, ArteDbContext db, RequestUser me, CancellationToken ct)
+    {
+        if (!SeesCost(me)) return Results.Problem(statusCode: 403, title: "دسترسی لازم را ندارید.");
+        if (!ReportPeriod.TryNormalize(from, to, out from, out to, out var rangeError)) return rangeError!;
+        var rows = await (
+            from p in db.Payments.AsNoTracking()
+            join c in db.Cases on p.CaseId equals c.Id
+            where p.PaidAt >= @from && p.PaidAt < to && c.DeletedAt == null && !c.IsSample
+                  && (c.FirstDeliveredAt == null || p.PaidAt < c.FirstDeliveredAt)
+            orderby p.PaidAt descending
+            select new { CaseId = c.Id, c.Number, c.CustomerId, p.AmountRials, p.PaidAt, Delivered = c.FirstDeliveredAt != null })
+            .ToListAsync(ct);
+        var names = await CustomerNamesAsync(db, rows.Select(r => r.CustomerId), ct);
+        return Results.Ok(new
+        {
+            From = from, To = to,
+            TotalRials = rows.Sum(r => r.AmountRials),
+            Items = rows.Take(200).Select(r => new
+            {
+                r.CaseId, r.Number, Customer = names.GetValueOrDefault(r.CustomerId), r.AmountRials, r.PaidAt, r.Delivered,
+            }),
+        });
+    }
+
     private static async Task<IResult> LossesAsync(DateTimeOffset from, DateTimeOffset to, ArteDbContext db, RequestUser me, CancellationToken ct)
     {
         if (!ReportPeriod.TryNormalize(from, to, out from, out to, out var rangeError)) return rangeError!;
-        var owner = IsOwner(me);
+        var owner = SeesCost(me);
         var sales = await ReportPeriod.SalesAsync(db, from, to, ct);
         var losses = await LoadLossesAsync(db, from, to, sales.Lines, ct);
         var caseIds = losses.Damages.Select(d => d.CaseId)
@@ -352,7 +412,7 @@ public static class ReportV2Endpoints
         });
     }
 
-    private static bool IsOwner(RequestUser me) => me.RequiredMembership.Role == Roles.Owner;
+    private static bool SeesCost(RequestUser me) => me.RequiredMembership.SeesCost;
 
     private sealed record ProfitBundle(PeriodSales Sales, IReadOnlyList<CaseItem> Lines, PeriodProfit.Result Profit, Dictionary<Guid, CaseMeta> CaseMeta);
     private sealed record CaseMeta(Guid Id, long Number, Guid CustomerId);

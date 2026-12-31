@@ -15,7 +15,10 @@ public static class CaseAccess
     public static bool CanSeeAll(Membership m) => m.Has(Permissions.CasesViewAll) || m.Has(Permissions.CasesCreate);
 
     /// <summary>Coordinator / view-all only; service-assigned technicians use <see cref="CaseServiceAccess.CanSeeCaseAsync"/>.</summary>
-    public static bool CanSee(Membership m, Case c) => CanSeeAll(m) || c.AssigneeId == m.Id;
+    public static bool CanSee(Membership m, Case c) => CanSeeAll(m) || c.AssigneeId == m.Id || IsMentorsCase(m, c);
+
+    /// <summary>An apprentice looks at the cases his senior is responsible for; looking only.</summary>
+    public static bool IsMentorsCase(Membership m, Case c) => m.IsApprentice && m.MentorId != null && c.AssigneeId == m.MentorId;
 
     public static bool CanManageServices(Membership m) => CaseServiceAccess.CanManageServices(m);
 

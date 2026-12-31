@@ -123,7 +123,7 @@ export function JalaliDateField({ value, onChange, allowEmpty = false, emptyLabe
         <select aria-label="سال" className="font-num" value={year}
           onChange={(e) => commit(Number(e.target.value), month, day)}>
           {years.map((y) => (
-            <option key={y} value={y}>{formatNumber(y)}</option>
+            <option key={y} value={y}>{y.toLocaleString("fa-IR", { useGrouping: false })}</option>
           ))}
         </select>
       </div>

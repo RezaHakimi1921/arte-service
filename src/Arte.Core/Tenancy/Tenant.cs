@@ -74,6 +74,8 @@ public sealed class Tenant
     public string? Phone { get; set; }
     public string? Address { get; set; }
     public long LastCaseNumber { get; set; }
+    /// <summary>The branch's own «how did you find us» choices; null means the defaults.</summary>
+    public string[]? CustomerSources { get; set; }
     /// <summary>Business setting: every new case must be assigned to someone at intake.</summary>
     public bool RequireAssigneeOnIntake { get; set; } = true;
     /// <summary>Which intake is the main button: <see cref="PrimaryIntakes"/>.</summary>

@@ -107,7 +107,7 @@ public static class ReportEndpoints
         var partsProfit = CaseMoney.PartsProfitRials(billable);
         var missingPurchasePrice = CaseMoney.MissingPurchasePriceCount(billable);
         // What was sold most: goods and work of the delivered cases, by name (one name = one row in the catalog).
-        var isOwner = me.RequiredMembership.Role == Roles.Owner;
+        var isOwner = me.RequiredMembership.SeesCost;
         var topItems = billable.GroupBy(i => (Kind: i.Kind == ItemKinds.Part ? ItemKinds.Part : ItemKinds.Labor, i.Title))
             .Select(g => new
             {
@@ -150,8 +150,8 @@ public static class ReportEndpoints
             Opened = opened, Delivered = deliveredCount,
             SalesRials = sales, PartsRials = parts, WorkRials = work,
             // Profit is the owner's alone.
-            PartsProfitRials = me.RequiredMembership.Role == Roles.Owner ? partsProfit : (long?)null,
-            MissingPurchasePriceCount = me.RequiredMembership.Role == Roles.Owner ? missingPurchasePrice : (int?)null,
+            PartsProfitRials = me.RequiredMembership.SeesCost ? partsProfit : (long?)null,
+            MissingPurchasePriceCount = me.RequiredMembership.SeesCost ? missingPurchasePrice : (int?)null,
             ReceivedRials = received, ReceivablesRials = receivables,
             Staff = staff,
             TopItems = topItems,

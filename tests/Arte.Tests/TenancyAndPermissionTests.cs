@@ -94,7 +94,8 @@ public sealed class TenancyAndPermissionTests(ArteApiFactory api)
 
         Assert.Equal(HttpStatusCode.Forbidden, (await tech.GetAsync("/api/v1/staff")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await tech.GetAsync("/api/v1/customers")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await tech.PostAsJsonAsync("/api/v1/customers", new { mobile = ArteApiFactory.NewMobile() })).StatusCode);
+        // Registering at intake is allowed (cases.intake); browsing the list is not.
+        Assert.Equal(HttpStatusCode.Created, (await tech.PostAsJsonAsync("/api/v1/customers", new { mobile = ArteApiFactory.NewMobile() })).StatusCode);
     }
 
     [Fact]

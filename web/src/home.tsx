@@ -9,6 +9,7 @@ import { StarRow, roundScore, scoreText } from "./survey";
 import { formatNumber } from "./ui";
 import { ServiceWork } from "./work";
 import { Skeleton } from "./design";
+import { DraftCard } from "./intakeParts";
 
 const faScore = (n: number) => new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 1 }).format(roundScore(n));
 
@@ -56,7 +57,7 @@ function Icon({ name }: { name: IconName }) {
  * Home: who and when, the one main action, the shop in four numbers, then what needs attention and what is ready.
  * Technicians see their own numbers and jobs. Wide screens put the lists side by side.
  */
-export function HomeView({ name, license, canReports, canCreate, onOpen, onOpenSurvey, intake, onStartIntake, draft = false, onOpenCases, surveyEnabled, brand }: {
+export function HomeView({ name, license, canReports, canCreate, onOpen, onOpenSurvey, intake, onStartIntake, draft = false, draftScope, onDraftDiscarded, onOpenCases, surveyEnabled, brand }: {
   name: string | null;
   license: { status: LicenseStatus; open: () => void } | null;
   canReports: boolean;
@@ -65,6 +66,8 @@ export function HomeView({ name, license, canReports, canCreate, onOpen, onOpenS
   onStartIntake: (mode: IntakeMode) => void;
   /** Unfinished full intake: the main button continues it. */
   draft?: boolean;
+  draftScope: string;
+  onDraftDiscarded: () => void;
   onOpenCases: (f: CaseFilter) => void; surveyEnabled: boolean;
   /** In more than one branch: the way to the brand dashboard. */
   brand: { name: string | null; count: number; open: () => void } | null;
@@ -104,6 +107,8 @@ export function HomeView({ name, license, canReports, canCreate, onOpen, onOpenS
           <IntakeLaunchButtons intake={intake} draft={draft} tour onStart={onStartIntake} />
         )}
       </div>
+
+      {canCreate && draft && <DraftCard scope={draftScope} onContinue={() => onStartIntake("full")} onDiscarded={onDraftDiscarded} />}
 
       {license && license.status.state === "active" && (
         <button type="button" className="trial-banner" onClick={license.open}>

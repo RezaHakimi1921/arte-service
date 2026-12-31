@@ -55,7 +55,7 @@ type CaseDetailView = {
   photos: CasePhoto[]; trackingCode: string | null; photosVisibleByDefault: boolean; isSample?: boolean;
   transitions: TransitionView[]; motorType?: string | null; checklist?: CaseChecklistRow[]; findings?: CaseFinding[]; canEdit: boolean; canManage: boolean; canAssign: boolean; timeline: TimelineEntry[];
   canSeeTimeline?: boolean;
-  billing: Billing; warrantyUntil: string | null; creditDueAt: string | null;
+  billing: Billing; warrantyUntil: string | null; creditDueAt: string | null; moneyHidden?: boolean;
   pendingReceipts?: number;
   returnMarkedAt?: string | null; returnReason?: string | null;
   survey: CaseSurvey | null; canFollowUp: boolean;
@@ -69,7 +69,7 @@ type CaseDetailView = {
 type CaseServiceAccessFlags = {
   membershipId?: string;
   summaryOnly?: boolean;
-  canManage: boolean; canWork: boolean; canAssign: boolean; canSeePrice: boolean;
+  canManage: boolean; canWork: boolean; canAssign: boolean; canSeePrice: boolean; moneyHidden?: boolean;
   canEditPrice?: boolean; canRecordPerformer?: boolean; canRecordSelf?: boolean;
   canSeeAllWages?: boolean; canSeeOwnExpectedWage?: boolean;
 };
@@ -682,7 +682,7 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
       <div className="case-tabs case-tabs-seg" role="tablist" aria-label="بخش‌های پرونده">
         {([
           ["overview", "نمای کلی", IconGrid, false] as const,
-          ["invoice", "صورتحساب", IconReceipt, (c.pendingReceipts ?? 0) > 0] as const,
+          ...(c.moneyHidden ? [] : [["invoice", "صورتحساب", IconReceipt, (c.pendingReceipts ?? 0) > 0] as const]),
           ...(c.canSeeTimeline !== false ? [["timeline", "تاریخچه", IconClock, false] as const] : []),
         ]).map(([key, label, Icon, alert]) => (
           <button
@@ -864,7 +864,7 @@ export function CaseDetail({ id, onBack, onDeleted, focusSurvey = false, offered
         </div>
       )}
 
-      {tab === "invoice" && (
+      {tab === "invoice" && !c.moneyHidden && (
         <div className="case-tab-panel" role="tabpanel" id="case-panel-invoice" aria-labelledby="case-tab-invoice">
           {c.billing.myServices ? (
             <TechServiceBilling services={c.billing.myServices} />

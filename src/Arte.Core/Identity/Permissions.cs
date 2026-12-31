@@ -10,13 +10,15 @@ public static class Permissions
     public const string CasesIntake = "cases.intake";
     public const string PaymentsRecord = "payments.record";
     public const string ReportsView = "reports.view";
+    /// <summary>Purchase prices and profit for a senior mechanic. Never a default: the owner grants it.</summary>
+    public const string ReportsProfit = "reports.profit";
     public const string StaffManage = "staff.manage";
     public const string SettingsManage = "settings.manage";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>
     {
         CasesCreate, CasesAssign, CasesViewAll, CasesWork, CasesIntake,
-        PaymentsRecord, ReportsView, StaffManage, SettingsManage,
+        PaymentsRecord, ReportsView, ReportsProfit, StaffManage, SettingsManage,
     };
 }
 
@@ -25,7 +27,7 @@ public static class Roles
     public const string Owner = "owner";
     public const string Supervisor = "supervisor";
     public const string Technician = "technician";
-    /// <summary>کارآموز: sees the panel, changes nothing (read-only).</summary>
+    /// <summary>کارآموز: his senior's cases read-only, plus his own assigned services; no money.</summary>
     public const string Apprentice = "apprentice";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string> { Owner, Supervisor, Technician, Apprentice };
@@ -38,7 +40,8 @@ public static class Roles
         Supervisor => [Permissions.CasesCreate, Permissions.CasesAssign, Permissions.CasesViewAll, Permissions.CasesWork, Permissions.CasesIntake, Permissions.ReportsView],
         // مکانیک: takes cars in and does the work on his own jobs.
         Technician => [Permissions.CasesWork, Permissions.CasesIntake],
-        Apprentice => [Permissions.CasesViewAll],
+        // Works on the services given to him; sees his senior's cases read-only (Membership.MentorId).
+        Apprentice => [Permissions.CasesWork],
         _ => throw new ArgumentOutOfRangeException(nameof(role)),
     };
 }

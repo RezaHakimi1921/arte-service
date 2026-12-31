@@ -48,7 +48,7 @@ public sealed class RolesTests(ArteApiFactory api)
         Assert.DoesNotContain("staff.manage", senior);
 
         Assert.Equal(["cases.work", "cases.intake"], mechanic.OrderByDescending(x => x == "cases.work"));
-        Assert.Equal(["cases.view_all"], apprentice);
+        Assert.Equal(["cases.work"], apprentice);
     }
 
     [Fact]
@@ -78,6 +78,14 @@ public sealed class RolesTests(ArteApiFactory api)
         var (owner, _) = await api.NewBusinessAsync();
         var caseId = await OpenCase(owner);
         var apprentice = await MemberAsync(owner, "apprentice");
+        // Doc 66 §2: an apprentice sees his senior's cases and his own services; here neither applies.
+        var me = await Json(await apprentice.GetAsync("/api/v1/me"));
+        var staffId = (await Json(await owner.GetAsync("/api/v1/staff"))).EnumerateArray()
+            .Single(x => x.GetProperty("userId").GetGuid() == me.GetProperty("id").GetGuid()).GetProperty("id").GetGuid();
+        var ownerMembership = (await Json(await owner.GetAsync("/api/v1/staff"))).EnumerateArray()
+            .Single(x => x.GetProperty("role").GetString() == "owner").GetProperty("id").GetGuid();
+        (await owner.PatchAsJsonAsync($"/api/v1/staff/{staffId}", new { mentorId = ownerMembership })).EnsureSuccessStatusCode();
+        (await owner.PostAsJsonAsync($"/api/v1/cases/{caseId}/assign", new { assigneeId = ownerMembership })).EnsureSuccessStatusCode();
 
         // Looking works.
         Assert.Equal(HttpStatusCode.OK, (await apprentice.GetAsync("/api/v1/cases")).StatusCode);

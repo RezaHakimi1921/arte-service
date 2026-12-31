@@ -6,7 +6,7 @@ import { Field, JalaliDateField, MobileInput, NumberInput, formatNumber, toLatin
 import { resetWorkflow } from "./workflow";
 import { SMS_PATTERNS, fillSms, type SmsKey } from "./smsTexts";
 
-export type SettingsPage = "account" | "business" | "businessType" | "services" | "intake" | "workshop" | "checklistBindings" | "videotrash" | "finance" | "smsCredit" | "customer" | "catalog" | "receivables" | "staff" | "appearance" | "reports" | "smsLogs" | "license" | "admin";
+export type SettingsPage = "account" | "business" | "businessType" | "services" | "intake" | "workshop" | "checklistBindings" | "videotrash" | "finance" | "smsCredit" | "customer" | "catalog" | "receivables" | "staff" | "staffDocs" | "sources" | "appearance" | "reports" | "smsLogs" | "license" | "admin";
 
 export { ROLE_NAMES } from "./labels";
 import { ROLE_NAMES } from "./labels";
@@ -91,6 +91,7 @@ export function SettingsHome({ name, mobile, role, can, onOpen, onSignOut, openM
       {can("settings.manage") && (
         <Group title="کسب‌وکار">
           <Row icon="shop" title="اطلاعات کسب‌وکار" sub="نام، تلفن، نشانی" onClick={() => onOpen("business")} />
+          <Row icon="rules" title="راه‌های آشنایی مشتری" sub="گزینه‌های «چطور با ما آشنا شدید؟»" onClick={() => onOpen("sources")} />
           <Row icon="rules" title="نوع کسب‌وکار" sub="موتورسازی، خودرو، چندکاره…" onClick={() => onOpen("businessType")} />
           <Row icon="services" title="خدمات"
             sub={serviceProfileConfigured ? (serviceProfileSub ?? "تنظیم‌شده") : "مشخص نشده"}
@@ -117,9 +118,12 @@ export function SettingsHome({ name, mobile, role, can, onOpen, onSignOut, openM
           {can("cases.create") && <Row icon="price" title="فهرست قیمت" sub="کالا، اجرت و خدمات" onClick={() => onOpen("catalog")} />}
         </Group>
       )}
-      {can("staff.manage") && (
+      {(can("staff.manage") || role === "owner" || role === "supervisor") && (
         <Group title="مدیریت" tour="staff">
-          <Row icon="staff" title="کارکنان و دسترسی‌ها" onClick={() => onOpen("staff")} />
+          {can("staff.manage") && <Row icon="staff" title="کارکنان و دسترسی‌ها" onClick={() => onOpen("staff")} />}
+          {(role === "owner" || role === "supervisor") && (
+            <Row icon="staff" title="مدارک و سفته" sub={role === "owner" ? "مدارک کارکنان و تاریخچه‌ی سفته‌ها" : "مدارک کارآموزهای شما"} onClick={() => onOpen("staffDocs")} />
+          )}
         </Group>
       )}
       {isPlatformAdmin && (
@@ -1148,6 +1152,7 @@ type StaffRow = {
   fixedMonthlyRials: number | null; commissionType: string; commissionPercent: number | null;
   commissionFixedRials: number | null; commissionBase: string; surveyNotify: boolean;
   employmentStartedOn: string; employmentEndedOn: string | null;
+  mentorId: string | null; permissions: string[];
 };
 
 const COMMISSION_BASES: { value: string; label: string; hint: string }[] = [
@@ -1163,13 +1168,15 @@ type WorkTypePayRow = {
 };
 
 /** Pay settings for one staff member: fixed monthly salary and/or a commission per delivered case. */
-function StaffSheet({ row, surveyEnabled, offeredServiceKeys, onClose, onSaved }: {
-  row: StaffRow | null; surveyEnabled: boolean; offeredServiceKeys?: string[] | null; onClose: () => void; onSaved: () => void;
+function StaffSheet({ row, seniors, surveyEnabled, offeredServiceKeys, onClose, onSaved }: {
+  row: StaffRow | null; seniors: StaffRow[]; surveyEnabled: boolean; offeredServiceKeys?: string[] | null; onClose: () => void; onSaved: () => void;
 }) {
   const { notify } = useFeedback();
   const [name, setName] = useState("");
   const [role, setRole] = useState("technician");
   const [salary, setSalary] = useState("");
+  const [mentorId, setMentorId] = useState("");
+  const [seesProfit, setSeesProfit] = useState(false);
   const [employedFrom, setEmployedFrom] = useState("");
   const [employedUntil, setEmployedUntil] = useState("");
   const [type, setType] = useState("none");
@@ -1203,6 +1210,8 @@ function StaffSheet({ row, surveyEnabled, offeredServiceKeys, onClose, onSaved }
     setCredErrors({});
     setName(row.displayName ?? "");
     setRole(row.role);
+    setMentorId(row.mentorId ?? "");
+    setSeesProfit(row.permissions.includes("reports.profit"));
     setSalary(tomanDigits(row.fixedMonthlyRials));
     setEmployedFrom(row.employmentStartedOn?.slice(0, 10) ?? "");
     setEmployedUntil(row.employmentEndedOn?.slice(0, 10) ?? "");
@@ -1242,6 +1251,15 @@ function StaffSheet({ row, surveyEnabled, offeredServiceKeys, onClose, onSaved }
       if (surveyEnabled) body.surveyNotify = surveyNotify;
       if (type === "percent") body.commissionPercent = pct;
       if (row.role !== "owner") body.role = role;
+      if (row.role !== "owner" && role === "supervisor") {
+        // Keep what he already has; a change of role starts from that role's defaults.
+        const base = row.role === "supervisor" ? row.permissions : SUPERVISOR_DEFAULTS;
+        body.permissions = [...base.filter((p) => p !== "reports.profit"), ...(seesProfit ? ["reports.profit"] : [])];
+      }
+      if (role === "apprentice") {
+        if (mentorId) body.mentorId = mentorId;
+        else body.clearMentor = true;
+      }
       await api(`/api/v1/staff/${row.id}`, { method: "PATCH", body });
       notify("ذخیره شد");
       onSaved();
@@ -1300,10 +1318,17 @@ function StaffSheet({ row, surveyEnabled, offeredServiceKeys, onClose, onSaved }
               <select value={role} onChange={(e) => setRole(e.target.value)}>
                 <option value="technician">مکانیک: پذیرش و کار روی پرونده‌های خودش</option>
                 <option value="supervisor">مکانیک ارشد: همه‌ی پرونده‌ها، تأیید و گزارش‌ها</option>
-                <option value="apprentice">کارآموز: فقط مشاهده</option>
+                <option value="apprentice">کارآموز: کارهای سپرده‌شده + دیدن پرونده‌های ارشدش</option>
               </select>
             </Field>
           )}
+          {row.role !== "owner" && role === "supervisor" && (
+            <label className="check">
+              <input type="checkbox" checked={seesProfit} onChange={(e) => setSeesProfit(e.target.checked)} />
+              <span>قیمت خرید، سود و بیعانه‌ها را ببیند</span>
+            </label>
+          )}
+          {row.role !== "owner" && role === "apprentice" && <MentorField value={mentorId} seniors={seniors} onChange={setMentorId} />}
           <Field label="حقوق ثابت ماهانه (اختیاری)"><NumberInput value={salary} onChange={setSalary} max={11} suffix="تومان" /></Field>
           <Field label="شروع همکاری (برای سهم روزشمار حقوق)">
             <JalaliDateField value={employedFrom} onChange={setEmployedFrom} />
@@ -1489,6 +1514,24 @@ function StaffSheet({ row, surveyEnabled, offeredServiceKeys, onClose, onSaved }
   );
 }
 
+const SUPERVISOR_DEFAULTS = ["cases.create", "cases.assign", "cases.view_all", "cases.work", "cases.intake", "reports.view"];
+
+/** An apprentice sees his senior's cases, read-only. */
+function MentorField({ value, seniors, onChange }: { value: string; seniors: StaffRow[]; onChange: (v: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const chosen = seniors.find((s) => s.id === value);
+  return (
+    <div className="field">
+      <span className="label">مکانیک ارشدِ این کارآموز</span>
+      <SelectField label={chosen ? chosen.displayName ?? chosen.mobile : undefined} placeholder="بدون ارشد" onOpen={() => setOpen(true)} />
+      <SelectSheet open={open} title="مکانیک ارشد" value={value || null} noneLabel="بدون ارشد"
+        items={seniors.map((s) => ({ value: s.id, label: s.displayName ?? s.mobile, hint: ROLE_NAMES[s.role] ?? s.role }))}
+        onClose={() => setOpen(false)} onSelect={(v) => { onChange(v ?? ""); setOpen(false); }} />
+      <span className="hint">پرونده‌هایی که مسئولشان این شخص است را فقط می‌بیند؛ مبلغ‌ها را نمی‌بیند.</span>
+    </div>
+  );
+}
+
 function payText(s: StaffRow) {
   const parts: string[] = [];
   if (s.fixedMonthlyRials) parts.push(`حقوق ${formatNumber(Math.round(s.fixedMonthlyRials / 10))} تومان`);
@@ -1503,6 +1546,7 @@ export function StaffPage({ onBack, surveyEnabled = false, offeredServiceKeys = 
   const [mobile, setMobile] = useState("");
   const [name, setName] = useState("");
   const [role, setRole] = useState("technician");
+  const [newMentor, setNewMentor] = useState("");
   const [newUsername, setNewUsername] = useState("");
   const [password, setPassword] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -1521,7 +1565,9 @@ export function StaffPage({ onBack, surveyEnabled = false, offeredServiceKeys = 
       const body: Record<string, string> = { mobile, displayName: name, role };
       if (newUsername.trim()) body.username = newUsername.trim();
       if (password) body.password = password;
+      if (role === "apprentice" && newMentor) body.mentorId = newMentor;
       await api("/api/v1/staff", { body });
+      setNewMentor("");
       setMobile("");
       setName("");
       setNewUsername("");
@@ -1539,6 +1585,8 @@ export function StaffPage({ onBack, surveyEnabled = false, offeredServiceKeys = 
   }
 
 
+  const seniors = (rows ?? []).filter((r) => r.isActive && (r.role === "owner" || r.role === "supervisor"));
+
   return (
     <SubPage title="کارکنان و دسترسی‌ها" onBack={onBack}>
       {!rows ? <Skeleton /> : (
@@ -1555,7 +1603,7 @@ export function StaffPage({ onBack, surveyEnabled = false, offeredServiceKeys = 
           ))}
         </div>
       )}
-      <StaffSheet row={editing} surveyEnabled={surveyEnabled} offeredServiceKeys={offeredServiceKeys} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />
+      <StaffSheet row={editing} seniors={seniors} surveyEnabled={surveyEnabled} offeredServiceKeys={offeredServiceKeys} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />
       <h3>افزودن همکار</h3>
       <form className="plain-form" onSubmit={add}>
         <Field label="شماره موبایل" error={fieldErrors.mobile ?? (Object.keys(fieldErrors).length === 0 ? error : null)}><MobileInput value={mobile} onChange={setMobile} /></Field>
@@ -1564,9 +1612,10 @@ export function StaffPage({ onBack, surveyEnabled = false, offeredServiceKeys = 
           <select value={role} onChange={(e) => setRole(e.target.value)}>
             <option value="technician">مکانیک: پذیرش و کار روی پرونده‌های خودش</option>
             <option value="supervisor">مکانیک ارشد: همه‌ی پرونده‌ها، تأیید و گزارش‌ها</option>
-            <option value="apprentice">کارآموز: فقط مشاهده</option>
+            <option value="apprentice">کارآموز: کارهای سپرده‌شده + دیدن پرونده‌های ارشدش</option>
           </select>
         </Field>
+        {role === "apprentice" && <MentorField value={newMentor} seniors={seniors} onChange={setNewMentor} />}
         <details className="cred-details">
           <summary>ورود با رمز عبور (اختیاری)</summary>
           <p className="hint">بدون رمز هم با کد پیامکی وارد می‌شود. اگر رمز بگذارید، با شماره موبایل یا نام کاربری و همین رمز هم می‌تواند وارد شود.</p>

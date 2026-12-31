@@ -1,3 +1,4 @@
+import { CustomerSource, NewBadge, SourceChips, lookupCustomer, type CustomerFull } from "./intakeParts";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, ApiError } from "./api";
 import { Skeleton } from "./design";
@@ -12,9 +13,6 @@ import {
   type MotoPlateParts, type PlateParts, type VehicleKind,
 } from "./vehicles";
 
-type CustomerHit = { id: string; mobile: string; fullName: string | null };
-type AssetOption = { id: string; title: string; identifier: string | null; kind?: string };
-type CustomerFull = { id: string; fullName: string | null; assets: AssetOption[] };
 type PlateHit = { asset: { id: string; title: string; identifier: string; kind?: string }; customer: { id: string; fullName: string | null; mobile: string } };
 type Assignable = { id: string; name: string; role: string };
 type CatalogRow = { id: string; kind: string; title: string; brand?: string | null; defaultPriceRials: number; isActive?: boolean };
@@ -179,6 +177,7 @@ export function QuickCaseView({
   const [assigneeId, setAssigneeId] = useState("");
   const [staff, setStaff] = useState<Assignable[] | null>(null);
   const [pickAssignee, setPickAssignee] = useState(false);
+  const [source, setSource] = useState("");
   const [payToman, setPayToman] = useState("");
   const [method, setMethod] = useState("");
   const [pickMethod, setPickMethod] = useState(false);
@@ -192,16 +191,13 @@ export function QuickCaseView({
     setAssetId("new");
     if (mobile.length !== 11) return;
     let alive = true;
-    api<CustomerHit[]>(`/api/v1/customers?q=${mobile}`)
-      .then(async (hits) => {
-        const hit = hits.find((h) => h.mobile === mobile);
-        if (!hit || !alive) return;
-        const full = await api<CustomerFull>(`/api/v1/customers/${hit.id}`);
-        if (!alive) return;
-        setCustomer(full);
-        const wanted = full.assets.find((a) => a.id === wantAssetId);
+    lookupCustomer(mobile)
+      .then((found) => {
+        if (!found || !alive) return;
+        setCustomer(found);
+        const wanted = found.assets.find((a) => a.id === wantAssetId);
         if (wanted) setAssetId(wanted.id);
-        else if (full.assets.length > 0) setAssetId(full.assets[full.assets.length - 1].id);
+        else if (found.assets.length > 0) setAssetId(found.assets[found.assets.length - 1].id);
       })
       .catch(() => {})
       .finally(() => { if (alive) setLookedUp(true); });
@@ -317,6 +313,11 @@ export function QuickCaseView({
       .filter((key) => rialsOf(labor[key]?.toman ?? "") > 0)
       .map((key) => ({ key, laborRials: rialsOf(labor[key]?.toman ?? "") }));
     try {
+      // A new customer's source is saved with the customer, before the case (409: registered meanwhile).
+      if (!customer && source) {
+        await api("/api/v1/customers", { body: { mobile, fullName: customerName.trim() || undefined, acquisitionSource: source } })
+          .catch((e) => { if (!(e instanceof ApiError && e.status === 409)) throw e; });
+      }
       const created = await api<{ id: string; smsNotice?: string | null }>("/api/v1/cases/quick", {
         body: {
           mobile,
@@ -380,10 +381,21 @@ export function QuickCaseView({
             <span className="muted small">{customer.assets.length > 0 ? `${formatNumber(customer.assets.length)} وسیله ثبت‌شده` : ""}</span>
           </p>
         )}
+        {customer && (
+          <CustomerSource customerId={customer.id} value={customer.acquisitionSource}
+            onSaved={(v) => setCustomer((c) => c && { ...c, acquisitionSource: v })} />
+        )}
         {!customer && lookedUp && mobile.length === 11 && (
-          <Field label="نام مشتری (اختیاری)" error={errors.customerName}>
-            <input placeholder="نام و نام خانوادگی" value={customerName} onChange={(e) => setCustomerName(e.target.value)} maxLength={120} aria-label="نام مشتری" />
-          </Field>
+          <>
+            <p><NewBadge /></p>
+            <Field label="نام مشتری (اختیاری)" error={errors.customerName}>
+              <input placeholder="نام و نام خانوادگی" value={customerName} onChange={(e) => setCustomerName(e.target.value)} maxLength={120} aria-label="نام مشتری" />
+            </Field>
+            <div className="field">
+              <span className="label">چطور با ما آشنا شد؟ (اختیاری)</span>
+              <SourceChips value={source} onChange={setSource} />
+            </div>
+          </>
         )}
       </Section>
 

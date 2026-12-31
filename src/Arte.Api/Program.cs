@@ -275,6 +275,7 @@ app.MapTenants();
 Arte.Api.Tenants.BusinessTypeAdminEndpoints.MapBusinessTypeAdmin(app);
 Arte.Api.Tenants.BranchEndpoints.MapBranches(app);
 app.MapStaff();
+app.MapStaffDocuments();
 app.MapCustomers();
 app.MapWorkflows();
 app.MapCases();

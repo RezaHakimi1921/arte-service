@@ -9,16 +9,15 @@ import { api, ApiError } from "./api";
 import { trackFlow } from "./usage";
 import { MotoPlateInput, PlateInput, PlateView, emptyMotoPlate, emptyPlate } from "./plate";
 import { ServicePicker } from "./services";
+import { CustomerSource, DoneSection, NewBadge, SourceChips, StepSection, lookupCustomer, type CustomerFull } from "./intakeParts";
 import { useIntakeOptions } from "./workshop";
 import { Combobox, Field, MobileInput, NumberInput, formatNumber, toLatinDigits } from "./ui";
+import { Badge, Skeleton } from "./design";
 import {
   ACCOMPANYING, COLORS, FUELS, GEARBOXES, VEHICLE_CATALOG, VEHICLE_KINDS, problemsFor,
   formatMotoPlate, formatPlate, modelYears, type MotoPlateParts, type PlateParts, type VehicleKind,
 } from "./vehicles";
 
-type CustomerHit = { id: string; mobile: string; fullName: string | null };
-type AssetOption = { id: string; title: string; identifier: string | null; kind?: string };
-type CustomerFull = { id: string; fullName: string | null; assets: AssetOption[] };
 type ParentSuggestion = { id: string; number: number; closedAt: string; request: string } | null;
 type Assignable = { id: string; name: string; role: string };
 type PlateHit = { asset: { id: string; title: string; identifier: string }; customer: { id: string; fullName: string | null; mobile: string } };
@@ -26,6 +25,7 @@ type RequestTypeOpt = { key: string; title: string };
 type BindingRow = { requestTypeKey: string; source: string };
 
 const faYear = new Intl.NumberFormat("fa-IR", { useGrouping: false });
+const toFaDigits = (v: string) => v.replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
 const STEPS = [
   { n: 1 as const, label: "مشتری و وسیله" },
   { n: 2 as const, label: "شرح پذیرش" },
@@ -66,7 +66,7 @@ function Section({ icon, title, badge, children, tone }: { icon: keyof typeof IC
 }
 
 type Draft = {
-  mobile: string; customerName: string; assetId: string; kind: VehicleKind | null; brand: string; model: string;
+  mobile: string; customerName: string; source?: string; assetId: string; kind: VehicleKind | null; brand: string; model: string;
   calendar: "jalali" | "gregorian"; year: string; yearText: string; plate: PlateParts; motoPlate: MotoPlateParts;
   color: string; vin: string; fuelType: string; gearbox: string; odometer: string; fuel: number | null;
   body: "ok" | "damaged" | null; bodyNotes: string; items: string[]; problems: string[]; notes: string; services: string[];
@@ -103,6 +103,8 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
   const [calendar, setCalendar] = useState<"jalali" | "gregorian">("jalali");
   const [year, setYear] = useState("");
   const [yearText, setYearText] = useState("");
+  const [source, setSource] = useState("");
+  const [editMobile, setEditMobile] = useState(false);
   const [savingCustomer, setSavingCustomer] = useState(false);
   const [justRegistered, setJustRegistered] = useState(false);
   const [allYears, setAllYears] = useState(false);
@@ -195,7 +197,7 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
     const d = loadDraft<Draft>(draftScope);
     if (d) {
       const restoredKind = d.kind && kinds.some((k) => k.key === d.kind) ? d.kind : defaultVehicleKind(kinds);
-      setMobile(d.mobile); setCustomerName(d.customerName); setKind(restoredKind); setBrand(d.brand); setModel(d.model);
+      setMobile(d.mobile); setCustomerName(d.customerName); setSource(d.source ?? ""); setKind(restoredKind); setBrand(d.brand); setModel(d.model);
       setCalendar(d.calendar); setYear(d.year); setYearText(d.yearText); setPlate(d.plate); setMotoPlate(d.motoPlate);
       setColor(d.color); setVin(d.vin); setFuelType(d.fuelType); setGearbox(d.gearbox); setOdometer(d.odometer); setFuel(d.fuel);
       setBody(d.body); setBodyNotes(d.bodyNotes); setItems(d.items); setProblems(d.problems); setNotes(d.notes); setServices(d.services);
@@ -214,7 +216,7 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
   }, []);
   useEffect(() => {
     if (!ready) return;
-    const data: Draft = { mobile, customerName, assetId, kind, brand, model, calendar, year, yearText, plate, motoPlate, color, vin, fuelType, gearbox,
+    const data: Draft = { mobile, customerName, source, assetId, kind, brand, model, calendar, year, yearText, plate, motoPlate, color, vin, fuelType, gearbox,
       odometer, fuel, body, bodyNotes, items, problems, notes, services, assigneeId, servicesAssigneeId, step, acceptanceSub, requestTypes, motorType };
     const t = setTimeout(() => {
       const { step: _step, acceptanceSub: _sub, ...rest } = data;
@@ -222,7 +224,7 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
       if (blank) clearDraft(draftScope); else saveDraft(draftScope, data);
     }, 400);
     return () => clearTimeout(t);
-  }, [ready, draftScope, mobile, customerName, assetId, kind, brand, model, calendar, year, yearText, plate, motoPlate, color, vin, fuelType, gearbox,
+  }, [ready, draftScope, mobile, customerName, source, assetId, kind, brand, model, calendar, year, yearText, plate, motoPlate, color, vin, fuelType, gearbox,
     odometer, fuel, body, bodyNotes, items, problems, notes, services, assigneeId, servicesAssigneeId, step, acceptanceSub, requestTypes, motorType]);
 
   function discardDraft() {
@@ -245,19 +247,19 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
     setJustRegistered(false);
     setAssetId("new");
     if (mobile.length !== 11) return;
-    api<CustomerHit[]>(`/api/v1/customers?q=${mobile}`)
-      .then(async (hits) => {
-        const hit = hits.find((h) => h.mobile === mobile);
-        if (hit) {
-          const fullCustomer = await api<CustomerFull>(`/api/v1/customers/${hit.id}`);
-          setCustomer(fullCustomer);
-          const wanted = fullCustomer.assets.find((a) => a.id === wantAssetId);
-          if (wanted) setAssetId(wanted.id);
-          else if (fullCustomer.assets.length > 0) setAssetId(fullCustomer.assets[fullCustomer.assets.length - 1].id);
-        }
+    let alive = true;
+    setEditMobile(false);
+    lookupCustomer(mobile)
+      .then((found) => {
+        if (!alive || !found) return;
+        setCustomer(found);
+        const wanted = found.assets.find((x) => x.id === wantAssetId);
+        if (wanted) setAssetId(wanted.id);
+        else if (found.assets.length > 0) setAssetId(found.assets[found.assets.length - 1].id);
       })
       .catch(() => {})
-      .finally(() => setLookedUp(true));
+      .finally(() => { if (alive) setLookedUp(true); });
+    return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mobile]);
 
@@ -370,6 +372,10 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
     setErrors({});
     setReviewTried(false);
     if (step === 1) {
+      if (!customer && lookedUp) {
+        void saveCustomer().then((ok) => { if (ok) { setStep(2); setAcceptanceSub("cards"); } });
+        return;
+      }
       setStep(2);
       setAcceptanceSub("cards");
       return;
@@ -478,16 +484,18 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
   }
 
   /** Saves the new customer now, so the rest of the intake continues for a known customer. */
-  async function saveCustomer() {
-    if (savingCustomer || mobile.length !== 11) return;
+  async function saveCustomer(): Promise<boolean> {
+    if (savingCustomer || mobile.length !== 11) return false;
     setSavingCustomer(true);
     try {
-      const created = await api<{ id: string }>("/api/v1/customers", { body: { mobile, fullName: customerName.trim() || undefined } });
-      setCustomer(await api<CustomerFull>(`/api/v1/customers/${created.id}`));
+      const created = await api<{ id: string }>("/api/v1/customers", { body: { mobile, fullName: customerName.trim() || undefined, acquisitionSource: source || undefined } });
+      setCustomer({ id: created.id, fullName: customerName.trim() || null, acquisitionSource: source || null, assets: [] });
       setJustRegistered(true);
       setErrors((e) => ({ ...e, customer: "" }));
+      return true;
     } catch (err) {
-      setErrors((e) => ({ ...e, customer: err instanceof ApiError ? err.message : "خطا" }));
+      setErrors((e) => ({ ...e, customer: err instanceof ApiError ? err.message : "خطا در ارتباط با سرور" }));
+      return false;
     } finally {
       setSavingCustomer(false);
     }
@@ -525,7 +533,7 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
   const typeTitle = (key: string) => typeCatalog.find((t) => t.key === key)?.title ?? key;
 
   return (
-    <form className="intake" onSubmit={submit} noValidate>
+    <form className="intake" data-step={step} onSubmit={submit} noValidate>
       <div className="intake-title">
         <h2>پذیرش جدید</h2>
         <button type="button" className="icon-button" onClick={onCancel} aria-label="بستن (پیش‌نویس می‌ماند)">✕</button>
@@ -561,43 +569,54 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
       )}
 
       {step === 1 && (<>
-      <Section icon="phone" title={byPlate ? "جستجو با پلاک" : "شماره همراه مشتری"}>
-        {byPlate ? (
-          <>
-            <PlateInput value={lookupPlate} onChange={setLookupPlate} />
-            {lookupMiss && <p className="hint">این پلاک قبلاً ثبت نشده؛ شماره همراه مشتری را وارد کنید.</p>}
-            <button type="button" className="link" onClick={() => setByPlate(false)}>جستجو با شماره همراه</button>
-          </>
-        ) : (
-          <>
-            <Field label="" error={errors.mobile}>
-              <MobileInput value={mobile} onChange={(v) => { setWantAssetId(null); setMobile(v); }} autoFocus />
-            </Field>
-            {!mobile && <button type="button" className="link" onClick={() => setByPlate(true)}>یا جستجو با پلاک خودرو</button>}
-          </>
-        )}
-        {customer && (
-          <p className="customer-found">
-            <span className="badge good">{justRegistered ? "مشتری ثبت شد" : "مشتری قبلی"}</span>
-            <strong>{customer.fullName ?? "بدون نام"}</strong>
-            <span className="muted small">{customer.assets.length > 0 ? `${formatNumber(customer.assets.length)} وسیله ثبت‌شده` : ""}</span>
-          </p>
-        )}
-        {!customer && lookedUp && (
-          <div className="new-customer">
-            <p><span className="badge warn">مشتری جدید</span> نام مشتری را وارد کنید.</p>
-            <div className="inline-form">
-              <input placeholder="نام و نام خانوادگی" value={customerName} onChange={(e) => setCustomerName(e.target.value)} maxLength={120} aria-label="نام مشتری" />
-              <button type="button" className="primary" onClick={saveCustomer} disabled={savingCustomer} aria-busy={savingCustomer}>
-                {savingCustomer ? "در حال ثبت…" : "ثبت مشتری"}
-              </button>
-            </div>
-            {errors.customer && <span className="error">{errors.customer}</span>}
-          </div>
-        )}
-      </Section>
+      {lookedUp && mobile.length === 11 && !editMobile && !byPlate ? (
+        <DoneSection label="۱.۱ · شماره همراه" value={<span dir="ltr" className="font-num">{toFaDigits(mobile)}</span>} onEdit={() => setEditMobile(true)} />
+      ) : (
+        <StepSection no="۱.۱" title={byPlate ? "جستجو با پلاک" : "شماره همراه مشتری"} tone="current">
+          {byPlate ? (
+            <>
+              <PlateInput value={lookupPlate} onChange={setLookupPlate} />
+              {lookupMiss && <p className="hint">این پلاک قبلاً ثبت نشده؛ شماره همراه مشتری را وارد کنید.</p>}
+              <button type="button" className="link" onClick={() => setByPlate(false)}>جستجو با شماره همراه</button>
+            </>
+          ) : (
+            <>
+              <Field label="موبایل" error={errors.mobile}>
+                <MobileInput value={mobile} onChange={(v) => { setWantAssetId(null); setMobile(v); }} autoFocus />
+              </Field>
+              {mobile.length === 11 && !lookedUp && <Skeleton variant="lines" count={2} label="در حال جستجوی مشتری" />}
+              {!mobile && <button type="button" className="link" onClick={() => setByPlate(true)}>یا جستجو با پلاک خودرو</button>}
+            </>
+          )}
+        </StepSection>
+      )}
 
-      <Section icon="vehicle" title="وسیله نقلیه">
+      {customer && (
+        <StepSection no="۱.۲" title={customer.fullName ?? "بدون نام"} badge={<Badge tone="good">{justRegistered ? "مشتری ثبت شد" : "مشتری قبلی"}</Badge>}>
+          {customer.assets.length > 0 && <p className="muted small">{formatNumber(customer.assets.length)} وسیله ثبت‌شده</p>}
+          <CustomerSource customerId={customer.id} value={customer.acquisitionSource}
+            onSaved={(v) => setCustomer((c) => c && { ...c, acquisitionSource: v })} />
+        </StepSection>
+      )}
+      {!customer && lookedUp && (
+        <StepSection no="۱.۲" title="معرفی مشتری" badge={<NewBadge />} tone="current">
+          <Field label="نام و نام خانوادگی" error={errors.customerName}>
+            <input value={customerName} onChange={(e) => setCustomerName(e.target.value)} maxLength={120} />
+          </Field>
+          <div className="field">
+            <span className="label">چطور با ما آشنا شدید؟</span>
+            <SourceChips value={source} onChange={setSource} />
+          </div>
+          {errors.customer && <span className="error">{errors.customer}</span>}
+          <button type="button" className="primary block" onClick={() => void saveCustomer()} disabled={savingCustomer} aria-busy={savingCustomer}>
+            {savingCustomer ? "در حال ثبت مشتری…" : "ثبت مشتری و ادامه"}
+          </button>
+        </StepSection>
+      )}
+
+      {!customer && <StepSection no="۱.۳" title="وسیله نقلیه" tone="pending" />}
+      {customer && (
+      <StepSection no="۱.۳" title="وسیله نقلیه">
         {customer && customer.assets.length > 0 && (
           <div className="chips">
             {customer.assets.map((a) => (
@@ -732,7 +751,8 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
             <span>برگشتی پرونده <span className="font-num">#{faYear.format(parent.number)}</span></span>
           </label>
         )}
-      </Section>
+      </StepSection>
+      )}
       </>)}
 
       {step === 2 && (<>
@@ -743,7 +763,7 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
       </p>
 
       {acceptanceSub === "cards" && (
-        <Section icon="list" title="نوع درخواست" badge={requestTypes.length > 0 && <span className="badge good">{formatNumber(requestTypes.length)} نوع</span>}>
+        <StepSection no="۲.۱" title="نوع درخواست" badge={requestTypes.length > 0 && <span className="badge good">{formatNumber(requestTypes.length)} نوع</span>}>
           <p className="hint">می‌توانید چند نوع را با هم انتخاب کنید. با «ادامه» وارد جزئیات می‌شوید؛ انتخاب کارت خودکار جابه‌جا نمی‌کند.</p>
           <div className="request-type-cards" role="group" aria-label="نوع درخواست">
             {typeCatalog.map((t) => (
@@ -755,7 +775,7 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
             ))}
           </div>
           {errors.requestTypes && <span className="error">{errors.requestTypes}</span>}
-        </Section>
+        </StepSection>
       )}
 
       {acceptanceSub === "details" && (<>

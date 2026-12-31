@@ -54,7 +54,7 @@ public static class CaseServiceAccess
 
     /// <summary>Agreed customer price is part of the full detail (the assigned technician may edit it).</summary>
     public static bool CanSeeServicePrice(Membership m, Case c, bool hasActiveAssignmentOnThisService) =>
-        CanSeeService(m, c, hasActiveAssignmentOnThisService);
+        !m.IsApprentice && CanSeeService(m, c, hasActiveAssignmentOnThisService);
 
     /// <summary>Expected wage of every performer: managers only. A performer always sees their own.</summary>
     public static bool CanSeeAllWages(Membership m) =>
@@ -67,13 +67,15 @@ public static class CaseServiceAccess
     {
         if (CaseAccess.CanSeeAll(m) && mine != true) return cases;
         // «مال من»: مسئول پرونده یا حداقل یک سپردن فعال روی خدمت (نه فقط AssigneeId).
+        var mentor = m.IsApprentice ? m.MentorId : null;
         return cases.Where(c => c.AssigneeId == m.Id
+            || (mentor != null && mine != true && c.AssigneeId == mentor)
             || db.CaseServiceAssignments.Any(a => a.MembershipId == m.Id && a.UnassignedAt == null
                 && db.CaseServices.Any(s => s.Id == a.CaseServiceId && s.CaseId == c.Id && s.DeletedAt == null)));
     }
 
     public static Task<bool> CanSeeCaseAsync(ArteDbContext db, Membership m, Case c, CancellationToken ct) =>
-        CaseAccess.CanSeeAll(m) || c.AssigneeId == m.Id
+        CaseAccess.CanSee(m, c)
             ? Task.FromResult(true)
             : HasAnyActiveAssignmentOnCaseAsync(db, m.Id, c.Id, ct);
 

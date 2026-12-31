@@ -57,6 +57,13 @@ public sealed class Membership : ITenantOwned
     /// reports and notifications (query filter «support»); valid only while the user is still platform admin.
     /// </summary>
     public bool IsSupport { get; set; }
+    /// <summary>Apprentice only: the senior (supervisor or owner) whose cases he may look at (doc 66 §2).</summary>
+    public Guid? MentorId { get; set; }
+
+    public bool IsApprentice => Role == Roles.Apprentice;
+
+    /// <summary>Purchase price and profit: the owner, and a senior mechanic who has report access (doc 66 §5).</summary>
+    public bool SeesCost => Role == Roles.Owner || (Role == Roles.Supervisor && Permissions.Contains(Identity.Permissions.ReportsProfit));
 
     public bool Has(string permission) =>
         Role == Roles.Owner || Permissions.Contains(permission)

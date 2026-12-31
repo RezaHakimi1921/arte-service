@@ -10,6 +10,8 @@ import { intakeButtons } from "./serviceCatalog";
 import { ReportsPage } from "./reports";
 import { BranchSmsSendLogPage } from "./smsSendLog";
 import { hasDraft } from "./draft";
+import { StaffDocumentsPage } from "./staffDocs";
+import { SourceSettings } from "./intakeParts";
 import { BranchesHome } from "./branches";
 import { Intro } from "./mechanic";
 import { NotificationBell } from "./survey";
@@ -24,7 +26,7 @@ import { useFeedback } from "./feedback";
 import { setBusinessKinds } from "./vehicleForm";
 import { VideoTrashPage, WorkshopListsPage } from "./workshop";
 import { FinancePage } from "./finance";
-import { AccountPage, AppearancePage, BusinessPage, BusinessTypePage, ChecklistBindingsPage, CustomerPage, IntakeRulesPage, ROLE_NAMES, ServicesProfilePage, SettingsHome, SmsCreditPage, StaffPage, type SettingsPage } from "./settings";
+import { AccountPage, AppearancePage, BusinessPage, BusinessTypePage, ChecklistBindingsPage, CustomerPage, IntakeRulesPage, ROLE_NAMES, ServicesProfilePage, SettingsHome, SmsCreditPage, StaffPage, SubPage, type SettingsPage } from "./settings";
 import { CatalogView, ReceivablesView } from "./billing";
 import { Customers, type CustomerProfileState } from "./customers";
 import { Skeleton } from "./design";
@@ -472,7 +474,7 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
   else if (tab === "settings") {
     const back = () => setMorePage(null);
     if (morePage === "receivables") page = <ReceivablesView onBack={() => setMorePage("reports")} onOpenCase={(id) => { setTab("cases"); setCaseId(id); }} />;
-    else if (morePage === "catalog") page = <CatalogView onBack={back} canSeeCost={me.business!.role === "owner"} />;
+    else if (morePage === "catalog") page = <CatalogView onBack={back} canSeeCost={me.business!.role === "owner" || (me.business!.role === "supervisor" && can("reports.profit"))} />;
     else if (morePage === "account") page = <AccountPage onBack={back} />;
     else if (morePage === "business") page = <BusinessPage onBack={back} onSaved={onSettingsChanged} />;
     else if (morePage === "businessType") page = <BusinessTypePage onBack={back} onSaved={onSettingsChanged} />;
@@ -490,6 +492,8 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
       />
     );
     else if (morePage === "customer") page = <CustomerPage onBack={back} onSaved={onSettingsChanged} />;
+    else if (morePage === "staffDocs") page = <StaffDocumentsPage onBack={back} canWrite={me.business!.role === "owner"} />;
+    else if (morePage === "sources") page = <SubPage title="راه‌های آشنایی مشتری" onBack={back}><SourceSettings /></SubPage>;
     else if (morePage === "staff") page = <StaffPage onBack={back} surveyEnabled={me.business!.surveyEnabled} offeredServiceKeys={me.business!.offeredServiceKeys} />;
     else if (morePage === "reports") page = <ReportsPage onBack={back} onReceivables={() => setMorePage("receivables")}
       canManageStaff={can("staff.manage")}
@@ -514,7 +518,8 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
     license={!me.openMode && can("settings.manage") ? { status: me.business!.license, open: () => { go("settings"); setMorePage("license"); } } : null}
     canReports={can("reports.view")} onOpen={(id) => { setTab("cases"); setCaseId(id); }}
     onOpenSurvey={(id) => { setTab("cases"); setCaseId(id); setSurveyCase(id); }} surveyEnabled={me.business!.surveyEnabled}
-    brand={me.branchCount > 1 ? { name: me.business!.brand, count: me.branchCount, open: onBranches } : null} onOpenCases={openCases} intake={intakeChoice} onStartIntake={startIntake} draft={hasDraft(`${me.id}:${me.business!.tenantId}`)} canCreate={canIntake} />;
+    brand={me.branchCount > 1 ? { name: me.business!.brand, count: me.branchCount, open: onBranches } : null} onOpenCases={openCases} intake={intakeChoice} onStartIntake={startIntake} draft={hasDraft(`${me.id}:${me.business!.tenantId}`)} canCreate={canIntake}
+    draftScope={`${me.id}:${me.business!.tenantId}`} onDraftDiscarded={() => setHomeKey((k) => k + 1)} />;
 
   return (
     <div className={`shell app2${wide ? " wide-page" : ""}`}>

@@ -13,7 +13,7 @@ namespace Arte.Api.Staff;
 public static class StaffEndpoints
 {
     /// <summary>Username and password are optional: a person always signs in with an SMS code; with a password they can sign in with it too.</summary>
-    public sealed record AddStaff(string? Mobile, string? DisplayName, string? Role, string? Username = null, string? Password = null);
+    public sealed record AddStaff(string? Mobile, string? DisplayName, string? Role, string? Username = null, string? Password = null, Guid? MentorId = null);
 
     /// <summary>The manager sets (or resets) another member's sign-in name and/or password.</summary>
     public sealed record SetCredentials(string? Username, string? NewPassword);
@@ -22,7 +22,8 @@ public static class StaffEndpoints
         string? Role, string[]? Permissions, bool? IsActive,
         string? PayModel, decimal? CommissionPercent, long? FixedMonthlyRials,
         string? DisplayName, string? CommissionType, long? CommissionFixedRials, string? CommissionBase, bool? SurveyNotify = null,
-        DateOnly? EmploymentStartedOn = null, DateOnly? EmploymentEndedOn = null, bool ClearEmploymentEndedOn = false);
+        DateOnly? EmploymentStartedOn = null, DateOnly? EmploymentEndedOn = null, bool ClearEmploymentEndedOn = false,
+        Guid? MentorId = null, bool ClearMentor = false);
 
     public sealed record UpsertWorkTypePay(string? CommissionType, decimal? CommissionPercent, long? CommissionFixedRials, string? CommissionBase);
 
@@ -39,7 +40,7 @@ public static class StaffEndpoints
                     Permissions = m.Role == Roles.Owner ? Permissions.All.ToArray() : m.Permissions,
                     m.IsActive, m.PayModel, m.CommissionPercent, m.FixedMonthlyRials,
                     m.CommissionType, m.CommissionFixedRials, m.CommissionBase, m.SurveyNotify,
-                    m.EmploymentStartedOn, m.EmploymentEndedOn,
+                    m.EmploymentStartedOn, m.EmploymentEndedOn, m.MentorId,
                 })
                 .ToListAsync(ct)));
 
@@ -58,6 +59,7 @@ public static class StaffEndpoints
             var username = CredentialRules.NormalizeUsername(req.Username);
             var password = string.IsNullOrEmpty(req.Password) ? null : req.Password;
             if (errors.ContainsKey("mobile") is false) CredentialRules.Validate(errors, username, password, mobile);
+            if (req.MentorId is { } mentor) await CheckMentorAsync(db, errors, role, mentor, null, ct);
             if (errors.Count > 0) return Results.ValidationProblem(errors);
 
             var granted = Roles.DefaultPermissions(role);
@@ -91,6 +93,7 @@ public static class StaffEndpoints
                     existing.Permissions = granted;
                     existing.DisplayName = string.IsNullOrEmpty(name) ? null : name;
                     existing.SurveyNotify = role == Roles.Supervisor;
+                    existing.MentorId = req.MentorId;
                     if (!await TryApplyCredentialsAsync(user, username, password, db, errors, ct))
                         return Results.ValidationProblem(errors);
                     credentialsTouched = password is not null;
@@ -115,6 +118,7 @@ public static class StaffEndpoints
                 DisplayName = string.IsNullOrEmpty(name) ? null : name,
                 // Supervisors follow customer feedback by default; the manager can switch it per member.
                 SurveyNotify = role == Roles.Supervisor,
+                MentorId = req.MentorId,
             };
             db.Memberships.Add(membership);
             audit.Record("staff.added", me.RequiredMembership.TenantId, me.RequiredUserId,
@@ -162,6 +166,7 @@ public static class StaffEndpoints
             var effectiveEnd = req.ClearEmploymentEndedOn ? null : req.EmploymentEndedOn ?? target.EmploymentEndedOn;
             if (effectiveEnd is { } end && end < effectiveStart)
                 errors["employmentEndedOn"] = ["پایان همکاری نمی‌تواند قبل از شروع باشد."];
+            if (req.MentorId is { } mentor) await CheckMentorAsync(db, errors, req.Role ?? target.Role, mentor, target.Id, ct);
             if (errors.Count > 0) return Results.ValidationProblem(errors);
 
             var newPermissions = req.Permissions?.Distinct().ToArray()
@@ -181,6 +186,8 @@ public static class StaffEndpoints
                 target.IsActive = active;
                 securityChanged = true;
             }
+            if (req.MentorId is not null) target.MentorId = req.MentorId;
+            if (req.ClearMentor || target.Role != Roles.Apprentice) target.MentorId = null;
             if (req.PayModel is not null) target.PayModel = req.PayModel;
             if (req.CommissionPercent is not null) target.CommissionPercent = req.CommissionPercent;
             if (req.FixedMonthlyRials is not null) target.FixedMonthlyRials = req.FixedMonthlyRials == 0 ? null : req.FixedMonthlyRials;
@@ -194,7 +201,7 @@ public static class StaffEndpoints
             else if (req.EmploymentEndedOn is { } endedOn) target.EmploymentEndedOn = endedOn;
 
             audit.Record("staff.updated", target.TenantId, me.RequiredUserId,
-                $"{target.Id} role={target.Role} active={target.IsActive} perms={string.Join(',', target.Permissions)}");
+                $"{target.Id} role={target.Role} active={target.IsActive} perms={string.Join(',', target.Permissions)} mentor={target.MentorId}");
             await db.SaveChangesAsync(ct);
 
             if (securityChanged && !target.IsActive)
@@ -202,6 +209,13 @@ public static class StaffEndpoints
 
             return Results.NoContent();
         });
+    }
+
+    private static async Task CheckMentorAsync(ArteDbContext db, Dictionary<string, string[]> errors, string role, Guid mentorId, Guid? selfId, CancellationToken ct)
+    {
+        if (role != Roles.Apprentice) errors["mentorId"] = ["مکانیک ارشد فقط برای کارآموز ثبت می‌شود."];
+        else if (mentorId == selfId || !await db.Memberships.AnyAsync(m => m.Id == mentorId && m.IsActive && (m.Role == Roles.Owner || m.Role == Roles.Supervisor), ct))
+            errors["mentorId"] = ["یک مکانیک ارشد فعال را انتخاب کنید."];
     }
 
     private static void MapWorkTypePays(RouteGroupBuilder g)

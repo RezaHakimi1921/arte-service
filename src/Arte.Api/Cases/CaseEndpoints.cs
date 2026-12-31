@@ -372,6 +372,8 @@ public static class CaseEndpoints
             CanManage = me.Has(Permissions.CasesCreate),
             CanAssign = me.Has(Permissions.CasesAssign),
             CanSeeTimeline = fullDetail,
+            // Apprentice: no money anywhere on the case (doc 66 §2).
+            MoneyHidden = me.IsApprentice,
             Timeline = timeline.Select(e => new { e.Id, e.Type, e.OccurredAt, Data = e.Data?.RootElement, e.Actor }),
             SmsNotice = smsNotice,
         };
@@ -1085,7 +1087,7 @@ public static class CaseEndpoints
     private static async Task<object> BuildTechnicianBillingAsync(ArteDbContext db, Case c, Membership m, CancellationToken ct)
     {
         var assignedIds = await CaseServiceAccess.AssignedServiceIdsOnCaseAsync(db, m, c, ct);
-        if (assignedIds.Count == 0) return MinimalBillingView();
+        if (assignedIds.Count == 0 || m.IsApprentice) return MinimalBillingView();
 
         var services = await db.CaseServices.AsNoTracking()
             .Where(s => s.CaseId == c.Id && assignedIds.Contains(s.Id) && s.Status != CaseServiceStatuses.Cancelled)
