@@ -14,6 +14,8 @@ type Screen =
   | { name: "satisfaction" }
   | { name: "losses" }
   | { name: "received" }
+  | { name: "deposits" }
+  | { name: "sources" }
   | { name: "pay" }
   | { name: "staff"; id: string };
 
@@ -127,6 +129,8 @@ const TITLES: Record<Exclude<Screen["name"], "staff">, string> = {
   satisfaction: "رضایت مشتری",
   losses: "خسارت و زیان",
   received: "دریافتی",
+  deposits: "بیعانه‌ها",
+  sources: "راه آشنایی مشتریان",
   pay: "دستمزد",
 };
 
@@ -261,6 +265,8 @@ export function ReportsPage({ onBack, onReceivables, onOpenCase, canManageStaff 
       {screen.name === "satisfaction" && <SatisfactionDrill from={from} to={to} onOpenCase={onOpenCase} />}
       {screen.name === "losses" && <LossesDrill from={from} to={to} onOpenCase={onOpenCase} />}
       {screen.name === "received" && <ReceivedDrill from={from} to={to} />}
+      {screen.name === "deposits" && <DepositsDrill from={from} to={to} onOpenCase={onOpenCase} />}
+      {screen.name === "sources" && <SourcesDrill from={from} to={to} />}
       {screen.name === "pay" && <StaffPayBlock from={from} to={to} canManage={canManageStaff} onOpenCase={onOpenCase} />}
       {screen.name === "staff" && <StaffDrill from={from} to={to} id={screen.id} onOpenCase={onOpenCase} onPay={() => setScreen({ name: "pay" })} />}
     </SubPage>
@@ -275,54 +281,116 @@ function Hub({ from, to, onOpen, onReceivables }: {
     <LoadBox busy={busy} error={error} onRetry={retry}>
       {data && (
         <>
-          <div className="report-stack">
-            <button type="button" className="report-stat wide report-link" onClick={() => onOpen({ name: "profit" })}>
-              <span className="muted small">سود تقریبی</span>
-              <strong className="font-num">{data.profit ? toman(data.profit.approximateProfitRials) : "—"}</strong>
-              <span className="muted small">
-                {data.profit
-                  ? `فروش ${toman(data.profit.salesRials)} · هزینه‌ها ${toman(data.profit.costsRials)}`
-                  : "سود و قیمت خرید فقط برای مالک است"}
-                {" "}‹
-              </span>
-            </button>
-            <button type="button" className="report-stat wide report-link" onClick={() => onOpen({ name: "work" })}>
-              <span className="muted small">کار انجام‌شده</span>
-              <strong className="font-num">{formatNumber(data.work.deliveredCount)} تحویل · {formatNumber(data.work.servicesCount)} خدمت</strong>
-              <span className="muted small">{formatNumber(data.work.openCount)} پرونده هنوز باز ‹</span>
-            </button>
-            <button type="button" className="report-stat wide report-link" onClick={() => onOpen({ name: "satisfaction" })}>
-              <span className="muted small">رضایت مشتری</span>
-              <strong className="font-num">
-                {data.satisfaction?.satisfiedPercent != null ? `${formatNumber(data.satisfaction.satisfiedPercent)}٪ راضی` : "—"}
-                {data.satisfaction?.average != null ? ` · ${scoreText(data.satisfaction.average)}` : ""}
-              </strong>
-              <span className="muted small">
-                {data.satisfaction ? `${formatNumber(data.satisfaction.lowUnanswered)} نظر پایین پیگیری‌نشده` : "نظرسنجی برای این کسب‌وکار روشن نیست"}
-                {" "}‹
-              </span>
-            </button>
-            <button type="button" className="report-stat wide report-link" onClick={() => onOpen({ name: "losses" })}>
-              <span className="muted small">خسارت و زیان</span>
-              <strong className="font-num">{toman(data.losses.totalRials)}</strong>
-              <span className="muted small">{formatNumber(data.losses.customerDamageCount)} خسارت مشتری · {formatNumber(data.losses.shopLossCount)} زیان مغازه ‹</span>
-            </button>
-          </div>
-          <div className="settings-list">
-            <button type="button" className="settings-row" onClick={() => onOpen({ name: "received" })}>
-              <span className="settings-row-text"><span>دریافتی در این بازه</span></span>
-              <strong className="font-num">{toman(data.receivedRials)}</strong>
-              <span className="muted" aria-hidden="true">‹</span>
-            </button>
-            <button type="button" className="settings-row" onClick={onReceivables}>
-              <span className="settings-row-text">
-                <span>نسیه‌ها (الان)</span>
-                <span className="muted small">طلب از مشتریان، جدا از سود این بازه</span>
-              </span>
-              <strong className="font-num">{toman(data.receivablesRials)}</strong>
-              <span className="muted" aria-hidden="true">‹</span>
-            </button>
-          </div>
+          <ReportGroup title="پول">
+            <div className="report-stack">
+              <button type="button" className="report-stat wide report-link" onClick={() => onOpen({ name: "profit" })}>
+                <span className="muted small">سود تقریبی</span>
+                <strong className="font-num">{data.profit ? toman(data.profit.approximateProfitRials) : "—"}</strong>
+                <span className="muted small">
+                  {data.profit
+                    ? `فروش ${toman(data.profit.salesRials)} · هزینه‌ها ${toman(data.profit.costsRials)}`
+                    : "سود و قیمت خرید برای شما فعال نیست"}
+                  {" "}‹
+                </span>
+              </button>
+            </div>
+            <div className="settings-list">
+              <MoneyRow label="دریافتی در این بازه" value={toman(data.receivedRials)} onClick={() => onOpen({ name: "received" })} />
+              {data.profit && <MoneyRow label="بیعانه‌ها" value="" hint="پولی که پیش از تحویل گرفته شده" onClick={() => onOpen({ name: "deposits" })} />}
+              <MoneyRow label="نسیه‌ها (الان)" value={toman(data.receivablesRials)} hint="طلب از مشتریان، جدا از سود این بازه" onClick={onReceivables} />
+              <MoneyRow label="دستمزد همکاران" value="" hint="حقوق، پورسانت و پاداش" onClick={() => onOpen({ name: "pay" })} />
+            </div>
+          </ReportGroup>
+          <ReportGroup title="کار کارگاه">
+            <div className="report-stack">
+              <button type="button" className="report-stat wide report-link" onClick={() => onOpen({ name: "work" })}>
+                <span className="muted small">کار انجام‌شده</span>
+                <strong className="font-num">{formatNumber(data.work.deliveredCount)} تحویل · {formatNumber(data.work.servicesCount)} خدمت</strong>
+                <span className="muted small">{formatNumber(data.work.openCount)} پرونده هنوز باز ‹</span>
+              </button>
+            </div>
+          </ReportGroup>
+          <ReportGroup title="مشتریان">
+            <div className="report-stack">
+              <button type="button" className="report-stat wide report-link" onClick={() => onOpen({ name: "satisfaction" })}>
+                <span className="muted small">رضایت مشتری</span>
+                <strong className="font-num">
+                  {data.satisfaction?.satisfiedPercent != null ? `${formatNumber(data.satisfaction.satisfiedPercent)}٪ راضی` : "—"}
+                  {data.satisfaction?.average != null ? ` · ${scoreText(data.satisfaction.average)}` : ""}
+                </strong>
+                <span className="muted small">
+                  {data.satisfaction ? `${formatNumber(data.satisfaction.lowUnanswered)} نظر پایین پیگیری‌نشده` : "نظرسنجی برای این کسب‌وکار روشن نیست"}
+                  {" "}‹
+                </span>
+              </button>
+            </div>
+            <div className="settings-list">
+              <MoneyRow label="راه آشنایی" value="" hint="مشتریان جدید و فروش هر راه" onClick={() => onOpen({ name: "sources" })} />
+            </div>
+          </ReportGroup>
+          <ReportGroup title="خسارت و زیان">
+            <div className="report-stack">
+              <button type="button" className="report-stat wide report-link" onClick={() => onOpen({ name: "losses" })}>
+                <span className="muted small">خسارت و زیان</span>
+                <strong className="font-num">{toman(data.losses.totalRials)}</strong>
+                <span className="muted small">{formatNumber(data.losses.customerDamageCount)} خسارت مشتری · {formatNumber(data.losses.shopLossCount)} زیان مغازه ‹</span>
+              </button>
+            </div>
+          </ReportGroup>
+        </>
+      )}
+    </LoadBox>
+  );
+}
+
+function ReportGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="report-group">
+      <h2>{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function DepositsDrill({ from, to, onOpenCase }: { from: Date; to: Date; onOpenCase: (id: string) => void }) {
+  const { data, error, busy, retry } = useReport<{
+    totalRials: number; items: { caseId: string; number: number; customer: string | null; amountRials: number; paidAt: string; delivered: boolean }[];
+  }>("/api/v1/reports/deposits", from, to);
+  return (
+    <LoadBox busy={busy} error={error} onRetry={retry}>
+      {data && (
+        <>
+          <p className="report-hero font-num">{toman(data.totalRials)}</p>
+          <p className="hint">پول‌هایی که در این بازه، پیش از تحویل وسیله دریافت شده‌اند.</p>
+          {data.items.length === 0 ? <p className="muted small">در این بازه بیعانه‌ای ثبت نشده است.</p> : (
+            <div className="settings-list">
+              {data.items.map((x, i) => (
+                <MoneyRow key={`${x.caseId}-${i}`} label={`${x.customer ?? "مشتری"} · ${caseCode(x.number)}`} value={toman(x.amountRials)}
+                  hint={`${dayChipLabel.format(new Date(x.paidAt))} · ${x.delivered ? "تحویل شده" : "هنوز تحویل نشده"}`} onClick={() => onOpenCase(x.caseId)} />
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </LoadBox>
+  );
+}
+
+function SourcesDrill({ from, to }: { from: Date; to: Date }) {
+  const { data, error, busy, retry } = useReport<{ items: { source: string | null; customers: number; salesRials: number }[] }>(
+    "/api/v1/reports/acquisition", from, to);
+  return (
+    <LoadBox busy={busy} error={error} onRetry={retry}>
+      {data && (
+        <>
+          <p className="hint">تعداد، مشتریان جدیدِ این بازه است؛ فروش، پرونده‌های تحویل‌شده در همین بازه.</p>
+          {data.items.length === 0 ? <p className="muted small">در این بازه مشتری یا فروشی ثبت نشده است.</p> : (
+            <div className="settings-list">
+              {data.items.map((x) => (
+                <MoneyRow key={x.source ?? "-"} label={x.source ?? "ثبت نشده"} value={`${formatNumber(x.customers)} مشتری`} hint={`فروش ${toman(x.salesRials)}`} />
+              ))}
+            </div>
+          )}
         </>
       )}
     </LoadBox>

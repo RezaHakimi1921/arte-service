@@ -26,6 +26,15 @@ export function clearDraft(scope: string) {
   try { localStorage.removeItem(keyOf(scope)); } catch { /* ignore */ }
 }
 
+/** When the draft was last saved; for the «پذیرش نیمه‌کاره» card. */
+export function draftSavedAt(scope: string): number | null {
+  try {
+    return (JSON.parse(localStorage.getItem(keyOf(scope)) ?? "null") as { at: number } | null)?.at ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export const hasDraft = (scope: string) => loadDraft(scope) !== null;
 
 /** A form is worth keeping only when the person typed or picked something. */
