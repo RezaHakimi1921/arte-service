@@ -55,7 +55,7 @@ type CaseDetailView = {
   photos: CasePhoto[]; trackingCode: string | null; photosVisibleByDefault: boolean; isSample?: boolean;
   transitions: TransitionView[]; motorType?: string | null; checklist?: CaseChecklistRow[]; findings?: CaseFinding[]; canEdit: boolean; canManage: boolean; canAssign: boolean; timeline: TimelineEntry[];
   canSeeTimeline?: boolean;
-  billing: Billing; warrantyUntil: string | null; creditDueAt: string | null;
+  billing: Billing; warrantyUntil: string | null; creditDueAt: string | null; moneyHidden?: boolean;
   pendingReceipts?: number;
   returnMarkedAt?: string | null; returnReason?: string | null;
   survey: CaseSurvey | null; canFollowUp: boolean;
