@@ -7,13 +7,13 @@ import { Field, JalaliDateField, MobileInput, NumberInput, formatNumber, toLatin
 import { resetWorkflow } from "./workflow";
 import { SMS_PATTERNS, fillSms, type SmsKey } from "./smsTexts";
 
-export type SettingsPage = "account" | "business" | "businessType" | "services" | "intake" | "workshop" | "checklistBindings" | "videotrash" | "finance" | "smsCredit" | "customer" | "catalog" | "receivables" | "staff" | "staffDocs" | "sources" | "appearance" | "reports" | "smsLogs" | "license" | "admin";
+export type SettingsPage = "account" | "business" | "businessType" | "services" | "intake" | "workshop" | "intakeLists" | "videotrash" | "finance" | "smsCredit" | "customer" | "catalog" | "receivables" | "staff" | "staffDocs" | "sources" | "appearance" | "reports" | "smsLogs" | "license" | "admin";
 
 export { ROLE_NAMES } from "./labels";
 import { ROLE_NAMES } from "./labels";
 import { PushToggle } from "./push";
 import { BusinessTypeCards, OfferedServicesPicker } from "./services";
-import { BUSINESS_TYPE_OPTIONS, businessTypeLabel, CATALOG_SERVICES, profileSummary } from "./serviceCatalog";
+import { BUSINESS_TYPE_OPTIONS, businessTypeLabel, CATALOG_SERVICES, servicesForBusinessType } from "./serviceCatalog";
 import { Skeleton } from "./design";
 import { SmsQueueSections } from "./smsQueue";
 import { compress, COMPRESS_RECEIPT } from "./photos";
@@ -94,17 +94,22 @@ export function SettingsHome({ name, mobile, role, can, onOpen, onSignOut, openM
           <Row icon="shop" title="اطلاعات کسب‌وکار" sub="نام، تلفن، نشانی" onClick={() => onOpen("business")} />
           <Row icon="rules" title="راه‌های آشنایی مشتری" sub="گزینه‌های «چطور با ما آشنا شدید؟»" onClick={() => onOpen("sources")} />
           <Row icon="rules" title="نوع کسب‌وکار" sub="موتورسازی، خودرو، چندکاره…" onClick={() => onOpen("businessType")} />
-          <Row icon="services" title="خدمات"
-            sub={serviceProfileConfigured ? (serviceProfileSub ?? "تنظیم‌شده") : "مشخص نشده"}
-            onClick={() => onOpen("services")} />
           <Row icon="license" title="اشتراک" sub={licenseText} onClick={() => onOpen("license")} />
           <Row icon="credit" title="مالی: کارتخوان و کارت‌ها" sub="انتخاب کارتخوان در پرداخت، کارت نمایشی برای مشتری" onClick={() => onOpen("finance")} />
-          <Row icon="rules" title="فهرست‌ها و چک‌لیست" sub="ایراد، خدمات و چک‌لیست موتور و خودرو" onClick={() => onOpen("workshop")} />
-          <Row icon="rules" title="چک‌لیست نوع درخواست" sub="سرویس و بازدید، عیب‌یابی و تعمیر" onClick={() => onOpen("checklistBindings")} />
+          <Row icon="rules" title="فهرست و چک‌لیست" sub="چک‌لیست بازدید پرونده" onClick={() => onOpen("workshop")} />
           <Row icon="rules" title="فیلم‌های حذف‌شده" sub="تا ۳ روز قابل دیدن و بازگردانی" onClick={() => onOpen("videotrash")} />
           <Row icon="credit" title="شارژ پیامک" sub={smsCreditSub} onClick={() => onOpen("smsCredit")} />
           <Row icon="sms" title="پیامک و پیگیری مشتری" sub="لینک وضعیت پرونده و پیامک به مشتری" onClick={() => onOpen("customer")} />
           <Row icon="rules" title="قوانین پذیرش و روند کار" sub="مسئول الزامی، بررسی استاد، تأیید مشتری" onClick={() => onOpen("intake")} />
+        </Group>
+      )}
+      {(can("settings.manage") || can("cases.create")) && (
+        <Group title="خدمات و کالا">
+          {can("settings.manage") && <Row icon="services" title="خدمات ارائه‌شده"
+            sub={serviceProfileConfigured ? (serviceProfileSub ?? "تنظیم‌شده") : "همه (پیش‌فرض)"}
+            onClick={() => onOpen("services")} />}
+          {can("settings.manage") && <Row icon="rules" title="خدمات درخواستی و ایرادها" onClick={() => onOpen("intakeLists")} />}
+          {can("cases.create") && <Row icon="price" title="کالا و اجرت‌ها" sub="قیمت‌ها و اقلام آماده" onClick={() => onOpen("catalog")} />}
         </Group>
       )}
       {!can("settings.manage") && (role === "owner" || role === "supervisor") && (
@@ -112,11 +117,10 @@ export function SettingsHome({ name, mobile, role, can, onOpen, onSignOut, openM
           <Row icon="credit" title="صف و شارژ پیامک" sub={smsCreditSub} onClick={() => onOpen("smsCredit")} />
         </Group>
       )}
-      {(can("cases.create") || can("payments.record") || can("reports.view")) && (
+      {can("reports.view") && (
         <Group title="فروش">
           {can("reports.view") && <Row icon="report" title="گزارش‌ها" sub="فروش، دریافتی، نسیه‌ها، دستمزد کارکنان" onClick={() => onOpen("reports")} />}
           {can("reports.view") && <Row icon="sms" title="گزارش پیام‌های ارسالی" sub="پیامک‌های همین شعبه به مشتریان" onClick={() => onOpen("smsLogs")} />}
-          {can("cases.create") && <Row icon="price" title="فهرست قیمت" sub="کالا، اجرت و خدمات" onClick={() => onOpen("catalog")} />}
         </Group>
       )}
       {(can("staff.manage") || role === "supervisor") && (
@@ -162,7 +166,7 @@ type ChecklistBindingsPayload = {
 };
 
 /** Map wrenching / diagnosis / repair to the motorcycle checklist or «none». */
-export function ChecklistBindingsPage({ onBack }: { onBack: () => void }) {
+export function ChecklistBindings() {
   const { notify } = useFeedback();
   const [data, setData] = useState<ChecklistBindingsPayload | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>({});
@@ -202,10 +206,9 @@ export function ChecklistBindingsPage({ onBack }: { onBack: () => void }) {
   const sourceTitle = (key: string) => data?.sources.find((s) => s.key === key)?.title ?? key;
 
   return (
-    <SubPage title="چک‌لیست نوع درخواست" onBack={onBack}>
+    <>
       {!data ? <Skeleton /> : (
         <form className="plain-form" onSubmit={save}>
-          <p className="hint">برای سرویس و بازدید، عیب‌یابی و تعمیر مشخص کنید از چک‌لیست موتورسیکلت استفاده شود یا بدون چک‌لیست باشد. «سایر درخواست» چک‌لیست ندارد.</p>
           {data.bindings.map((b) => (
             <Field key={b.requestTypeKey} label={b.requestTypeTitle}>
               <SelectField
@@ -230,7 +233,7 @@ export function ChecklistBindingsPage({ onBack }: { onBack: () => void }) {
           setPick(null);
         }}
       />
-    </SubPage>
+    </>
   );
 }
 
@@ -447,11 +450,11 @@ export function ServicesProfilePage({ onBack, onSaved }: { onBack: () => void; o
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [strippedNote, setStrippedNote] = useState(false);
   const configured = s?.serviceProfile?.configured ?? false;
-  const summary = s?.serviceProfile?.summary ?? (keys.length > 0 ? profileSummary(keys) : null);
 
   useEffect(() => {
     if (!s) return;
-    const raw = s.offeredServiceKeys ?? s.serviceProfile?.serviceKeys ?? [];
+    // Never saved yet: the app offers everything for this business type, so show it that way.
+    const raw = s.offeredServiceKeys ?? servicesForBusinessType(s.businessType, true).map((x) => x.key);
     const experimental = raw.filter((k) => CATALOG_SERVICES.find((x) => x.key === k)?.experimental);
     if (experimental.length > 0) setStrippedNote(true);
     setKeys(raw.filter((k) => !CATALOG_SERVICES.find((x) => x.key === k)?.experimental));
@@ -468,14 +471,13 @@ export function ServicesProfilePage({ onBack, onSaved }: { onBack: () => void; o
   }
 
   return (
-    <SubPage title="خدمات" onBack={onBack}>
+    <SubPage title="خدمات ارائه‌شده" onBack={onBack}>
       {!s ? <Skeleton /> : (
         <>
-          <p className="muted small">نوع فعلی: {businessTypeLabel(s.businessType)}
+          <p className="muted small">{businessTypeLabel(s.businessType)}
             {s.businessType === "other" && s.otherActivityText ? ` — ${s.otherActivityText}` : ""}
           </p>
-          {!configured && <p className="settings-cta muted">خدماتی که ارائه می‌دهید را مشخص کنید.</p>}
-          {configured && summary && <p className="profile-summary" role="status">{summary}</p>}
+          {!configured && <p className="hint" role="status">همه روشن است؛ آن‌هایی را که ندارید بردارید و ذخیره کنید.</p>}
           {strippedNote && (
             <p className="hint" role="status">حوزه‌های آزمایشی از فهرست برداشته شدند؛ با ذخیره دیگر در پروفایل نمی‌مانند.</p>
           )}
@@ -491,7 +493,6 @@ export function ServicesProfilePage({ onBack, onSaved }: { onBack: () => void; o
               {busy ? "در حال ذخیره…" : "ذخیرهٔ خدمات"}
             </button>
           </form>
-          <p className="hint">فهرست «خدمات درخواستی» در پذیرش از روی همین انتخاب‌ها فیلتر می‌شود. برای تغییر نوع از «نوع کسب‌وکار» درخواست بدهید.</p>
         </>
       )}
     </SubPage>
@@ -645,14 +646,14 @@ export function BusinessPage({ onBack, onSaved }: { onBack: () => void; onSaved:
 }
 
 function Switch({ title, sub, checked, disabled, onChange, link }: {
-  title: string; sub: string; checked: boolean; disabled: boolean; onChange: (v: boolean) => void;
+  title: string; sub?: string; checked: boolean; disabled: boolean; onChange: (v: boolean) => void;
   /** A small action inside the row (e.g. see the SMS text); tapping it never flips the switch. */
   link?: { label: string; onClick: () => void };
 }) {
   return (
     <label className="setting-row">
       <span>
-        <strong>{title}</strong><span className="muted small">{sub}</span>
+        <strong>{title}</strong>{sub && <span className="muted small">{sub}</span>}
         {link && <button type="button" className="link row-link" onClick={(e) => { e.preventDefault(); link.onClick(); }}>{link.label}</button>}
       </span>
       <input type="checkbox" role="switch" className="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
@@ -978,61 +979,53 @@ export function CustomerPage({ onBack, onSaved }: { onBack: () => void; onSaved:
     <SubPage title="پیامک و پیگیری مشتری" onBack={onBack}>
       {!s ? <Skeleton /> : (
         <>
-          <p className="hint">هزینهٔ پیامک از اعتبار همین کسب‌وکار کم می‌شود. برای شارژ به تنظیمات → <strong>شارژ پیامک</strong> بروید.</p>
-          <p className="hint">
-            هر پرونده یک لینک اختصاصی دارد که مشتری بدون ورود، وضعیت کارش را در آن می‌بیند. لینک را از صفحه‌ی پرونده هم
-            می‌توانید بفرستید (مثلاً در واتساپ).
-          </p>
-          <h3>پیامک به مشتری</h3>
+          <section className="settings-group"><h3>پیامک به مشتری</h3>
           <div className="settings-list">
-            <Switch title="ارسال پیامک به مشتری" sub="با نام تعمیرگاه، نام مشتری و لینک پیگیری. پیامک «ارسال دوباره‌ی لینک» از صفحه‌ی پرونده فرستاده می‌شود."
-              link={{ label: "دیدن متن پیامک لینک", onClick: () => setPreview("case.link") }}
+            <Switch title="ارسال پیامک به مشتری"
+             
               checked={s.customerSmsEnabled} disabled={false} onChange={(v) => (v ? setConfirmSms(true) : save({ customerSmsEnabled: false }))} />
-            <Switch title="هنگام پذیرش" link={{ label: "دیدن متن پیامک", onClick: () => setPreview("case.opened") }} sub="«… شما پذیرش شد و در نوبت کار قرار گرفت.»"
+            <Switch title="هنگام پذیرش"
               checked={s.smsOnOpened} disabled={!s.customerSmsEnabled} onChange={(v) => save({ smsOnOpened: v })} />
-            <Switch title="آماده‌ی تحویل" link={{ label: "دیدن متن پیامک", onClick: () => setPreview("case.ready") }} sub="«… شما آماده‌ی تحویل است.»"
+            <Switch title="آماده‌ی تحویل"
               checked={s.smsOnReady} disabled={!s.customerSmsEnabled} onChange={(v) => save({ smsOnReady: v })} />
             {s.surveyEnabled && s.surveySendOn ? (
-              <Switch title="هنگام تحویل" sub="به‌جای آن، پیامک نظرسنجی فرستاده می‌شود (پایین‌تر)."
+              <Switch title="هنگام تحویل"
                 checked={false} disabled onChange={() => {}} />
             ) : (
-              <Switch title="هنگام تحویل" link={{ label: "دیدن متن پیامک", onClick: () => setPreview("case.delivered") }} sub="«… شما تحویل شد.» همراه با لینک ضمانت و سابقه."
+              <Switch title="هنگام تحویل"
                 checked={s.smsOnDelivered} disabled={!s.customerSmsEnabled} onChange={(v) => save({ smsOnDelivered: v })} />
             )}
-            <Switch title="هنگام انتظار برای قطعه‌ی مشتری" sub="وقتی پرونده منتظر قطعه‌ای می‌ماند که مشتری می‌آورد، به او پیامک می‌رود."
+            <Switch title="هنگام انتظار برای قطعه‌ی مشتری"
               checked={s.smsOnWaitingPart} disabled={!s.customerSmsEnabled} onChange={(v) => save({ smsOnWaitingPart: v })} />
           </div>
-          <h3>پیامک به استاد</h3>
+          </section>
+          <section className="settings-group"><h3>پیامک به استاد</h3>
           <div className="settings-list">
-            <Switch title="وقتی کاری تمام شد" sub="برای همهٔ کسانی که مجوز مدیریت پرونده دارند پیامک می‌رود — مالک، مکانیک ارشد، و هر کسی که این مجوز را داشته باشد (نه فقط تعمیرکار معمولی)."
+            <Switch title="وقتی کاری تمام شد" sub="برای مدیران پرونده"
               checked={s.smsToMasterOnFinished} disabled={false} onChange={(v) => save({ smsToMasterOnFinished: v })} />
           </div>
-          <h3>صفحه‌ی پیگیری مشتری</h3>
-          <p className="hint">وضعیت فعلی، قول تحویل و نام و تلفن تعمیرگاه همیشه نشان داده می‌شود.</p>
+          </section>
+          <section className="settings-group"><h3>آنچه مشتری در لینک می‌بیند</h3>
           <div className="settings-list">
-            <Switch title="همه‌ی مراحل کار" sub="هر مرحله با ساعتش؛ خاموش: فقط وضعیت فعلی."
+            <Switch title="همه‌ی مراحل کار"
               checked={s.trackShowStages} disabled={false} onChange={(v) => save({ trackShowStages: v })} />
-            <Switch title="کالا و کارها" sub="فهرست کالاهای مصرف‌شده و اجرت‌ها (قیمت خرید هیچ‌وقت نشان داده نمی‌شود)."
+            <Switch title="کالا و کارها"
               checked={s.trackShowItems} disabled={false} onChange={(v) => save({ trackShowItems: v })} />
-            <Switch title="مبلغ‌ها" sub="جمع، پرداخت‌شده و مانده‌ی حساب."
+            <Switch title="مبلغ‌ها"
               checked={s.trackShowAmounts} disabled={false} onChange={(v) => save({ trackShowAmounts: v })} />
-            <Switch title="عکس‌های جدید را مشتری هم ببیند" sub="پیش‌فرض هنگام گرفتن عکس؛ برای هر عکس در پرونده جدا هم قابل تغییر است."
+            <Switch title="عکس‌های جدید را مشتری هم ببیند"
               checked={s.photosVisibleByDefault} disabled={false} onChange={(v) => save({ photosVisibleByDefault: v })} />
           </div>
+          </section>
 
           {s.surveyEnabled && (
-            <>
-          <h3>نظرسنجی رضایت مشتری</h3>
-              <p className="hint">
-                بعد از تحویل، یک پیامک کوتاه با لینک نظرسنجی برای مشتری فرستاده می‌شود (فقط بین ساعت ۸ تا ۲۳). نظر مشتری در پرونده،
-                زنگوله‌ی اعلان و گزارش‌ها می‌آید و رضایت پایین در خانه نشان داده می‌شود.
-              </p>
+          <section className="settings-group"><h3>نظرسنجی</h3>
               <div className="settings-list">
-                <Switch title="ارسال نظرسنجی بعد از تحویل" sub="مشتری از لینک پیگیری هم می‌تواند نظر بدهد."
-                  link={{ label: "دیدن متن پیامک", onClick: () => setPreview("survey.request") }}
+                <Switch title="ارسال نظرسنجی بعد از تحویل"
+                 
                   checked={s.surveySendOn} disabled={false} onChange={(v) => save({ surveySendOn: v })} />
                 <div className="setting-row block">
-                  <span><strong>چه مدت بعد از تحویل؟</strong><span className="muted small">الان: {delayText(s.surveyDelayMinutes)} بعد از تحویل (فقط ساعت ۸ تا ۲۳).</span></span>
+                  <span><strong>چه مدت بعد از تحویل؟</strong><span className="muted small">{delayText(s.surveyDelayMinutes)}</span></span>
                   <div className="chips" role="radiogroup" aria-label="زمان ارسال نظرسنجی">
                     {SURVEY_DELAYS.map(([m, label]) => (
                       <button type="button" key={m} role="radio" aria-checked={!customDelay && s.surveyDelayMinutes === m} disabled={!s.surveySendOn}
@@ -1058,8 +1051,7 @@ export function CustomerPage({ onBack, onSaved }: { onBack: () => void; onSaved:
                   )}
                 </div>
                 <div className="setting-row block">
-                  <span><strong>رضایت پایین یعنی کمتر از چند ستاره؟</strong>
-                    <span className="muted small">اگر میانگین امتیاز کمتر از {formatNumber(s.surveyAlertBelow)} باشد اعلان می‌آید و پرونده در خانه در «رضایت پایین مشتری» می‌ماند تا پیگیری شود.</span></span>
+                  <span><strong>هشدار رضایت پایین</strong></span>
                   <div className="chips" role="radiogroup" aria-label="حد رضایت پایین">
                     {[2, 3, 4, 5].map((n) => (
                       <button type="button" key={n} role="radio" aria-checked={s.surveyAlertBelow === n}
@@ -1070,21 +1062,21 @@ export function CustomerPage({ onBack, onSaved }: { onBack: () => void; onSaved:
                   </div>
                 </div>
               </div>
-            </>
+          </section>
           )}
-          <h3>متن پیامک‌ها</h3>
-          <p className="muted small">متن را خودتان ذخیره نمی‌کنید؛ پیش‌نمایش سیستم را ببینید و اگر لازم بود «درخواست تغییر متن» بفرستید تا آرته تأیید کند.</p>
+          <section className="settings-group"><h3>متن پیامک‌ها</h3>
           <div className="settings-list">
             {(templates ?? SMS_PATTERNS.map((p) => ({ key: p.key, title: p.title, defaultText: p.text, approvedText: null, status: "default", pendingRequestId: null }))).map((t) => (
               <button key={t.key} type="button" className="settings-row" onClick={() => setPreview(t.key as SmsKey)}>
                 <span className="settings-row-text">
                   <strong>{t.title}</strong>
-                  <span className="muted small">{t.pendingRequestId ? "در انتظار تأیید آرته" : t.approvedText ? "متن تأییدشده‌ی شعبه" : "متن سیستم"}</span>
+                  {(t.pendingRequestId || t.approvedText) && <span className="muted small">{t.pendingRequestId ? "در انتظار تأیید آرته" : "متن شعبه"}</span>}
                 </span>
                 <span className="muted" aria-hidden="true">‹</span>
               </button>
             ))}
           </div>
+          </section>
         </>
       )}
       <BottomSheet open={!!preview} title={SMS_PATTERNS.find((p) => p.key === preview)?.title ?? "متن پیامک"} onClose={() => setPreview(null)}>

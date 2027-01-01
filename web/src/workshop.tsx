@@ -546,64 +546,80 @@ function ServiceCategoryEditor({ onChanged }: { onChanged: () => void }) {
     hint="دسته‌های خدمات را یک بار این‌جا بسازید؛ هر خدمت یکی از آن‌ها را انتخاب می‌کند. با کشیدن، ترتیب دسته‌ها در فرم پذیرش هم عوض می‌شود." />;
 }
 
-/** Settings → «فهرست‌ها و چک‌لیست»: branches for services, goods, and checklists. */
-export function WorkshopListsPage({ onBack, onOpenCatalog }: { onBack: () => void; onOpenCatalog: () => void }) {
-  const { notify } = useFeedback();
-  const [cats, setCats] = useState<IntakeOption[]>([]);
+/** Settings → «خدمات درخواستی و ایرادها»: what can be picked at intake. */
+export function IntakeListsPage({ onBack }: { onBack: () => void }) {
   const [svcCats, setSvcCats] = useState<IntakeOption[]>([]);
   const [version, setVersion] = useState(0);
-  const [carOn, setCarOn] = useState<boolean | null>(null);
-  const [carBusy, setCarBusy] = useState(false);
-  const loadCats = () => {
-    api<IntakeOption[]>("/api/v1/intake-options?kind=category").then(setCats).catch(() => {});
-    api<IntakeOption[]>("/api/v1/intake-options?kind=service_category").then(setSvcCats).catch(() => {});
-  };
+  const loadCats = () => { api<IntakeOption[]>("/api/v1/intake-options?kind=service_category").then(setSvcCats).catch(() => {}); };
+  useEffect(() => { loadCats(); }, []);
+  const changed = () => { loadCats(); setVersion((v) => v + 1); };
+  return (
+    <SubPage title="خدمات درخواستی و ایرادها" onBack={onBack}>
+      <Branch title="خدمات درخواستی"><ServicesEditor key={`svc-${version}`} categories={svcCats.map((c) => c.title)} onChanged={changed} /></Branch>
+      <Branch title="دسته‌بندی خدمات" count={svcCats.length}><ServiceCategoryEditor onChanged={changed} /></Branch>
+      <Branch title="ایرادهای اعلامی مشتری"><ProblemsEditor /></Branch>
+    </SubPage>
+  );
+}
+
+/** Settings → «فهرست و چک‌لیست»: whether cases use inspection checklists, and which. */
+export function WorkshopListsPage({ onBack, onSaved, bindings }: { onBack: () => void; onSaved: () => void; bindings: ReactNode }) {
+  const { notify } = useFeedback();
+  const [cats, setCats] = useState<IntakeOption[]>([]);
+  const [version, setVersion] = useState(0);
+  const [flags, setFlags] = useState<{ checklistsEnabled: boolean; carChecklistEnabled: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const loadCats = () => { api<IntakeOption[]>("/api/v1/intake-options?kind=category").then(setCats).catch(() => {}); };
   useEffect(() => { loadCats(); }, []);
   useEffect(() => {
-    api<{ carChecklistEnabled?: boolean }>("/api/v1/settings/business")
-      .then((s) => setCarOn(!!s.carChecklistEnabled))
-      .catch(() => setCarOn(false));
-  }, []);
+    api<{ checklistsEnabled?: boolean; carChecklistEnabled?: boolean }>("/api/v1/settings/business")
+      .then((s) => setFlags({ checklistsEnabled: s.checklistsEnabled !== false, carChecklistEnabled: !!s.carChecklistEnabled }))
+      .catch(() => notify("بارگذاری نشد", "error"));
+  }, [notify]);
   const names = cats.map((c) => c.title);
-  const svcNames = svcCats.map((c) => c.title);
   const changed = () => { loadCats(); setVersion((v) => v + 1); };
-  async function toggleCar(next: boolean) {
-    setCarBusy(true);
+  async function set(patch: Partial<{ checklistsEnabled: boolean; carChecklistEnabled: boolean }>) {
+    setBusy(true);
     try {
-      await api("/api/v1/settings/business", { method: "PUT", body: { carChecklistEnabled: next } });
-      setCarOn(next);
-      if (next) setVersion((v) => v + 1);
-      notify(next ? "چک‌لیست خودرو روشن شد" : "چک‌لیست خودرو خاموش شد");
+      await api("/api/v1/settings/business", { method: "PUT", body: patch });
+      setFlags((f) => (f ? { ...f, ...patch } : f));
+      setVersion((v) => v + 1);
+      notify("ذخیره شد");
+      onSaved();
     } catch (e) {
       notify(e instanceof ApiError ? e.message : "ذخیره نشد", "error");
-    } finally { setCarBusy(false); }
+    } finally { setBusy(false); }
   }
+  const toggle = (title: string, checked: boolean, onChange: (v: boolean) => void) => (
+    <div className="settings-list">
+      <label className="setting-row">
+        <span><strong>{title}</strong></span>
+        <input type="checkbox" role="switch" className="switch" checked={checked} disabled={busy} onChange={(e) => onChange(e.target.checked)} />
+      </label>
+    </div>
+  );
   return (
-    <SubPage title="فهرست‌ها و چک‌لیست" onBack={onBack}>
-      <p className="hint">روی هر بخش بزنید تا باز شود. ردیف‌ها را با گرفتن آیکن شش‌نقطه و کشیدن جابه‌جا کنید؛ تغییرها فقط پذیرش‌های بعدی را عوض می‌کنند.</p>
-      <Branch title="خدمات">
-        <Branch level={2} title="ایرادهای اعلامی مشتری"><ProblemsEditor /></Branch>
-        <ServicesEditor key={`svc-${version}`} categories={svcNames} onChanged={changed} />
-        <Branch level={2} title="دسته‌بندی خدمات" count={svcCats.length}><ServiceCategoryEditor onChanged={changed} /></Branch>
-      </Branch>
-      <Branch title="کالا">
-        <p className="hint">کالاها با قیمت خرید و فروش در «فهرست قیمت» نگهداری می‌شوند؛ آن‌جا برای هر کالا تاریخچه‌ی خرید و فروش هم هست.</p>
-        <button type="button" className="secondary" onClick={onOpenCatalog}>باز کردن فهرست کالا و قیمت</button>
-      </Branch>
-      {MOTOR_TYPES.map((t) => (
-        <Branch key={t.key} title={`چک‌لیست ${t.label}`}><TemplateEditor key={`${t.key}-${version}`} motorType={t.key} categories={names} /></Branch>
-      ))}
-      <Branch title="چک‌لیست خودرو">
-        <p className="hint">برای وسیلهٔ غیر موتورسیکلت در پذیرش کامل. پیش‌فرض خاموش است؛ در ثبت سریع استفاده نمی‌شود.</p>
-        {carOn === null ? <Skeleton /> : (
-          <label className="check">
-            <input type="checkbox" checked={carOn} disabled={carBusy} onChange={(e) => void toggleCar(e.target.checked)} />
-            <span>چک‌لیست خودرو روشن است</span>
-          </label>
-        )}
-        {carOn && <TemplateEditor key={`car-${version}`} motorType="car" categories={names} />}
-      </Branch>
-      <Branch title="دسته‌بندی اصلی چک‌لیست" count={cats.length}><ChecklistCategoryEditor onChanged={changed} /></Branch>
+    <SubPage title="فهرست و چک‌لیست" onBack={onBack}>
+      {!flags ? <Skeleton /> : (
+        <>
+          {toggle("استفاده از چک‌لیست در پرونده", flags.checklistsEnabled, (v) => void set({ checklistsEnabled: v }))}
+          {flags.checklistsEnabled && (
+            <>
+              <section className="settings-group"><h3>برای کدام درخواست‌ها</h3>{bindings}</section>
+              <section className="settings-group"><h3>ردیف‌های چک‌لیست</h3>
+                {MOTOR_TYPES.map((t) => (
+                  <Branch key={t.key} title={t.label}><TemplateEditor key={`${t.key}-${version}`} motorType={t.key} categories={names} /></Branch>
+                ))}
+                <Branch title="خودرو">
+                  {toggle("چک‌لیست خودرو", flags.carChecklistEnabled, (v) => void set({ carChecklistEnabled: v }))}
+                  {flags.carChecklistEnabled && <TemplateEditor key={`car-${version}`} motorType="car" categories={names} />}
+                </Branch>
+                <Branch title="دسته‌بندی ردیف‌ها" count={cats.length}><ChecklistCategoryEditor onChanged={changed} /></Branch>
+              </section>
+            </>
+          )}
+        </>
+      )}
     </SubPage>
   );
 }

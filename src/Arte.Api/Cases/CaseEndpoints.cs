@@ -480,15 +480,16 @@ public static class CaseEndpoints
         if (req.AssetId is { } earlyAid && assetKind is null)
             assetKind = await db.Assets.AsNoTracking().Where(a => a.Id == earlyAid).Select(a => a.Kind).FirstOrDefaultAsync(ct);
 
-        var carChecklistOn = await db.Tenants.AsNoTracking()
-            .Where(t => t.Id == me.RequiredMembership.TenantId).Select(t => t.CarChecklistEnabled).SingleAsync(ct);
+        var checklist = await db.Tenants.AsNoTracking().Where(t => t.Id == me.RequiredMembership.TenantId)
+            .Select(t => new { t.ChecklistsEnabled, t.CarChecklistEnabled }).SingleAsync(ct);
+        var carChecklistOn = checklist.ChecklistsEnabled && checklist.CarChecklistEnabled;
         var useCarChecklist = carChecklistOn && assetKind is not null && assetKind != AssetKinds.Motorcycle;
 
         var bindings = await WorkshopEndpoints.EnsureRequestTypeBindingsAsync(db, clock, ct);
         // Car/suv/van/pickup never use the motorcycle geared/automatic template (doc 59 §8).
         var isCarFamily = assetKind is AssetKinds.Car or AssetKinds.Suv or AssetKinds.Van or AssetKinds.Pickup;
         // Explicit types → settings bindings. Legacy omit → keep old intake: checklist when motorType is sent.
-        var useMotorcycleChecklist = !useCarChecklist && !isCarFamily && (requestTypesOmitted
+        var useMotorcycleChecklist = checklist.ChecklistsEnabled && !useCarChecklist && !isCarFamily && (requestTypesOmitted
             ? motorType is not null && MotorTypes.Motorcycle.Contains(motorType)
             : WorkshopEndpoints.NeedsMotorcycleChecklist(requestTypes, requestTypesOmitted: false, bindings));
         if (useCarChecklist)

@@ -3155,6 +3155,276 @@ namespace Arte.Core.Data.Migrations
                             SortOrder = 172,
                             Title = "کاربراتور میکونی",
                             VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("659ba2c2-a303-543d-8c32-1075f46cee10"),
+                            Category = "چرخ",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 173,
+                            Title = "رینگ",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("b6cb79c8-5805-56e5-8267-656efa6d2c78"),
+                            Category = "چرخ",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 174,
+                            Title = "والف لاستیک",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("6948ff28-9289-5369-b597-82ce73cef169"),
+                            Category = "چرخ",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 175,
+                            Title = "سرب بالانس",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("3e38fa08-61b1-506f-88ab-49d7c23ba4c8"),
+                            Category = "برق و کولر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 176,
+                            Title = "دینام",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("05f32d2a-eeb0-5626-be91-d874c5c45896"),
+                            Category = "برق و کولر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 177,
+                            Title = "استارت",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("b8f89e04-a0a4-535e-9d3e-0f6151b1ddc3"),
+                            Category = "برق و کولر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 178,
+                            Title = "فیوز و رله",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("f9ef21a9-b197-5b1e-89a4-851113d42c61"),
+                            Category = "برق و کولر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 179,
+                            Title = "کمپرسور کولر",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("f3887636-fed9-57ae-a3f4-60745056adf8"),
+                            Category = "روغن و فیلتر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 180,
+                            Title = "آب رادیاتور (لیتر)",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("b70c7d64-7620-5199-8ff7-621f0b9c5a3e"),
+                            Category = "روغن و فیلتر",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 181,
+                            Title = "مکمل سوخت",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("38c0848f-c3fa-51a1-bfc7-656d225cad43"),
+                            Category = "بدنه و رنگ",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 182,
+                            Title = "سپر جلو",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("934c0cd5-1bd4-54d2-8662-37ef152bae06"),
+                            Category = "بدنه و رنگ",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 183,
+                            Title = "سپر عقب",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("762790f7-aa71-599f-8db4-8ec08d434391"),
+                            Category = "بدنه و رنگ",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 184,
+                            Title = "گلگیر",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("e36d49ad-b409-5ff0-a382-d9fedc7ebe2e"),
+                            Category = "بدنه و رنگ",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 185,
+                            Title = "آینه بغل",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("8910a8f1-2a39-5e79-9b9e-c3eb5b27f2e7"),
+                            Category = "بدنه و رنگ",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 186,
+                            Title = "چراغ جلو (کامل)",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("8a71c3f6-138d-5c76-82ad-7627639e4936"),
+                            Category = "بدنه و رنگ",
+                            IsActive = true,
+                            Kind = "labor",
+                            SortOrder = 187,
+                            Title = "صافکاری (هر قطعه)",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("6400bd4a-8774-5913-9b11-37045b8e3c5d"),
+                            Category = "بدنه و رنگ",
+                            IsActive = true,
+                            Kind = "labor",
+                            SortOrder = 188,
+                            Title = "رنگ (هر قطعه)",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("2b1e4481-c3e6-5e37-95ec-01f4813d396b"),
+                            Category = "بدنه و رنگ",
+                            IsActive = true,
+                            Kind = "labor",
+                            SortOrder = 189,
+                            Title = "صافکاری بدون رنگ",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("b28d1d23-ddb2-5f38-8dc0-8ce5f80e1e24"),
+                            Category = "بدنه و رنگ",
+                            IsActive = true,
+                            Kind = "labor",
+                            SortOrder = 190,
+                            Title = "پولیش بدنه",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("283f3841-7936-554a-bc31-29a142d24a33"),
+                            Category = "بدنه و رنگ",
+                            IsActive = true,
+                            Kind = "labor",
+                            SortOrder = 191,
+                            Title = "تعویض قطعهٔ بدنه",
+                            VehicleKinds = new[] { "car", "suv", "van", "pickup" }
+                        },
+                        new
+                        {
+                            Id = new Guid("1b80df26-d32f-5f04-b949-28911bab65be"),
+                            Category = "بدنه و قاب",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 192,
+                            Title = "آینه (موتور)",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("a8cf8ec9-da93-5d47-a3ab-349fb0efc952"),
+                            Category = "بدنه و قاب",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 193,
+                            Title = "چراغ راهنما",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("a27f2da5-5c94-5f27-91b5-e015ce00db42"),
+                            Category = "بدنه و قاب",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 194,
+                            Title = "گلگیر (موتور)",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("68f34383-cb52-523f-b43a-34c0dd72715a"),
+                            Category = "بدنه و قاب",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 195,
+                            Title = "طلق",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("627a0f91-2dce-593b-b4c8-833438a4a78a"),
+                            Category = "بدنه و قاب",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 196,
+                            Title = "زین",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("0872ba16-f21e-592b-a97c-00ec082378cf"),
+                            Category = "بدنه و قاب",
+                            IsActive = true,
+                            Kind = "part",
+                            SortOrder = 197,
+                            Title = "دسته کلاچ و ترمز",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("8d56ced6-57b2-584d-b0e1-59d4cfd2c5c8"),
+                            Category = "بدنه و قاب",
+                            IsActive = true,
+                            Kind = "labor",
+                            SortOrder = 198,
+                            Title = "تعمیر بدنه و قاب",
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
+                        new
+                        {
+                            Id = new Guid("68f73d87-9d6d-5805-8168-5f058004e0b5"),
+                            Category = "بدنه و قاب",
+                            IsActive = true,
+                            Kind = "labor",
+                            SortOrder = 199,
+                            Title = "تعویض قاب",
+                            VehicleKinds = new[] { "motorcycle" }
                         });
                 });
 
@@ -5819,6 +6089,9 @@ namespace Arte.Core.Data.Migrations
                         .HasDefaultValue("motorcycle_repair");
 
                     b.Property<bool>("CarChecklistEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("ChecklistsEnabled")
                         .HasColumnType("boolean");
 
                     b.Property<DateTimeOffset>("CreatedAt")

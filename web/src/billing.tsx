@@ -77,7 +77,7 @@ type Standard = { items: StdItem[]; packages: StdPackage[] };
 
 /** Two kinds for the user: goods used, and work (labor and services are one; old «service» rows show as work). */
 export const KIND_LABELS: Record<string, string> = { part: "کالای مصرف‌شده", labor: "اجرت و خدمات", service: "اجرت و خدمات" };
-const OFFERED_KINDS: [string, string][] = [["part", "کالای مصرف‌شده"], ["labor", "اجرت و خدمات"]];
+const OFFERED_KINDS: [string, string][] = [["part", "کالا (مصرفی)"], ["labor", "اجرت و خدمات"]];
 export const METHOD_LABELS: Record<string, string> = { cash: "نقد", card: "کارت‌خوان", transfer: "کارت به کارت", other: "سایر" };
 const WARRANTY_OPTIONS = [0, 30, 90, 180, 365];
 
@@ -1341,56 +1341,56 @@ export function CatalogView({ onBack, canSeeCost }: { onBack: () => void; canSee
   }
 
   const starterForTab = (starter ?? []).filter((r) => (r.kind === "service" ? "labor" : r.kind) === tab);
+  // A starter row with no price yet (only switched on or off) belongs to the starter list, not here.
+  const own = rows.filter((r) => (r.kind === "service" ? "labor" : r.kind) === tab && !(r.standardItemId && r.defaultPriceRials === 0));
 
   return (
     <section>
       <button className="link back" onClick={onBack}>→ تنظیمات</button>
-      <div className="toolbar"><h2 style={{ margin: 0, flex: 1 }}>فهرست قیمت</h2><button className="primary" onClick={() => open("new")}>+ افزودن</button></div>
+      <div className="toolbar"><h2 style={{ margin: 0, flex: 1 }}>کالا و اجرت‌ها</h2><button className="primary" onClick={() => open("new")}>+ افزودن</button></div>
       <div className="segmented wide" role="tablist" aria-label="نوع قلم">
         {OFFERED_KINDS.map(([k, label]) => (
           <button type="button" key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k as "part" | "labor")}>{label}</button>
         ))}
       </div>
-      {rows.filter((r) => (r.kind === "service" ? "labor" : r.kind) === tab).length === 0 && (
-        <p className="empty muted">{tab === "part" ? "کالاهای پرتکرار را با قیمت خرید و فروش این‌جا ثبت کنید تا هنگام ثبت در پرونده با چند حرف پیدا شوند." : "اجرت‌ها و خدمات پرتکرار را با قیمت این‌جا ثبت کنید تا هنگام ثبت در پرونده با چند حرف پیدا شوند."}</p>
-      )}
-      <ul className="list">
-        {rows.filter((r) => (r.kind === "service" ? "labor" : r.kind) === tab).map((r) => (
-          <li key={r.id} className={`row-static${r.isActive ? "" : " inactive"}`}>
-            <button className="link" onClick={() => open(r)} style={{ textAlign: "start" }}>
-              {r.brand ? `${r.title} · ${r.brand}` : r.title}
-              <span className="muted small font-num"> · {toman(r.defaultPriceRials)}</span>
-            </button>
-            <button type="button" onClick={() => showHistory(r)}>تاریخچه</button>
-            <button onClick={() => toggle(r)}>{r.isActive ? "غیرفعال" : "فعال"}</button>
-          </li>
-        ))}
-      </ul>
-
-      <h3>فهرست مشترک آرته</h3>
-      <p className="muted small">قلم‌های پیش‌فرض را برای این شعبه خاموش کنید؛ قیمت قبلی‌شان می‌ماند و روی شعبه‌های دیگر اثر ندارد.</p>
-      {starter == null ? <Skeleton variant="lines" count={3} /> : starterForTab.length === 0 ? (
-        <p className="muted small">برای پروفایل فعلی قلم مشترکی نیست.</p>
-      ) : (
-        <ul className="list">
-          {starterForTab.map((s) => {
-            const on = s.enabled !== false;
-            return (
-              <li key={s.id} className={`row-static${on ? "" : " inactive"}`}>
-                <span style={{ flex: 1, textAlign: "start" }}>
-                  {s.brand ? `${s.title} · ${s.brand}` : s.title}
-                  <span className="muted small"> · {s.category}</span>
-                  {s.priceRials != null && <span className="muted small font-num"> · {toman(s.priceRials)}</span>}
-                </span>
-                <button type="button" disabled={starterBusy === s.id} aria-busy={starterBusy === s.id}
-                  onClick={() => { void toggleStarter(s); }}>
-                  {starterBusy === s.id ? "…" : on ? "خاموش" : "روشن"}
+      <section className="settings-group">
+        <h3>قیمت‌های شما</h3>
+        {own.length === 0 ? <p className="muted small">هنوز چیزی ثبت نشده است.</p> : (
+          <div className="settings-list">
+            {own.map((r) => (
+              <div key={r.id} className={`settings-row static${r.isActive ? "" : " inactive"}`}>
+                <button type="button" className="settings-row-text plain" onClick={() => open(r)}>
+                  <span>{r.brand && !r.title.includes(r.brand) ? `${r.title} · ${r.brand}` : r.title}</span>
+                  <span className="muted small font-num">{toman(r.defaultPriceRials)}</span>
                 </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                <button type="button" className="link" onClick={() => showHistory(r)}>تاریخچه</button>
+                <button type="button" className={`link${r.isActive ? " danger" : ""}`} onClick={() => toggle(r)}>{r.isActive ? "غیرفعال" : "فعال"}</button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+      <section className="settings-group">
+        <h3>اقلام آماده</h3>
+        {starter == null ? <Skeleton variant="lines" count={3} /> : starterForTab.length === 0 ? (
+          <p className="muted small">برای خدمات شما قلم آماده‌ای نیست.</p>
+        ) : [...new Set(starterForTab.map((s) => s.category))].map((category) => {
+          const items = starterForTab.filter((s) => s.category === category);
+          return (
+            <details key={category} className="report-fold">
+              <summary><strong>{category}</strong><span className="muted small">{formatNumber(items.filter((x) => x.enabled !== false).length)} از {formatNumber(items.length)}</span></summary>
+              <div className="settings-list">
+                {items.map((s) => (
+                  <label key={s.id} className="setting-row">
+                    <span><span>{s.title}</span>{s.priceRials != null && s.priceRials > 0 && <span className="muted small font-num">{toman(s.priceRials)}</span>}</span>
+                    <input type="checkbox" role="switch" className="switch" checked={s.enabled !== false} disabled={starterBusy === s.id} onChange={() => { void toggleStarter(s); }} />
+                  </label>
+                ))}
+              </div>
+            </details>
+          );
+        })}
+      </section>
 
       <BottomSheet open={!!editing} title={editing === "new" ? "قلم جدید" : "ویرایش قلم"} onClose={() => setEditing(null)}>
         <form onSubmit={save}>

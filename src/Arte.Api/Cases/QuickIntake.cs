@@ -22,7 +22,7 @@ public static class QuickIntake
 {
     private const long MaxRials = 1_000_000_000_000;
 
-    public sealed record QuickItem(Guid? CatalogItemId, decimal? Qty, long? UnitPriceRials);
+    public sealed record QuickItem(Guid? CatalogItemId, decimal? Qty, long? UnitPriceRials, Guid? StandardItemId = null);
     public sealed record QuickServiceAmount(string? Key, long? LaborRials);
     public sealed record QuickPayment(long? AmountRials, string? Method);
 
@@ -118,7 +118,7 @@ public static class QuickIntake
         {
             foreach (var item in req.Items)
             {
-                if (item.CatalogItemId is null) { errors["items"] = ["قلم کالا نامعتبر است."]; break; }
+                if (item.CatalogItemId is null && item.StandardItemId is null) { errors["items"] = ["قلم کالا نامعتبر است."]; break; }
                 if (item.Qty is null or <= 0 or > 9_999) { errors["items"] = ["تعداد نامعتبر است."]; break; }
                 if (item.UnitPriceRials is < 0 or > MaxRials) { errors["items"] = ["مبلغ کالا نامعتبر است."]; break; }
             }
@@ -292,8 +292,10 @@ public static class QuickIntake
             {
                 foreach (var line in req.Items)
                 {
-                    var cat = await db.CatalogItems.SingleOrDefaultAsync(x => x.Id == line.CatalogItemId && x.IsActive, ct);
-                    if (cat is null)
+                    var cat = line.CatalogItemId is { } cid
+                        ? await db.CatalogItems.SingleOrDefaultAsync(x => x.Id == cid && x.IsActive, ct)
+                        : await AdoptStandardAsync(db, line, now, ct);
+                    if (cat is null || !cat.IsActive)
                         return Results.ValidationProblem(new Dictionary<string, string[]> { ["items"] = ["قلم انتخاب‌شده پیدا نشد."] });
                     var sale = line.UnitPriceRials ?? cat.DefaultPriceRials;
                     if (sale < 0 || sale > MaxRials)
@@ -505,4 +507,22 @@ public static class QuickIntake
 
     private static JsonDocument? ToJson(Dictionary<string, string>? d) =>
         d is null or { Count: 0 } ? null : JsonSerializer.SerializeToDocument(d);
+
+    /// <summary>A starter item used for the first time becomes the shop's own row, so its price is remembered.</summary>
+    private static async Task<CatalogItem?> AdoptStandardAsync(ArteDbContext db, QuickItem line, DateTimeOffset now, CancellationToken ct)
+    {
+        var sid = line.StandardItemId!.Value;
+        var existing = db.CatalogItems.Local.FirstOrDefault(x => x.StandardItemId == sid)
+            ?? await db.CatalogItems.SingleOrDefaultAsync(x => x.StandardItemId == sid, ct);
+        if (existing is not null) return existing;
+        var std = await db.StandardItems.AsNoTracking().SingleOrDefaultAsync(x => x.Id == sid && x.IsActive, ct);
+        if (std is null) return null;
+        var created = new CatalogItem
+        {
+            Kind = std.Kind, Title = std.Title, Brand = std.Brand, StandardItemId = std.Id,
+            DefaultPriceRials = line.UnitPriceRials ?? 0, CreatedAt = now,
+        };
+        db.CatalogItems.Add(created);
+        return created;
+    }
 }

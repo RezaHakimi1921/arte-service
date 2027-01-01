@@ -14,7 +14,7 @@ public static class CustomerEndpoints
 {
     public sealed record CustomerInput(string? Mobile, string? FullName, string? Notes, string? AcquisitionSource = null);
     public sealed record SourceInput(string? Source);
-    public sealed record SourceList(string[]? Items);
+    public sealed record SourceList(string[]? Items, string? RenameFrom = null, string? RenameTo = null);
     public sealed record AssetInput(string? Kind, string? Title, string? Identifier, Dictionary<string, string>? Attributes);
 
     private const int MaxAttributes = 20;
@@ -44,6 +44,11 @@ public static class CustomerEndpoints
             if (items.Length is 0 or > 20 || items.Any(i => i.Length > CustomerSourceOptions.MaxLength))
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["items"] = ["بین ۱ تا ۲۰ مورد، هر کدام حداکثر ۶۰ حرف."] });
             var t = await db.Tenants.SingleAsync(x => x.Id == me.RequiredMembership.TenantId, ct);
+            var from = Clean(req.RenameFrom);
+            var to = Clean(req.RenameTo);
+            if (from is not null && to is not null && from != to && items.Contains(to) && !items.Contains(from))
+                await db.Customers.Where(c => c.AcquisitionSource == from)
+                    .ExecuteUpdateAsync(u => u.SetProperty(c => c.AcquisitionSource, to), ct);
             t.CustomerSources = items;
             audit.Record("settings.acquisition_sources", t.Id, me.RequiredUserId, string.Join("، ", items));
             await db.SaveChangesAsync(ct);

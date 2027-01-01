@@ -148,15 +148,17 @@ export function SourceSettings() {
   const [items, setItems] = useState<string[] | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<{ from: string; to: string } | null>(null);
   const { notify } = useFeedback();
   const list = items ?? loaded;
 
-  async function save(next: string[]) {
+  async function save(next: string[], rename?: { from: string; to: string }) {
     setBusy(true);
     try {
-      const r = await api<{ items: string[] }>("/api/v1/settings/acquisition-sources", { method: "PUT", body: { items: next } });
+      const r = await api<{ items: string[] }>("/api/v1/settings/acquisition-sources", { method: "PUT", body: { items: next, renameFrom: rename?.from, renameTo: rename?.to } });
       setItems(r.items);
       setText("");
+      setEditing(null);
       notify("ذخیره شد");
     } catch (e) {
       notify(e instanceof ApiError ? e.message : "خطا در ذخیره", "error");
@@ -168,11 +170,23 @@ export function SourceSettings() {
   if (list === null) return <Skeleton variant="rows" count={4} />;
   return (
     <>
-      <p className="hint">این گزینه‌ها هنگام پذیرش مشتری جدید نشان داده می‌شوند. حذف یک گزینه، سابقه‌ی مشتری‌های قبلی را تغییر نمی‌دهد.</p>
       <div className="settings-list">
-        {list.map((s) => (
+        {list.map((s) => editing?.from === s ? (
+          <form key={s} className="settings-row static source-edit" onSubmit={(e) => {
+            e.preventDefault();
+            const to = editing.to.trim();
+            if (!to || to === s) { setEditing(null); return; }
+            if (list.includes(to)) { notify("این گزینه از قبل هست.", "error"); return; }
+            void save(list.map((x) => (x === s ? to : x)), { from: s, to });
+          }}>
+            <input aria-label={`نام تازه برای ${s}`} value={editing.to} maxLength={60} autoFocus onChange={(e) => setEditing({ from: s, to: e.target.value })} />
+            <button type="submit" className="primary" disabled={busy} aria-busy={busy}>ذخیره</button>
+            <button type="button" className="link" onClick={() => setEditing(null)}>انصراف</button>
+          </form>
+        ) : (
           <div key={s} className="settings-row static">
             <span className="settings-row-text"><span>{s}</span></span>
+            <button type="button" className="link" disabled={busy} onClick={() => setEditing({ from: s, to: s })}>ویرایش</button>
             <button type="button" className="link danger" disabled={busy || list.length < 2} onClick={() => void save(list.filter((x) => x !== s))}>حذف</button>
           </div>
         ))}

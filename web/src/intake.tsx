@@ -73,13 +73,14 @@ type Draft = {
   assigneeId: string; servicesAssigneeId?: string; step: 1 | 2 | 3; acceptanceSub: AcceptanceSub; requestTypes: string[]; motorType: string | null;
 };
 
-export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKinds, offeredServiceKeys, carChecklistEnabled, onCreated, onCancel, onOpenStaff, seedMobile }: {
+export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKinds, offeredServiceKeys, carChecklistEnabled, checklistsEnabled = true, onCreated, onCancel, onOpenStaff, seedMobile }: {
   /** Person + branch: the unfinished form is kept under this key while moving around the app. */
   draftScope: string;
   canAssign: boolean; requireAssignee: boolean; vehicleKinds: string[];
   offeredServiceKeys?: string[] | null;
   /** Doc 59 §8: non-motorcycle full intake can snapshot the car checklist template. */
   carChecklistEnabled?: boolean;
+  checklistsEnabled?: boolean;
   onCreated: (id: string) => void; onCancel: () => void; onOpenStaff: () => void;
   /** Set when intake is opened from a customer profile. A saved draft still wins. */
   seedMobile?: string | null;
@@ -301,9 +302,9 @@ export function NewCaseView({ draftScope, canAssign, requireAssignee, vehicleKin
     || shopMotoOnly
     || ((assetKindRaw === "vehicle" || assetKindRaw == null) && kind === "motorcycle");
   const custom = useIntakeOptions();
-  const needsMotorcycleChecklist = !isMoto ? false : requestTypes.some((k) =>
+  const needsMotorcycleChecklist = !checklistsEnabled || !isMoto ? false : requestTypes.some((k) =>
     bindings.some((b) => b.requestTypeKey === k && b.source === "motorcycle"));
-  const needsCarChecklist = !!carChecklistEnabled && !isMoto && !!vehicleKind;
+  const needsCarChecklist = checklistsEnabled && !!carChecklistEnabled && !isMoto && !!vehicleKind;
   const wantsProblems = requestTypes.some((k) => WORK_REQUEST_TYPES.has(k));
   const wantsOther = requestTypes.includes("other");
   const wantsServices = wantsProblems;
