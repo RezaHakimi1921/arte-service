@@ -56,15 +56,15 @@ public sealed class SettingsCatalogTests(ArteApiFactory api)
     [Fact]
     public async Task A_starter_part_used_in_quick_intake_becomes_the_shops_own_item()
     {
-        var (owner, _) = await api.NewBusinessAsync();
-        var std = (await Json(await owner.GetAsync("/api/v1/catalog/standard?vehicleKind=motorcycle")))
+        var (owner, _) = await api.NewBusinessAsync(businessType: "quick_service");
+        var std = (await Json(await owner.GetAsync("/api/v1/catalog/standard?vehicleKind=car")))
             .GetProperty("items").EnumerateArray().First(i => i.GetProperty("kind").GetString() == "part")
             .GetProperty("id").GetGuid();
 
         await Json(await owner.PostAsJsonAsync("/api/v1/cases/quick", new
         {
             mobile = ArteApiFactory.NewMobile(), customerName = "مشتری",
-            newAsset = new { title = "هوندا CG 125", kind = "motorcycle" },
+            newAsset = new { title = "پژو ۲۰۶", kind = "car" },
             serviceKeys = new[] { "oil.engine" },
             items = new[] { new { standardItemId = std, qty = 1, unitPriceRials = 500_000 } },
         }));
