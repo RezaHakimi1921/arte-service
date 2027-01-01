@@ -3154,7 +3154,8 @@ namespace Arte.Core.Data.Migrations
                             Kind = "part",
                             SortOrder = 172,
                             Title = "کاربراتور میکونی",
-                            VehicleKinds = new[] { "motorcycle" },
+                            VehicleKinds = new[] { "motorcycle" }
+                        },
                         new
                         {
                             Id = new Guid("659ba2c2-a303-543d-8c32-1075f46cee10"),
@@ -3424,7 +3425,6 @@ namespace Arte.Core.Data.Migrations
                             SortOrder = 199,
                             Title = "تعویض قاب",
                             VehicleKinds = new[] { "motorcycle" }
-                        }
                         });
                 });
 
