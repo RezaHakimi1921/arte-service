@@ -65,7 +65,7 @@ public sealed class SettingsCatalogTests(ArteApiFactory api)
         {
             mobile = ArteApiFactory.NewMobile(), customerName = "مشتری",
             newAsset = new { title = "هوندا CG 125", kind = "motorcycle" },
-            serviceKeys = new[] { "moto.periodic" },
+            serviceKeys = new[] { "oil.engine" },
             items = new[] { new { standardItemId = std, qty = 1, unitPriceRials = 500_000 } },
         }));
 
