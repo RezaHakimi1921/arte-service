@@ -123,6 +123,8 @@ public sealed class Tenant
     public bool RequirePaymentBeforeWork { get; set; }
     /// <summary>Business setting (doc 59 §8): show the car intake checklist for non-motorcycle vehicles. Off by default.</summary>
     public bool CarChecklistEnabled { get; set; }
+    /// <summary>Business setting: use inspection checklists on cases at all. Off hides them and new cases get none.</summary>
+    public bool ChecklistsEnabled { get; set; } = true;
 
     // ── Shop contact shown at the bottom of the tracking page ──
     /// <summary>Tracking page: show the shop's phone number with a call button.</summary>

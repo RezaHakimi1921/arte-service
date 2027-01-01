@@ -14,11 +14,11 @@ public static class StandardCatalogVisibility
     /// <summary>Service-catalog domain → starter StandardItem.Category values in the seed.</summary>
     private static readonly Dictionary<string, string[]> CategoriesByDomain = new(StringComparer.Ordinal)
     {
-        ["motorcycle"] = ["روغن و فیلتر", "موتور", "ترمز", "انتقال قدرت", "برق", "چرخ"],
+        ["motorcycle"] = ["روغن و فیلتر", "موتور", "ترمز", "انتقال قدرت", "برق", "چرخ", "بدنه و قاب"],
         ["oil_service"] = ["روغن و فیلتر"],
         ["tires"] = ["چرخ"],
         ["car_repair"] = ["روغن و فیلتر", "موتور", "ترمز", "جلوبندی و تعلیق", "کلاچ"],
-        ["car_body"] = ["موتور"], // body work uses labor/general; keep minimal parts surface
+        ["car_body"] = ["بدنه و رنگ"],
         ["car_electrical"] = ["برق و کولر"],
         ["diagnostics"] = ["موتور", "برق و کولر"],
         ["ac"] = ["برق و کولر"],

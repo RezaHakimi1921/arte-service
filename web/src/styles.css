@@ -4013,3 +4013,27 @@ button.cust-vehicle-main { cursor: pointer; }
 .report-fold.empty { color: var(--muted); cursor: default; }
 .report-fold > .settings-list { border: 0; border-top: 1px solid var(--border); border-radius: 0; margin: 0; }
 .settings-list + button.primary.block, .doc-card + button.primary.block { margin-top: var(--sp-3); }
+
+/* ── offered services: one card per area ── */
+.offered-card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
+.offered-card.on { border-color: var(--accent); }
+.offered-card header { display: flex; align-items: center; gap: var(--sp-2); }
+.offered-card h4 { margin: 0; flex: 1; font-size: var(--t-md); }
+.offered-card header .link { min-height: 44px; }
+.offered-catalog > input[type="search"] { width: 100%; }
+
+/* ── pick from price list (bottom sheet) ── */
+.pick-list { display: flex; flex-direction: column; gap: var(--sp-1-5); flex-shrink: 0; }
+.pick-item { border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface); }
+.pick-item.on { border-color: var(--accent); background: var(--accent-soft); }
+.pick-head { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 48px; padding: var(--sp-1-5) var(--sp-3); border: 0; background: none; color: inherit; text-align: start; }
+.pick-box { width: 22px; height: 22px; flex-shrink: 0; display: grid; place-items: center; border: 2px solid var(--border); border-radius: var(--r-xs); font-size: var(--t-xs); font-weight: 700; color: var(--accent-text); }
+.pick-item.on .pick-box, .pick-head:disabled .pick-box { background: var(--accent); border-color: var(--accent); }
+.pick-title { flex: 1; min-width: 0; }
+.pick-fields { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: var(--sp-2); padding: 0 var(--sp-3) var(--sp-3); }
+.pick-fields input { min-width: 0; width: 100%; }
+
+.settings-row-text.plain { border: 0; background: none; padding: 0; min-height: 44px; justify-content: center; text-align: start; color: inherit; }
+.source-edit { gap: var(--sp-2); }
+.source-edit input { flex: 1; min-width: 0; }
+.settings-group > .report-fold { margin-bottom: var(--sp-2); }

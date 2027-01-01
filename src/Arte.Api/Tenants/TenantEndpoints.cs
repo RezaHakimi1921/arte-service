@@ -25,7 +25,7 @@ public static class TenantEndpoints
         bool? CustomerSmsEnabled = null, bool? SmsOnOpened = null, bool? SmsOnReady = null, bool? SmsOnDelivered = null,
         bool? TrackShowStages = null, bool? TrackShowItems = null, bool? TrackShowAmounts = null, bool? PhotosVisibleByDefault = null,
         bool? SurveySendOn = null, int? SurveyDelayMinutes = null, int? SurveyAlertBelow = null, bool? RequireTransferReceipt = null,
-        bool? RequirePaymentBeforeWork = null, bool? CarChecklistEnabled = null, bool? TrackShowPhone = null, string? InstagramId = null, string? MapNeshanUrl = null,
+        bool? RequirePaymentBeforeWork = null, bool? CarChecklistEnabled = null, bool? ChecklistsEnabled = null, bool? TrackShowPhone = null, string? InstagramId = null, string? MapNeshanUrl = null,
         string? MapGoogleUrl = null, string? MapWazeUrl = null, string? MapBaladUrl = null, string? WebsiteUrl = null, bool? SmsOnWaitingPart = null, bool? SmsToMasterOnFinished = null,
         string[]? OfferedServiceKeys = null, string? PrimaryIntake = null);
 
@@ -119,6 +119,7 @@ public static class TenantEndpoints
                                    select o.Name).FirstOrDefaultAsync(ct),
                     tenant.RequireAssigneeOnIntake,
                     tenant.CarChecklistEnabled,
+                    tenant.ChecklistsEnabled,
                     tenant.PrimaryIntake,
                     tenant.BusinessType,
                     tenant.OtherActivityText,
@@ -156,7 +157,7 @@ public static class TenantEndpoints
                 t.CustomerSmsEnabled, t.SmsOnOpened, t.SmsOnReady, t.SmsOnDelivered,
                 t.TrackShowStages, t.TrackShowItems, t.TrackShowAmounts, t.PhotosVisibleByDefault,
                 t.SurveyEnabled, t.SurveySendOn, t.SurveyDelayMinutes, t.SurveyAlertBelow, t.RequireTransferReceipt, t.RequirePaymentBeforeWork,
-                t.CarChecklistEnabled, t.TrackShowPhone, t.InstagramId, t.MapNeshanUrl, t.MapGoogleUrl, t.MapWazeUrl, t.MapBaladUrl, t.WebsiteUrl, t.SmsOnWaitingPart, t.SmsToMasterOnFinished, HasLogo = t.LogoPath != null,
+                t.CarChecklistEnabled, t.ChecklistsEnabled, t.TrackShowPhone, t.InstagramId, t.MapNeshanUrl, t.MapGoogleUrl, t.MapWazeUrl, t.MapBaladUrl, t.WebsiteUrl, t.SmsOnWaitingPart, t.SmsToMasterOnFinished, HasLogo = t.LogoPath != null,
             });
         }).RequirePermission(Permissions.SettingsManage);
 
@@ -285,6 +286,7 @@ public static class TenantEndpoints
             if (req.SurveyAlertBelow is { } sab) t.SurveyAlertBelow = sab;
             if (req.RequireTransferReceipt is { } rr) t.RequireTransferReceipt = rr;
             if (req.RequirePaymentBeforeWork is { } rpw) t.RequirePaymentBeforeWork = rpw;
+            if (req.ChecklistsEnabled is { } che) t.ChecklistsEnabled = che;
             if (req.CarChecklistEnabled is { } cce)
             {
                 t.CarChecklistEnabled = cce;
@@ -315,7 +317,7 @@ public static class TenantEndpoints
                 t.CustomerSmsEnabled, t.SmsOnOpened, t.SmsOnReady, t.SmsOnDelivered,
                 t.TrackShowStages, t.TrackShowItems, t.TrackShowAmounts, t.PhotosVisibleByDefault,
                     t.SurveyEnabled, t.SurveySendOn, t.SurveyDelayMinutes, t.SurveyAlertBelow, t.RequireTransferReceipt, t.RequirePaymentBeforeWork,
-                    t.CarChecklistEnabled, t.TrackShowPhone, t.InstagramId, t.MapNeshanUrl, t.MapGoogleUrl, t.MapWazeUrl, t.MapBaladUrl, t.WebsiteUrl, t.SmsOnWaitingPart, t.SmsToMasterOnFinished,
+                    t.CarChecklistEnabled, t.ChecklistsEnabled, t.TrackShowPhone, t.InstagramId, t.MapNeshanUrl, t.MapGoogleUrl, t.MapWazeUrl, t.MapBaladUrl, t.WebsiteUrl, t.SmsOnWaitingPart, t.SmsToMasterOnFinished,
             });
         }).RequirePermission(Permissions.SettingsManage);
 

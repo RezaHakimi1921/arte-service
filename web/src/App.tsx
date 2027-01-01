@@ -24,9 +24,9 @@ import { BranchBlocked, LicenseBanner, LicensePage, type LicenseStatus } from ".
 import { AdminPanel } from "./admin";
 import { useFeedback } from "./feedback";
 import { setBusinessKinds } from "./vehicleForm";
-import { VideoTrashPage, WorkshopListsPage } from "./workshop";
+import { VideoTrashPage, WorkshopListsPage, IntakeListsPage } from "./workshop";
 import { FinancePage } from "./finance";
-import { AccountPage, AppearancePage, BusinessPage, BusinessTypePage, ChecklistBindingsPage, CustomerPage, IntakeRulesPage, ROLE_NAMES, ServicesProfilePage, SettingsHome, SmsCreditPage, StaffPage, SubPage, type SettingsPage } from "./settings";
+import { AccountPage, AppearancePage, BusinessPage, BusinessTypePage, ChecklistBindings, CustomerPage, IntakeRulesPage, ROLE_NAMES, ServicesProfilePage, SettingsHome, SmsCreditPage, StaffPage, SubPage, type SettingsPage } from "./settings";
 import { CatalogView, ReceivablesView } from "./billing";
 import { Customers, type CustomerProfileState } from "./customers";
 import { Skeleton } from "./design";
@@ -42,6 +42,7 @@ type Me = {
   business: {
     tenantId: string; name: string; role: string; permissions: string[]; requireAssigneeOnIntake: boolean;
     carChecklistEnabled?: boolean;
+    checklistsEnabled?: boolean;
     tourDone: boolean; sampleCaseId: string | null; isActive: boolean; license: LicenseStatus; surveyEnabled: boolean; brand: string | null;
     support: boolean;
     businessType: string; vehicleKinds: string[];
@@ -454,7 +455,7 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
     page = <QuickCaseView canAssign={can("cases.assign")} canPay={can("payments.record")} vehicleKinds={me.business!.vehicleKinds} offeredServiceKeys={me.business!.offeredServiceKeys} selfName={me.displayName} selfMobile={me.mobile} onCreated={(id) => { setNewCase(false); setCaseId(id); }} onCancel={() => setNewCase(false)} onOpenFull={(mobile) => { setIntakeSeed(mobile.length === 11 ? mobile : null); setNewCaseMode("full"); }}
       onOpenStaff={() => { go("settings"); if (can("staff.manage")) setMorePage("staff"); }} />;
   else if (tab === "cases" && newCase)
-    page = <NewCaseView draftScope={`${me.id}:${me.business!.tenantId}`} canAssign={can("cases.assign")} requireAssignee={me.business!.requireAssigneeOnIntake} vehicleKinds={me.business!.vehicleKinds} offeredServiceKeys={me.business!.offeredServiceKeys} carChecklistEnabled={!!me.business!.carChecklistEnabled} seedMobile={intakeSeed} onCreated={(id) => { setNewCase(false); setCaseId(id); }} onCancel={() => setNewCase(false)}
+    page = <NewCaseView draftScope={`${me.id}:${me.business!.tenantId}`} canAssign={can("cases.assign")} requireAssignee={me.business!.requireAssigneeOnIntake} vehicleKinds={me.business!.vehicleKinds} offeredServiceKeys={me.business!.offeredServiceKeys} carChecklistEnabled={!!me.business!.carChecklistEnabled} checklistsEnabled={me.business!.checklistsEnabled !== false} seedMobile={intakeSeed} onCreated={(id) => { setNewCase(false); setCaseId(id); }} onCancel={() => setNewCase(false)}
       onOpenStaff={() => { go("settings"); if (can("staff.manage")) setMorePage("staff"); }} />;
   else if (tab === "cases" && caseId)
     page = <CaseDetail key={caseId} id={caseId} offeredServiceKeys={me.business!.offeredServiceKeys} license={me.business!.license}
@@ -481,8 +482,8 @@ function Shell({ me, onSignOut, onSettingsChanged, onBranches }: { me: Me; onSig
     else if (morePage === "services") page = <ServicesProfilePage onBack={back} onSaved={onSettingsChanged} />;
     else if (morePage === "intake") page = <IntakeRulesPage onBack={back} onSaved={onSettingsChanged} />;
     else if (morePage === "finance") page = <FinancePage onBack={back} />;
-    else if (morePage === "workshop") page = <WorkshopListsPage onBack={back} onOpenCatalog={() => setMorePage("catalog")} />;
-    else if (morePage === "checklistBindings") page = <ChecklistBindingsPage onBack={back} />;
+    else if (morePage === "workshop") page = <WorkshopListsPage onBack={back} onSaved={onSettingsChanged} bindings={<ChecklistBindings />} />;
+    else if (morePage === "intakeLists") page = <IntakeListsPage onBack={back} />;
     else if (morePage === "videotrash") page = <VideoTrashPage onBack={back} />;
     else if (morePage === "smsCredit") page = (
       <SmsCreditPage

@@ -15,8 +15,10 @@ import {
 
 type PlateHit = { asset: { id: string; title: string; identifier: string; kind?: string }; customer: { id: string; fullName: string | null; mobile: string } };
 type Assignable = { id: string; name: string; role: string };
-type CatalogRow = { id: string; kind: string; title: string; brand?: string | null; defaultPriceRials: number; isActive?: boolean };
+type CatalogRow = { id: string; kind: string; title: string; brand?: string | null; defaultPriceRials: number; isActive?: boolean; standardItemId?: string | null };
+/** catalogItemId is "std:<id>" for a starter item the shop has not used yet. */
 type PartLine = { catalogItemId: string; title: string; qty: string; priceToman: string };
+const STD = "std:";
 type Labor = { toman: string; touched: boolean };
 
 const serviceByKey = Object.fromEntries(CATALOG_SERVICES.map((s) => [s.key, s]));
@@ -329,7 +331,7 @@ export function QuickCaseView({
           serviceKeys,
           items: parts.length
             ? parts.map((p) => ({
-              catalogItemId: p.catalogItemId,
+              ...(p.catalogItemId.startsWith(STD) ? { standardItemId: p.catalogItemId.slice(STD.length) } : { catalogItemId: p.catalogItemId }),
               qty: Number(p.qty),
               unitPriceRials: p.priceToman ? rialsOf(p.priceToman) : undefined,
             }))
@@ -506,7 +508,7 @@ export function QuickCaseView({
         ))}
         {errors.items && <span className="error" role="alert">{errors.items}</span>}
         <button type="button" className="secondary block" onClick={() => setPickParts(true)}>افزودن از فهرست قیمت</button>
-        <PartSheet open={pickParts} taken={new Set(parts.map((p) => p.catalogItemId))}
+        <PartSheet open={pickParts} vehicleKind={kind || undefined} taken={new Set(parts.map((p) => p.catalogItemId))}
           onClose={() => setPickParts(false)}
           onAdd={(lines) => { setParts((prev) => [...prev, ...lines.filter((l) => !prev.some((p) => p.catalogItemId === l.catalogItemId))]); setPickParts(false); }} />
       </Section>
@@ -595,8 +597,35 @@ export function QuickCaseView({
   );
 }
 
-function PartSheet({ open, taken, onClose, onAdd }: {
+type StarterItem = { id: string; kind: string; title: string; brand?: string | null; priceRials: number | null };
+
+/** The shop's own parts first, then the starter parts for this vehicle that it has not used yet; no name twice. */
+async function loadParts(term: string, vehicleKind: string | undefined, taken: Set<string>): Promise<CatalogRow[]> {
+  const params = new URLSearchParams({ kind: "part" });
+  if (term) params.set("q", term);
+  const [own, std] = await Promise.all([
+    api<CatalogRow[]>(`/api/v1/catalog?${params}`),
+    api<{ items: StarterItem[] }>(`/api/v1/catalog/standard${vehicleKind ? `?vehicleKind=${vehicleKind}` : ""}`).catch(() => ({ items: [] })),
+  ]);
+  const active = own.filter((r) => r.isActive !== false).sort((a, b) => Number(taken.has(b.id)) - Number(taken.has(a.id)));
+  const linked = new Set(own.map((r) => r.standardItemId));
+  const starters: CatalogRow[] = std.items
+    .filter((i) => i.kind === "part" && !linked.has(i.id) && (!term || `${i.title} ${i.brand ?? ""}`.includes(term)))
+    .map((i) => ({ id: STD + i.id, kind: i.kind, title: i.title, brand: i.brand, defaultPriceRials: i.priceRials ?? 0, isActive: true }));
+  const seen = new Set<string>();
+  return [...active, ...starters].filter((r) => {
+    const name = partName(r).replace(/[\s‌]/g, "");
+    if (seen.has(name)) return false;
+    seen.add(name);
+    return true;
+  });
+}
+
+const partName = (r: { title: string; brand?: string | null }) => (r.brand && !r.title.includes(r.brand) ? `${r.title} · ${r.brand}` : r.title);
+
+function PartSheet({ open, vehicleKind, taken, onClose, onAdd }: {
   open: boolean;
+  vehicleKind?: string;
   taken: Set<string>;
   onClose: () => void;
   onAdd: (lines: PartLine[]) => void;
@@ -611,14 +640,11 @@ function PartSheet({ open, taken, onClose, onAdd }: {
     const term = q.trim();
     const t = setTimeout(() => {
       setRows(null);
-      const params = new URLSearchParams({ kind: "part" });
-      if (term) params.set("q", term);
-      api<CatalogRow[]>(`/api/v1/catalog?${params}`)
-        .then((list) => setRows(list.filter((r) => r.isActive !== false)))
-        .catch(() => setRows([]));
+      loadParts(term, vehicleKind, taken).then(setRows).catch(() => setRows([]));
     }, term ? 200 : 0);
     return () => clearTimeout(t);
-  }, [open, q]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, q, vehicleKind]);
 
   function toggle(row: CatalogRow) {
     if (taken.has(row.id)) return;
@@ -630,7 +656,7 @@ function PartSheet({ open, taken, onClose, onAdd }: {
         return next;
       }
       if (Object.keys(prev).length >= 30) { setError("حداکثر ۳۰ قلم."); return prev; }
-      return { ...prev, [row.id]: { title: row.brand ? `${row.title} · ${row.brand}` : row.title, qty: "1", price: row.defaultPriceRials ? String(tomanOf(row.defaultPriceRials)) : "" } };
+      return { ...prev, [row.id]: { title: partName(row), qty: "1", price: row.defaultPriceRials ? String(tomanOf(row.defaultPriceRials)) : "" } };
     });
   }
 
@@ -654,30 +680,29 @@ function PartSheet({ open, taken, onClose, onAdd }: {
       {rows === null ? <Skeleton variant="rows" count={4} label="در حال بارگذاری فهرست قیمت" /> : rows.length === 0 ? (
         <p className="muted">کالایی در فهرست قیمت نیست.</p>
       ) : (
-        <ul className="settings-list">
+        <div className="pick-list">
           {rows.map((row) => {
-            const on = !!picked[row.id];
-            const disabled = taken.has(row.id);
+            const line = picked[row.id];
+            const added = taken.has(row.id);
+            const set = (patch: Partial<{ qty: string; price: string }>) => setPicked((prev) => ({ ...prev, [row.id]: { ...prev[row.id], ...patch } }));
             return (
-              <li key={row.id}>
-                <label className="check">
-                  <input type="checkbox" checked={on || disabled} disabled={disabled} onChange={() => toggle(row)} />
-                  <span>{row.title}{row.brand ? <span className="muted small"> · {row.brand}</span> : null}{disabled && <span className="muted small"> · اضافه شده</span>}</span>
-                </label>
-                {on && picked[row.id] && (
-                  <div className="grid-2">
-                    <Field label="تعداد">
-                      <NumberInput value={picked[row.id].qty} max={4} onChange={(v) => setPicked((prev) => ({ ...prev, [row.id]: { ...prev[row.id], qty: v } }))} />
-                    </Field>
-                    <Field label="فروش هر عدد">
-                      <NumberInput value={picked[row.id].price} max={11} suffix="تومان" onChange={(v) => setPicked((prev) => ({ ...prev, [row.id]: { ...prev[row.id], price: v } }))} />
-                    </Field>
+              <div key={row.id} className={`pick-item${line ? " on" : ""}`}>
+                <button type="button" className="pick-head" aria-pressed={!!line || added} disabled={added} onClick={() => toggle(row)}>
+                  <span className="pick-box" aria-hidden="true">{line || added ? "✓" : ""}</span>
+                  <span className="pick-title">{partName(row)}</span>
+                  {added ? <span className="muted small">اضافه شده</span>
+                    : row.defaultPriceRials > 0 && <span className="muted small font-num">{formatNumber(tomanOf(row.defaultPriceRials))}</span>}
+                </button>
+                {line && (
+                  <div className="pick-fields">
+                    <Field label="تعداد"><NumberInput value={line.qty} max={4} onChange={(v) => set({ qty: v })} /></Field>
+                    <Field label="فروش هر عدد"><NumberInput value={line.price} max={11} suffix="تومان" onChange={(v) => set({ price: v })} /></Field>
                   </div>
                 )}
-              </li>
+              </div>
             );
           })}
-        </ul>
+        </div>
       )}
     </BottomSheet>
   );

@@ -3,11 +3,8 @@ import { formatNumber, toLatinDigits } from "./ui";
 import { serviceCategoriesFor } from "./vehicles";
 import {
   BUSINESS_TYPE_OPTIONS,
-  CATALOG_DOMAINS,
-  CATALOG_SERVICES,
   domainsForBusinessType,
   filterServiceCategories,
-  profileSummary,
   servicesForBusinessType,
 } from "./serviceCatalog";
 
@@ -110,8 +107,6 @@ export function ServicePicker({
   );
 }
 
-const domainByKey = Object.fromEntries(CATALOG_DOMAINS.map((d) => [d.key, d]));
-const catalogServiceByKey = Object.fromEntries(CATALOG_SERVICES.map((s) => [s.key, s]));
 
 function ExpBadge() {
   return <span className="badge warn catalog-exp">آزمایشی</span>;
@@ -140,125 +135,43 @@ export function OfferedServicesPicker({
     [businessType, hideExperimental],
   );
 
-  const selectedDomains = useMemo(() => {
-    const fromKeys = new Set(value.map((k) => catalogServiceByKey[k]?.domainKey).filter(Boolean) as string[]);
-    return fromKeys;
-  }, [value]);
-
-  const [domains, setDomains] = useState<Set<string>>(() => {
-    if (selectedDomains.size > 0) return new Set(selectedDomains);
-    return new Set(catalogDomains.map((d) => d.key));
-  });
   const [q, setQ] = useState("");
-
-  useEffect(() => {
-    setDomains((prev) => {
-      const allowed = new Set(catalogDomains.map((d) => d.key));
-      const next = new Set([...prev].filter((k) => allowed.has(k)));
-      if (selectedDomains.size > 0) {
-        for (const k of selectedDomains) if (allowed.has(k)) next.add(k);
-      }
-      if (next.size === 0) return new Set(allowed);
-      return next;
-    });
-  }, [catalogDomains, selectedDomains]);
-
   const norm = (x: string) => toLatinDigits(x).replace(/[‌\s]/g, "").replace(/ي/g, "ی").replace(/ك/g, "ک");
-  const query = q.trim();
-  const searching = query.length > 0;
-
-  const visibleDomains = searching
-    ? catalogDomains.filter((d) => {
-        if (norm(d.titleFa).includes(norm(query))) return true;
-        return catalogServices.some((s) => s.domainKey === d.key && (norm(s.titleFa).includes(norm(query)) || s.key.includes(query)));
-      })
-    : catalogDomains;
-
-  const activeDomains = searching ? new Set(visibleDomains.map((d) => d.key)) : domains;
-
-  const shownServices = useMemo(() => {
-    let list = catalogServices;
-    if (!searching && domains.size > 0) list = list.filter((s) => domains.has(s.domainKey));
-    if (searching) {
-      list = list.filter((s) =>
-        activeDomains.has(s.domainKey)
-        && (norm(s.titleFa).includes(norm(query))
-          || norm(domainByKey[s.domainKey]?.titleFa ?? "").includes(norm(query))
-          || s.key.includes(query)));
-    }
-    return list;
-  }, [searching, domains, query, activeDomains, catalogServices]);
-
-  const toggleDomain = (key: string) => {
-    setDomains((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  };
+  const query = norm(q.trim());
+  const cards = catalogDomains.map((d) => {
+    const all = catalogServices.filter((s) => s.domainKey === d.key);
+    const shown = !query || norm(d.titleFa).includes(query) ? all : all.filter((s) => norm(s.titleFa).includes(query));
+    return { d, all, shown, on: all.filter((s) => value.includes(s.key)).length };
+  }).filter((c) => c.shown.length > 0);
 
   const toggleService = (key: string) => onChange(value.includes(key) ? value.filter((x) => x !== key) : [...value, key]);
+  const toggleAll = (keys: string[], full: boolean) =>
+    onChange(full ? value.filter((k) => !keys.includes(k)) : [...value, ...keys.filter((k) => !value.includes(k))]);
 
   return (
     <div className={`service-picker offered-catalog${invalid ? " invalid" : ""}`} id={id}>
-      {value.length > 0 && (
-        <div className="tags" aria-label="خدمات انتخاب‌شده">
-          {value.map((key) => {
-            const s = catalogServiceByKey[key];
-            if (!s) return null;
-            return (
-              <button type="button" key={key} className="tag" onClick={() => toggleService(key)} aria-label={`حذف ${s.titleFa}`}>
-                {s.titleFa} <span aria-hidden="true">×</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-      <div className="offered-catalog-toolbar">
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="جستجوی حوزه یا خدمت…" aria-label="جستجوی حوزه یا خدمت" />
-        {value.length > 0 && (
-          <button type="button" className="link small" onClick={() => { onChange([]); setDomains(new Set()); }}>
-            پاک کردن انتخاب
-          </button>
-        )}
-      </div>
-      {!searching && (
-        <div className="checks offered-domains" role="group" aria-label="حوزه‌های کاری (چند انتخابی)">
-          {catalogDomains.map((d) => (
-            <label key={d.key} className={`check-chip${domains.has(d.key) ? " on" : ""}`}>
-              <input type="checkbox" checked={domains.has(d.key)} onChange={() => toggleDomain(d.key)} />
-              <span className="box" aria-hidden="true">{domains.has(d.key) ? "✓" : ""}</span>
-              <span className="offered-domain-label">
-                {d.titleFa}
-                {d.experimental && <ExpBadge />}
-              </span>
-            </label>
-          ))}
-        </div>
-      )}
-      {!searching && domains.size === 0 && (
-        <p className="hint">برای دیدن فهرست خدمات، یک یا چند حوزه را انتخاب کنید؛ یا جستجو کنید.</p>
-      )}
-      <div className="checks" role="group" aria-label="خدمات ارائه‌شده (چند انتخابی)">
-        {shownServices.map((s) => {
-          const d = domainByKey[s.domainKey];
-          return (
-            <label key={s.key} className={`check-chip${value.includes(s.key) ? " on" : ""}`}>
-              <input type="checkbox" checked={value.includes(s.key)} onChange={() => toggleService(s.key)} />
-              <span className="box" aria-hidden="true">{value.includes(s.key) ? "✓" : ""}</span>
-              <span className="offered-domain-label">
-                <span className="muted small">{d?.titleFa} · </span>
-                {s.titleFa}
-                {(d?.experimental || s.experimental) && <ExpBadge />}
-              </span>
-            </label>
-          );
-        })}
-        {shownServices.length === 0 && !searching && domains.size > 0 && <p className="muted small">در حوزه‌های انتخاب‌شده خدمتی نیست.</p>}
-        {shownServices.length === 0 && searching && <p className="muted small">موردی با این عبارت پیدا نشد.</p>}
-      </div>
-      <p className="profile-summary" role="status">{profileSummary(value)}</p>
+      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="جستجوی خدمت…" aria-label="جستجوی خدمت" />
+      {cards.map(({ d, all, shown, on }) => (
+        <section key={d.key} className={`offered-card${on > 0 ? " on" : ""}`} aria-label={d.titleFa}>
+          <header>
+            <h4>{d.titleFa}{d.experimental && <ExpBadge />}</h4>
+            <span className="muted small">{on > 0 ? `${formatNumber(on)} از ${formatNumber(all.length)}` : "انتخاب نشده"}</span>
+            <button type="button" className="link small" onClick={() => toggleAll(all.map((s) => s.key), on === all.length)}>
+              {on === all.length ? "هیچ‌کدام" : "همه"}
+            </button>
+          </header>
+          <div className="checks">
+            {shown.map((s) => (
+              <label key={s.key} className={`check-chip${value.includes(s.key) ? " on" : ""}`}>
+                <input type="checkbox" checked={value.includes(s.key)} onChange={() => toggleService(s.key)} />
+                <span className="box" aria-hidden="true">{value.includes(s.key) ? "✓" : ""}</span>
+                <span className="offered-domain-label">{s.titleFa}{s.experimental && <ExpBadge />}</span>
+              </label>
+            ))}
+          </div>
+        </section>
+      ))}
+      {cards.length === 0 && <p className="muted small">موردی پیدا نشد.</p>}
     </div>
   );
 }
